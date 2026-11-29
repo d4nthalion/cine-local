@@ -383,7 +383,8 @@ function zone(z) {
 function door(z, side, c, w = 2) { z.doors.push({ side, c, w }); }
 const toWorld = (f, lx, lz) => [f.cx + lx * Math.cos(f.rot) + lz * Math.sin(f.rot), f.cz - lx * Math.sin(f.rot) + lz * Math.cos(f.rot)];
 const toLocal = (f, x, z) => { const dx = x - f.cx, dz = z - f.cz; return [dx * Math.cos(f.rot) - dz * Math.sin(f.rot), dx * Math.sin(f.rot) + dz * Math.cos(f.rot)]; };
-function addRect(obj, pad = .05) { obj.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(obj); S.rects.push({ x0: b.min.x - pad, x1: b.max.x + pad, z0: b.min.z - pad, z1: b.max.z + pad }); }
+// (updateWorldMatrix con los padres: la sala ya está colocada en el plano, aunque aún no se haya dibujado nada)
+function addRect(obj, pad = .05) { obj.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(obj); S.rects.push({ x0: b.min.x - pad, x1: b.max.x + pad, z0: b.min.z - pad, z1: b.max.z + pad }); }
 
 /** Suelo, paredes (con los huecos de las puertas) y lo que se puede pisar de una zona */
 function buildShell(z) {
