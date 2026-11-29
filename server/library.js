@@ -582,13 +582,14 @@ class Library extends EventEmitter {
     if (q.op === 'create') {
       if (!name) throw new Error('Ponle un nombre a la colección');
       if (!items || items.length < 2) throw new Error('Una colección necesita al menos dos títulos');
-      c = { id: 'c' + crypto.randomBytes(5).toString('hex'), name, description: description || '', items, poster: poster || null, backdrop: backdrop || null, createdAt: Date.now(), createdBy: userName, updatedAt: Date.now() };
+      c = { id: 'c' + crypto.randomBytes(5).toString('hex'), name, description: description || '', items, ranked: !!q.ranked, poster: poster || null, backdrop: backdrop || null, createdAt: Date.now(), createdBy: userName, updatedAt: Date.now() };
       all.push(c);
     } else if (q.op === 'update') {
       c = all.find(x => x.id === q.id);
       if (!c) throw new Error('Colección no encontrada');
       if (name !== null) { if (!name) throw new Error('Ponle un nombre a la colección'); c.name = name; }
       if (description !== null) c.description = description;
+      if (typeof q.ranked === 'boolean') c.ranked = q.ranked;   // «Top»: un ranking, en el orden de items
       if (items !== null) { if (items.length < 2) throw new Error('Una colección necesita al menos dos títulos'); c.items = items; }
       // la imagen subida que se deja de usar, fuera
       if (poster !== undefined) { if (poster !== c.poster) this.removeCollectionImage(c.poster); c.poster = poster; }
