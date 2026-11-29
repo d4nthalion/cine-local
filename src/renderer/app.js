@@ -3110,7 +3110,7 @@ function viewYear(type, year) {
   const what = type === 'movie' ? 'Películas' : 'Series';
   const seen = list.filter(isSeen).length;
   return `<div class="page">
-    <button class="back-btn" data-action="back">${I.back}Volver</button>
+    <button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Volver</button>
     <div class="year-head">
       ${prev ? `<button class="icon-btn" data-year="${prev}" data-year-type="${type}" title="${prev}">${I.left}</button>` : '<span class="year-gap"></span>'}
       <h1 class="page-title">${what} de ${year}<span class="count">${list.length}</span></h1>

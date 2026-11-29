@@ -337,7 +337,7 @@ route('GET', '/api/calendar/:kind/:month', async (req, res, { p, user }) => {
 });
 // películas o series de un año para recomendar (página de un año › Descubrir)
 route('GET', '/api/discover/:kind/:year', async (req, res, { p, user }) => {
-  if (!['movies', 'series'].includes(p.kind) || !/^d{4}$/.test(p.year)) throw httpError(400, 'Petición no válida');
+  if (!['movies', 'series'].includes(p.kind) || !/^\d{4}$/.test(p.year)) throw httpError(400, 'Petición no válida');
   try { json(res, 200, await library.discoverYear(p.kind, +p.year, user)); }
   catch (e) { throw e.status ? e : httpError(502, e.message); }
 });
