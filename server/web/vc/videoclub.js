@@ -186,7 +186,7 @@ export async function open(ctx) {
   document.body.appendChild(root);
   document.body.classList.add('vc-open');
   const $ = s => root.querySelector(s);
-  S = { ctx, root, $, keys: new Set(), pad: {}, cases: [], players: [], screens: [], zones: [], rects: [], walls: [], floors: [], pickables: [], decor: [], anims: [], vlights: [], walkable: [], loaded: [], spin: [], flicker: [] };
+  S = { ctx, root, $, keys: new Set(), pad: {}, cases: [], players: [], screens: [], zones: [], rects: [], walls: [], floors: [], pickables: [], decor: [], anims: [], vlights: [], walkable: [], doorways: [], loaded: [], spin: [], flicker: [] };
   try {
     await Promise.race([Promise.all(['VC Monoton', 'VC Orbitron', 'VC Playfair', 'VC VT323', 'VC Limelight', 'VC Archivo', 'VC Creepster', 'VC Fredoka', 'VC Bebas', 'VC Lilita']
       .map(f => document.fonts.load(`${/Orbitron|Playfair/.test(f) ? '900 ' : /Fredoka/.test(f) ? '700 ' : ''}${/Playfair/.test(f) ? 'italic ' : ''}20px "${f}"`))), new Promise(r => setTimeout(r, 4000))]);
@@ -296,8 +296,11 @@ const H = 3.2, WT = .15;
 function build(saved) {
   const { $ } = S;
   const canvas = S.canvas = $('.vc-scene');
-  const renderer = S.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // sin antialias del lienzo: con los efectos se dibuja en otra textura y no serviría de nada (y cuesta)
+  const renderer = S.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // la resolución empieza en la de la pantalla (hasta 1,25) y baja sola si no da para ir fluido (ver frame)
+  S.scaleMax = Math.min(devicePixelRatio || 1, 1.25); S.scale = S.scaleMax; S.perf = { n: 0, t: 0, good: 0 };
+  renderer.setPixelRatio(S.scale);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = S.scene = new THREE.Scene();
   scene.background = new THREE.Color(0x050508);
@@ -308,6 +311,9 @@ function build(saved) {
   S.composer = new EffectComposer(renderer);
   S.composer.addPass(new RenderPass(scene, camera));
   S.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .35, .55, .82);
+  // el brillo de los neones, a media resolución: es un difuminado y no se nota, y cuesta la cuarta parte
+  const bloomSize = S.bloom.setSize.bind(S.bloom);
+  S.bloom.setSize = (w, h) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
   S.composer.addPass(S.bloom);
   S.composer.addPass(new OutputPass());
   scene.add(new THREE.HemisphereLight(0xc8ccff, 0x1a1410, .6));
@@ -363,6 +369,13 @@ function zone(z) {
   z.doors = []; z.group = new THREE.Group();
   z.group.position.set(z.frame.cx, 0, z.frame.cz); z.group.rotation.y = z.frame.rot;
   S.scene.add(z.group);
+  // lo que se ve desde fuera (el letrero de la puerta): no se oculta con la sala
+  z.outside = new THREE.Group();
+  z.outside.position.copy(z.group.position); z.outside.rotation.y = z.frame.rot;
+  S.scene.add(z.outside);
+  // suelo y paredes, en coordenadas del mundo: se ocultan con la sala
+  z.shell = new THREE.Group();
+  S.scene.add(z.shell);
   S.wallMat[z.id] = M(THEMES[z.theme].wall, { roughness: .92 });
   S.zones.push(z);
   return z;
@@ -377,7 +390,7 @@ function buildShell(z) {
   const T = THEMES[z.theme], scene = S.scene;
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(z.x1 - z.x0, z.z1 - z.z0), T.floor());
   fl.rotation.x = -PI / 2; fl.position.set((z.x0 + z.x1) / 2, 0, (z.z0 + z.z1) / 2); fl.userData = { kind: 'floor', zone: z };
-  scene.add(fl); S.floors.push(fl);
+  z.shell.add(fl); S.floors.push(fl);
   const wm = S.wallMat[z.id], j = S.jamb;
   const sides = {
     n: { a0: z.x0 - WT, a1: z.x1 + WT, fixed: z.z0 - WT / 2, along: 'x', mats: [j, j, j, j, wm, j] },
@@ -392,7 +405,7 @@ function buildShell(z) {
       const len = b - a, mid = (a + b) / 2, h = y1 - y0;
       const m = new THREE.Mesh(new THREE.BoxGeometry(d.along === 'x' ? len : WT, h, d.along === 'x' ? WT : len), d.mats);
       m.position.set(d.along === 'x' ? mid : d.fixed, y0 + h / 2, d.along === 'x' ? d.fixed : mid);
-      m.userData.kind = 'wall'; scene.add(m); S.walls.push(m);
+      m.userData.kind = 'wall'; z.shell.add(m); S.walls.push(m);
     };
     let a = d.a0;
     for (const [g0, g1] of gaps) { seg(a, g0, 0, H); seg(g0, g1, 2.4, H); a = g1; }
@@ -401,9 +414,11 @@ function buildShell(z) {
     for (const o of z.doors.filter(o => o.side === side && (side === 'n' || side === 'w'))) {
       const p = new THREE.Mesh(new THREE.PlaneGeometry(side === 'n' ? o.w : .3, side === 'n' ? .3 : o.w), S.jamb);
       p.rotation.x = -PI / 2;
-      if (side === 'n') { p.position.set(o.c, .001, z.z0 - .15); S.walkable.push({ x0: o.c - o.w / 2 + .3, x1: o.c + o.w / 2 - .3, z0: z.z0 - .8, z1: z.z0 + .5 }); }
-      else { p.position.set(z.x0 - .15, .001, o.c); S.walkable.push({ x0: z.x0 - .8, x1: z.x0 + .5, z0: o.c - o.w / 2 + .3, z1: o.c + o.w / 2 - .3 }); }
-      scene.add(p);
+      // el paso: casi todo el ancho de la puerta (y, al llegar torcido, move() empuja hacia el centro)
+      const half = o.w / 2 - .18;
+      if (side === 'n') { p.position.set(o.c, .001, z.z0 - .15); S.walkable.push({ x0: o.c - half, x1: o.c + half, z0: z.z0 - .8, z1: z.z0 + .5 }); S.doorways.push({ across: 'z', line: z.z0 - WT / 2, c: o.c, half }); }
+      else { p.position.set(z.x0 - .15, .001, o.c); S.walkable.push({ x0: z.x0 - .8, x1: z.x0 + .5, z0: o.c - half, z1: o.c + half }); S.doorways.push({ across: 'x', line: z.x0 - WT / 2, c: o.c, half }); }
+      z.shell.add(p);
     }
   }
   S.walkable.push({ x0: z.x0 + .3, x1: z.x1 - .3, z0: z.z0 + .3, z1: z.z1 - .3 });
@@ -629,7 +644,7 @@ function buildRoom(z) {
   // letreros: dentro, sobre la pantalla; fuera, sobre la puerta (en el pasillo)
   const [col, k] = T.sign, [dcol, dk] = T.doorSign || T.sign;
   put(g, sign(z.name.toUpperCase(), FONT[theme], col, 3.2, .5, k), 0, 2.8, -4.99);
-  put(g, sign(z.name.toUpperCase(), FONT[theme], dcol, 2.8, .52, dk, theme === 'noir' ? { plate: '#0c0c0c', core: '#f3efe6' } : {}), 0, 2.8, 5.31);
+  put(z.outside, sign(z.name.toUpperCase(), FONT[theme], dcol, 2.8, .52, dk, theme === 'noir' ? { plate: '#0c0c0c', core: '#f3efe6' } : {}), 0, 2.8, 5.31);
   fillDisplays(z, z.movies);
   EXTRAS[theme]?.(z, g);
 }
@@ -866,8 +881,22 @@ function move(dt) {
   if (f || s) {
     const n = Math.hypot(f, s), sp = ((k.has('ShiftLeft') || k.has('ShiftRight')) ? 5.5 : 2.8) * dt / n;
     const dx = (-Math.sin(S.yaw) * f + Math.cos(S.yaw) * s) * sp, dz = (-Math.cos(S.yaw) * f - Math.sin(S.yaw) * s) * sp;
-    if (canStand(pos.x + dx, pos.z, pos.x, pos.z)) pos.x += dx;
-    if (canStand(pos.x, pos.z + dz, pos.x, pos.z)) pos.z += dz;
+    const okX = canStand(pos.x + dx, pos.z, pos.x, pos.z);
+    if (okX) pos.x += dx;
+    const okZ = canStand(pos.x, pos.z + dz, pos.x, pos.z);
+    if (okZ) pos.z += dz;
+    // contra el marco de una puerta: resbalar hacia el centro del hueco, como en cualquier juego
+    if (!okX || !okZ) {
+      for (const d of S.doorways) {
+        const a = d.across, l = a === 'x' ? 'z' : 'x', step = a === 'x' ? dx : dz;
+        if ((a === 'x' ? okX : okZ) || !step || Math.sign(d.line - pos[a]) !== Math.sign(step) || Math.abs(d.line - pos[a]) > 1.2) continue;
+        const off = d.c - pos[l];
+        if (Math.abs(off) > d.half + .9 || Math.abs(off) < .01) continue;
+        const nudge = Math.sign(off) * Math.min(Math.abs(off), Math.abs(step) * 1.2);
+        if (l === 'x' ? canStand(pos.x + nudge, pos.z, pos.x, pos.z) : canStand(pos.x, pos.z + nudge, pos.x, pos.z)) pos[l] += nudge;
+        break;
+      }
+    }
   }
   S.camera.rotation.set(S.pitch, S.yaw, 0);
 }
@@ -879,9 +908,25 @@ function setZone(z) {
   $('.vc-room-name').className = 'vc-room-name t-' + z.theme;
   $('.vc-room-sub').textContent = z.kind === 'room' ? `${z.sub} · ${z.movies.length} ${z.movies.length === 1 ? 'película' : 'películas'}${z.missing ? ` (${z.missing} no caben)` : ''}` : z.sub;
   if (S.deco) buildSwatches();
+  updateVisibility();
   ensureCovers(z);
   ui();
 }
+/** Sólo se dibuja (y se mira con el ratón) lo que puede verse desde donde se está: la zona, el pasillo y,
+ *  desde el pasillo, las salas cuya puerta queda cerca. Con cientos de cajas por sala es lo que más se nota. */
+function updateVisibility() {
+  const pos = S.camera.position, cur = S.zone;
+  for (const z of S.zones) {
+    let v;
+    if (z === cur || z.kind === 'corridor') v = true;
+    else if (z.kind === 'salon') v = cur.kind === 'corridor';
+    else if (cur.kind === 'corridor') { const [x, wz] = toWorld(z.frame, 0, 5); v = Math.hypot(x - pos.x, wz - pos.z) < 11; }
+    else v = false;
+    z.group.visible = z.shell.visible = v;
+  }
+  for (const o of S.decor) { const z = zoneAt(o.position.x, o.position.z); o.visible = !z || z.group.visible || S.placing?.obj === o; }
+}
+const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 /** Cuánto se está «dentro» de una sala (0 en la puerta, 1 a un metro): para pasar poco a poco a su ambiente */
 function depthIn(z, x, wz) {
   if (!z || z.kind !== 'room') return 0;
@@ -1181,7 +1226,7 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function ndcFrom(cx, cy) { const r = S.$('.vc-scene').getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, S.camera); }
 function pick(cx, cy) {
   ndcFrom(cx, cy); ray.far = 7;
-  for (const h of ray.intersectObjects([...S.walls, ...S.pickables], true)) {
+  for (const h of ray.intersectObjects([...S.walls, ...S.pickables.filter(shown)], true)) {
     let o = h.object; while (o && !o.userData.kind) o = o.parent;
     if (!o) continue;
     const k = o.userData.kind;
@@ -1193,7 +1238,7 @@ function pick(cx, cy) {
 }
 function pickDecor(cx, cy) {
   ndcFrom(cx, cy); ray.far = 12;
-  for (const h of ray.intersectObjects([...S.walls, ...S.decor], true)) {
+  for (const h of ray.intersectObjects([...S.walls, ...S.decor.filter(shown)], true)) {
     let o = h.object; while (o && !o.userData.kind) o = o.parent;
     if (!o || o.userData.kind === 'wall') return null;
     if (o.userData.kind === 'decor') return o;
@@ -1301,8 +1346,23 @@ function bindUi() {
 function resize() {
   if (!S) return;
   const w = innerWidth, h = innerHeight;
-  S.renderer.setSize(w, h, false); S.composer.setPixelRatio(S.renderer.getPixelRatio()); S.composer.setSize(w, h);
+  S.renderer.setPixelRatio(S.scale);
+  S.renderer.setSize(w, h, false); S.composer.setPixelRatio(S.scale); S.composer.setSize(w, h);
   S.camera.aspect = w / h; S.camera.updateProjectionMatrix();
+}
+
+/** Resolución automática: si un segundo seguido va por debajo de ~40 fps, se dibuja con menos píxeles
+ *  (hasta un 55 %); si va sobrado varios segundos, se vuelve a subir, sin pasar de lo que ya no aguantó */
+function adapt(now) {
+  const P = S.perf, gap = now - (P.prev ?? now); P.prev = now;
+  if (gap > 250 || document.hidden) { P.n = 0; P.t = 0; return; } // pestaña en segundo plano o un tirón suelto
+  P.n++; P.t += gap;
+  if (P.t < 1000) return;
+  const ms = P.t / P.n; P.n = 0; P.t = 0;
+  let s = S.scale;
+  if (ms > 24 && s > .56) { S.scaleMax = Math.min(S.scaleMax, s - .05); s = Math.max(.55, s - .15); P.good = 0; }
+  else if (ms < 18 && s < S.scaleMax && ++P.good >= 4) { s = Math.min(S.scaleMax, s + .1); P.good = 0; }
+  if (s !== S.scale) { S.scale = +s.toFixed(2); resize(); }
 }
 
 // ---------------------------------------------------------------- bucle
@@ -1317,6 +1377,8 @@ function frame(now) {
   move(dt); runAnims(dt);
   const pos = S.camera.position, z = zoneAt(pos.x, pos.z);
   if (z && z !== S.zone) setZone(z);
+  else if (S.zone.kind === 'corridor' && (S.visT = (S.visT || 0) + dt) > .25) { S.visT = 0; updateVisibility(); }
+  adapt(now);
   placeLights();
 
   // ambiente de la sala: blanco y negro, brillo de los neones y niebla, poco a poco desde la puerta
@@ -1347,7 +1409,9 @@ function frame(now) {
       tip.classList.add('hidden'); S.hover = null;
       if (S.placing) { const p = floorHit(S.mouse.x, S.mouse.y); if (p) S.placing.obj.position.set(p.x, 0, p.z); canvas.style.cursor = 'grabbing'; }
       else canvas.style.cursor = pickDecor(S.mouse.x, S.mouse.y) ? 'grab' : 'default';
-    } else {
+    } else if (now - (S.pickT || 0) > 60) {
+      // lo que hay bajo el ratón, unas quince veces por segundo (no hace falta más y con muchas cajas cuesta)
+      S.pickT = now;
       const o = pick(S.mouse.x, S.mouse.y), d = o && describe(o);
       S.hover = d ? o : null;
       if (d) { tip.innerHTML = d; tip.classList.remove('hidden'); tip.style.left = Math.min(S.mouse.x + 16, innerWidth - 290) + 'px'; tip.style.top = (S.mouse.y + 18) + 'px'; canvas.style.cursor = 'pointer'; }
