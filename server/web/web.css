@@ -4,6 +4,8 @@
 body.wp-open { overflow: hidden; }
 .wp { position: fixed; inset: 0; z-index: 1000; background: #000; color: #fff; cursor: none; user-select: none; }
 .wp.show, .wp.paused { cursor: default; }
+/* incrustado: el vídeo sigue en marcha, pero se ve en la tele del videoclub 3D (server/web/vc/) */
+.wp.wp-embedded { opacity: 0; pointer-events: none; }
 .wp video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .wp-shade { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity .25s; opacity: 0; }
 .wp-shade.top { top: 0; height: 160px; background: linear-gradient(rgba(0,0,0,.75), transparent); }

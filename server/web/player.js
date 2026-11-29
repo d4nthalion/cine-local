@@ -52,7 +52,11 @@
   // ---------- estado ----------
   let P = null;   // reproducción en curso
 
-  function open(playlist, prefs, onClose) {
+  /**
+   * opts.embedded: el vídeo suena y se ve en otro sitio (la tele del videoclub 3D, que lo usa de textura) y la interfaz
+   * queda oculta y sin teclado hasta setEmbedded(false). opts.onBack: «Volver» y Esc llaman a esto en vez de cerrar
+   */
+  function open(playlist, prefs, onClose, opts = {}) {
     close(true);
     const el = document.createElement('div');
     el.id = 'webPlayer';
@@ -87,7 +91,8 @@
     document.body.classList.add('wp-open');
     const video = $('video', el);
     try { video.volume = +localStorage.getItem('wp-volume') || 1; video.muted = localStorage.getItem('wp-muted') === '1'; } catch {}
-    P = { el, video, playlist, prefs, onClose, idx: 0, info: null, mode: 'direct', offset: 0, audio: 0, sub: null, cues: [], segs: [], hideTimer: null, lastReport: 0, seeking: false, token: 0 };
+    P = { el, video, playlist, prefs, onClose, embedded: !!opts.embedded, onBack: opts.onBack || null, idx: 0, info: null, mode: 'direct', offset: 0, audio: 0, sub: null, cues: [], segs: [], hideTimer: null, lastReport: 0, seeking: false, token: 0 };
+    el.classList.toggle('wp-embedded', P.embedded);
     bind();
     load(0);
   }
@@ -772,7 +777,7 @@
         return;
       }
       const a = b.dataset.wp;
-      if (a === 'close') close();
+      if (a === 'close') P.onBack ? P.onBack() : close();
       else if (a === 'toggle') toggle();
       else if (a === 'rew') seek(now() - 10);
       else if (a === 'fwd') seek(now() + 10);
@@ -869,7 +874,7 @@
   }
 
   function onKey(e) {
-    if (!P || e.target.closest?.('input:not(.wp-volbar), textarea, select')) return;
+    if (!P || P.embedded || e.target.closest?.('input:not(.wp-volbar), textarea, select')) return;
     const v = P.video;
     const k = e.key;
     const handled = {
@@ -880,7 +885,7 @@
       f: () => window.api.toggleFullscreen(), F: () => window.api.toggleFullscreen(),
       m: () => { v.muted = !v.muted; saveVol(); }, M: () => { v.muted = !v.muted; saveVol(); },
       n: next, N: next, s: skip, S: skip,
-      Escape: () => { if (!$('.wp-menu', P.el).classList.contains('hidden')) $('.wp-menu', P.el).classList.add('hidden'); else if (document.fullscreenElement) document.exitFullscreen(); else close(); }
+      Escape: () => { if (!$('.wp-menu', P.el).classList.contains('hidden')) $('.wp-menu', P.el).classList.add('hidden'); else if (document.fullscreenElement) document.exitFullscreen(); else if (P.onBack) P.onBack(); else close(); }
     }[k];
     if (!handled) return;
     e.preventDefault(); e.stopPropagation();
@@ -908,5 +913,20 @@
   }
 
   window.addEventListener('beforeunload', () => report(true));
-  window.webPlayer = { open, close };
+  /** Muestra la interfaz (false) o la vuelve a ocultar dejando el vídeo en marcha (true) */
+  function setEmbedded(on) {
+    if (!P) return;
+    P.embedded = !!on;
+    P.el.classList.toggle('wp-embedded', P.embedded);
+    if (!on) { showUi(); paint(); }
+  }
+
+  window.webPlayer = {
+    open, close, setEmbedded,
+    isOpen: () => !!P,
+    video: () => P?.video || null,
+    toggle: () => P && toggle(),
+    /** Lo que se está viendo, para quien lo muestra fuera (el videoclub) */
+    state: () => P && { id: P.playlist[P.idx]?.id, paused: P.video.paused, loading: P.el.classList.contains('loading'), t: now(), d: dur(), error: !$('.wp-note', P.el).classList.contains('hidden') ? $('.wp-note', P.el).textContent : '' }
+  };
 })();

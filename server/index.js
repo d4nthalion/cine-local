@@ -11,6 +11,7 @@ const { LetterboxdUsers } = require('./letterboxd');
 const { AccessLog, clientOf } = require('./accesslog');
 const media = require('./media');
 const { store } = require('./store');
+const { Videoclub } = require('./videoclub');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
@@ -54,6 +55,9 @@ const amule = new AmuleService({
   store: store(DATA, 'amule.json', { plans: {}, tracked: {}, pending: {}, placed: [] }),
   incoming: env.AMULE_INCOMING || '/media/@amule/incoming'
 });
+
+// videoclub 3D de la web (server/web/vc/): la decoración de cada uno
+const videoclub = new Videoclub(store(DATA, 'videoclub.json', { users: {} }));
 
 // ---------- utilidades HTTP ----------
 const SECURITY_HEADERS = {
@@ -125,8 +129,9 @@ function sendStatic(res, dir, rel) {
   if (!file.startsWith(path.resolve(dir) + path.sep)) { res.writeHead(404); return res.end(); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end(); }
-    const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' }[path.extname(file)] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+    const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' }[path.extname(file)] || 'application/octet-stream';
+    const text = /^text\/|svg/.test(type);
+    res.writeHead(200, { 'Content-Type': text ? type + '; charset=utf-8' : type, 'Cache-Control': 'no-cache' });
     res.end(buf);
   });
 }
@@ -136,7 +141,7 @@ function indexHtml() {
   return fs.readFileSync(path.join(RENDERER, 'index.html'), 'utf8')
     .replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?>/, '')
     .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="web/web.css"><link rel="icon" href="web/icon.svg">')
-    .replace('<script src="app.js"></script>', '<script src="web/api.js"></script><script src="web/player.js"></script><script src="app.js"></script>');
+    .replace('<script src="app.js"></script>', '<script src="web/api.js"></script><script src="web/player.js"></script><script src="web/vc/boot.js"></script><script src="app.js"></script>');
 }
 
 // ---------- eventos en vivo (Server-Sent Events) ----------
@@ -442,6 +447,9 @@ route('POST', '/api/lists', async (req, res, { user }) => {
   const what = b.op === 'toggle' ? (after?.items.some(x => x.key === b.entry?.key) ? 'list-add' : 'list-remove') : 'list-' + b.op;
   act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»` : null);
 });
+// videoclub 3D: de momento, sólo para los administradores
+route('GET', '/api/videoclub', (req, res, { user }) => json(res, 200, videoclub.get(user)), { admin: true });
+route('POST', '/api/videoclub', async (req, res, { user }) => json(res, 200, videoclub.set(user, await readBody(req, 256 * 1024))), { admin: true });
 route('GET', '/api/requests', (req, res, { user }) => json(res, 200, requestsView(user)));
 // campana: peticiones propias resueltas y novedades de la biblioteca
 route('GET', '/api/notifications', (req, res, { user, q }) => json(res, 200, library.notifications(user, requests.list(user, false),
@@ -741,7 +749,7 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store, videoclub.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   process.exit(0);
 });

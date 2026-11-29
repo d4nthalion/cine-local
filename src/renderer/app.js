@@ -1556,12 +1556,22 @@ const dlOwnNav = () => emuleOn() && !isAdmin();
 /** Botón «Buscar en aMule»: con la ficha, para que al terminar se renombre y se coloque sin preguntar */
 const emuleFindAttrs = (q, alt, entry) => `data-action="emule-find" data-q="${esc(q)}" data-alt="${esc(alt || '')}"${entry?.tmdb ? ` data-entry="${esc(JSON.stringify({ tmdb: entry.tmdb, type: entry.type, title: entry.title, year: entry.year || null }))}"` : ''}`;
 
+/** Videoclub 3D a pantalla completa, con las películas de la biblioteca; desde él se puede abrir una ficha */
+function openVideoclub() {
+  window.videoclub?.open({
+    items: () => S.lib.items,
+    openItem: id => { if (byId(id)) go('detail', { id }); }
+  }).catch(e => toast(errText(e), 'error'));
+}
+
 /** Quién soy en CineLocal Server (web, o escritorio conectado al servidor): rol, peticiones y botones de administrador */
 async function refreshMe() {
   S.me = WEB ? await window.api.me() : await window.api.remote.me().catch(() => null);
   // los administradores tienen Peticiones (y Usuarios, Registro y Descargas) dentro de Administración
   $('#navRequests').classList.toggle('hidden', !hasRequests() || isAdmin());
   $('#navAdmin').classList.toggle('hidden', !adminOn());
+  // el videoclub 3D (server/web/vc/): de momento sólo en la web y para los administradores
+  $('#navVideoclub').classList.toggle('hidden', !(WEB && isAdmin() && window.videoclub));
   $('#navDownloads').classList.toggle('hidden', !dlOwnNav());
   loadNotifs();
   if (hasRequests()) await loadRequests(); else setRequests(null);
@@ -3836,6 +3846,7 @@ document.addEventListener('click', async (e) => {
     if (route === 'list' && listId) S.listTab = listId;
     // Administración: la última pestaña que se abrió
     if (route === 'admin') { const tabs = adminTabList().map(x => x[0]); go(tabs.includes(S.adminTab) ? S.adminTab : tabs[0]); return; }
+    if (route === 'videoclub') { openVideoclub(); return; }
     go(route);
     return;
   }
