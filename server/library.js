@@ -12,6 +12,7 @@ const { GENERIC_EPISODE } = require('../src/main/discord');
 const { applyListOp, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
 const { Calendar } = require('./calendar');
+const { Discover } = require('./discover');
 
 const DEFAULT_SETTINGS = {
   libraryPath: process.env.CINELOCAL_LIBRARY || '/media',
@@ -1069,6 +1070,12 @@ class Library extends EventEmitter {
   calendar(kind, month, userName) {
     this.cal ||= new Calendar(lang => this.requireTmdb(lang));
     return this.cal.month(kind === 'series' ? 'series' : 'movies', month, this.langOf(userName));
+  }
+
+  /** Películas o series de un año que valen la pena (TMDB), para recomendar las que no tienes (ver discover.js) */
+  discoverYear(kind, year, userName) {
+    this.disc ||= new Discover(lang => this.requireTmdb(lang));
+    return this.disc.year(kind, year, this.langOf(userName));
   }
 
   async title(type, id, userName) {

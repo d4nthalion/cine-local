@@ -76,6 +76,7 @@ const S = {
   ann: { items: null, error: null },                               // avisos enviados (administradores)
   annEdit: null,                                                   // el aviso que se está escribiendo
   titles: {},                                                      // fichas de TMDB de lo que no está en la biblioteca
+  disc: {},                                                        // «Descubrir» de la página de un año («movies:1999»)
   // calendario de estrenos: vista (semana o mes), el día en el que está, filtros y los meses ya pedidos («movies:2026-11»)
   cal: { view: (() => { try { return localStorage.getItem('cal-view') === 'week' ? 'week' : 'month'; } catch { return 'month'; } })(),
     day: null, show: { movies: 'all', series: 'all' }, prov: { movies: '', series: '' }, data: {} },
@@ -805,7 +806,7 @@ function recommendations() {
   if (dir) rows.push({ key: 'rec-' + dir, title: `Más de ${name(dir)}`, list: inRow(dir).slice(0, 20).map(x => ({ it: x.it, why: `Te gusta ${name(dir)}` })) });
   const actor = top('cast').find(f => inRow(f).length >= 3);
   if (actor) rows.push({ key: 'rec-' + actor, title: `Con ${name(actor)}`, list: inRow(actor).slice(0, 20) });
-  return (recsCache = { key, list, rows });
+  return (recsCache = { key, list, rows, taste: { affinity, idf } });
 }
 
 /**
@@ -3124,7 +3125,75 @@ function viewYear(type, year) {
     </div>
     ${list.length ? `<div class="grid">${sorted.map(it => card(it)).join('')}</div>`
       : `<div class="empty"><p>No hay ${what.toLowerCase()} de ${year} en tu biblioteca.</p></div>`}
+    ${discoverYearHTML(type, year)}
   </div>`;
+}
+
+// ---------- «Descubrir»: lo mejor de ese año que no tienes, ordenado por tus gustos, por nota o por popularidad
+/**
+ * Puntuación de un título de TMDB (no está en la biblioteca) con tu perfil de gustos: lo que tiene en común con lo que
+ * te gusta (director, creadores, reparto, géneros, saga, época) y un poco de su nota. Con el motivo principal.
+ */
+function scoreForYou(c, taste) {
+  const feats = [...c.directors.map(d => 'dir:' + d), ...c.creators.map(d => 'crea:' + d), ...c.cast.map(p => 'cast:' + p),
+    ...c.genres.map(g => 'genre:' + g), ...(c.collection ? ['coll:' + c.collection] : []), 'decade:' + Math.floor(c.year / 10) * 10];
+  let feat = 0, best = null, genre = null;
+  if (taste) for (const f of feats) {
+    const a = taste.affinity(f);
+    if (!a) continue;
+    const kind = f.slice(0, f.indexOf(':'));
+    const v = REC_WEIGHT[kind] * a * taste.idf(f);
+    feat += v;
+    if (v > 0 && ['dir', 'crea', 'cast', 'coll'].includes(kind) && (!best || v > best.v)) best = { v, f };
+    if (v > 0 && kind === 'genre' && (!genre || v > genre.v)) genre = { v, f };
+  }
+  // la nota cuenta, y más cuanto más gente la ha votado
+  const quality = (c.rating - 6.5) * Math.min(1, Math.log10(1 + c.votes) / 4);
+  const name = x => x.f.slice(x.f.indexOf(':') + 1);
+  const why = best ? (best.f.startsWith('cast:') ? `Con ${name(best)}` : best.f.startsWith('coll:') ? 'Sigue una saga que te gusta' : `Porque te gusta ${name(best)}`)
+    : genre ? `Te suele gustar: ${name(genre).toLowerCase()}` : '';
+  return { score: feat + 0.8 * quality, why };
+}
+
+function discoverYearHTML(type, year) {
+  const kind = type === 'movie' ? 'movies' : 'series';
+  const k = `${kind}:${year}`;
+  const st = S.disc[k];
+  const what = type === 'movie' ? 'películas' : 'series';
+  if (!st) return `<div class="disc-cta"><button class="btn btn-accent" data-disc="${k}">${I.sparkle || I.star}Descubrir ${what} de ${year} que no tienes</button>
+    <span>Lo mejor valorado y lo más popular de ese año, ordenado según tus gustos</span></div>`;
+  const head = `<h2 class="section-title disc-title">Descubrir: ${what} de ${year} que no tienes</h2>`;
+  if (st.loading) return `${head}<div class="empty"><div class="spinner"></div><p>Buscando lo mejor de ${year}…</p></div>`;
+  if (st.error) return `${head}<div class="empty"><p>${esc(st.error)}</p><button class="btn btn-ghost" data-disc="${k}" data-retry="1">Reintentar</button></div>`;
+  // fuera lo que ya tienes y lo que has visto en Letterboxd
+  const owned = new Set(S.lib.items.filter(i => i.type === type && i.meta?.tmdbId).map(i => i.meta.tmdbId));
+  const seenLb = new Set(type === 'movie' ? S.lb.films.filter(x => x.watched && x.tmdbId).map(x => x.tmdbId) : []);
+  const taste = recommendations().taste || null;
+  const pool = st.items.filter(c => !owned.has(c.id) && !seenLb.has(c.id)).map(c => ({ c, ...scoreForYou(c, taste) }));
+  const sort = st.sort || (taste ? 'foryou' : 'rating');
+  const sorted = pool.sort(sort === 'rating' ? (a, b) => b.c.rating - a.c.rating || b.c.votes - a.c.votes
+    : sort === 'popular' ? (a, b) => b.c.popularity - a.c.popularity
+    : (a, b) => b.score - a.score).slice(0, 36);
+  const chips = [...(taste ? [['foryou', 'Para ti']] : []), ['rating', 'Mejor valoradas'], ['popular', 'Más populares']]
+    .map(([v, l]) => `<button class="chip ${sort === v ? 'on' : ''}" data-disc-sort="${v}" data-disc-key="${k}">${l}</button>`).join('');
+  const cards = sorted.map(({ c, why }) => {
+    const e = { key: `${type}:${c.id}`, tmdb: c.id, type, title: c.title, year: c.year, poster: c.poster };
+    const sub = [c.rating ? '★ ' + c.rating.toFixed(1) : '', sort === 'foryou' ? why : ''].filter(Boolean).join(' · ');
+    return missingCard({ id: type === 'movie' ? c.id : null, title: c.title, year: c.year, poster: c.poster, rating: c.rating }, { sub, entry: e });
+  }).join('');
+  return `${head}
+    <div class="toolbar disc-bar"><div class="chips">${chips}</div><span class="disc-note">${pool.length} que no tienes${taste ? '' : ' · ve y puntúa algo para que se ordenen según tus gustos'}</span></div>
+    ${sorted.length ? `<div class="grid">${cards}</div>` : `<div class="empty"><p>Ya tienes todo lo destacado de ${year}.</p></div>`}`;
+}
+
+async function loadDiscover(k, retry) {
+  if (S.disc[k] && !retry && !S.disc[k].error) return;
+  const [kind, year] = k.split(':');
+  S.disc[k] = { loading: true };
+  render(true);
+  try { S.disc[k] = { items: (await window.api.discoverYear({ kind, year: +year })).items || [] }; }
+  catch (e) { S.disc[k] = { error: errText(e) }; }
+  if (S.route.name === 'year') render(true);
 }
 
 // ---------------------------------------------------------------- calendario de estrenos
@@ -3770,6 +3839,11 @@ document.addEventListener('click', async (e) => {
     go(route);
     return;
   }
+
+  const dc = t.closest('[data-disc]');
+  if (dc) { loadDiscover(dc.dataset.disc, !!dc.dataset.retry); return; }
+  const ds2 = t.closest('[data-disc-sort]');
+  if (ds2) { S.disc[ds2.dataset.discKey].sort = ds2.dataset.discSort; render(true); return; }
 
   const yl = t.closest('[data-year]');
   if (yl) { const type = yl.dataset.yearType === 'series' ? 'series' : 'movie', year = +yl.dataset.year; go('year', { type, year, id: `${type}:${year}` }); return; }
