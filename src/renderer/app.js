@@ -55,7 +55,7 @@ const S = {
   heroIdx: 0,
   heroTimer: null,
   heroList: [],
-  filters: { movies: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, series: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, directors: { sort: 'count', q: '' }, filmo: 'all', filmoSort: 'year', watchlist: 'all' },
+  filters: { movies: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, series: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, directors: { sort: 'count', q: '' }, filmo: 'all', filmoSort: 'owned', watchlist: 'all' },
   lb: { films: [], status: {} },   // Letterboxd: películas vistas, notas y watchlist
   update: { state: 'idle' },       // actualizaciones de CineLocal (estado que envía el proceso principal)
   discord: { state: 'off' },       // Discord Rich Presence: estado de la conexión
@@ -267,12 +267,15 @@ function sortItems(items, sort, seed = 0) {
 }
 
 // ---------------------------------------------------------------- componentes
-function metaLine(it, extra = '') {
+/** El año como enlace a las películas (o series) de ese año de la biblioteca */
+const yearLink = (type, y, text = y) => `<button class="year-link" data-year="${y}" data-year-type="${type}" title="${type === 'movie' ? 'Películas' : 'Series'} de ${y}">${text}</button>`;
+
+function metaLine(it, extra = '', { link = false } = {}) {
   const m = it.meta || {};
   const parts = [];
   if (m.rating) parts.push(`<span class="rating">${I.star}${m.rating.toFixed(1)}</span>`);
   const y = Y(it);
-  if (y) parts.push(`<span>${y}${m.endYear && m.endYear !== y ? '–' + m.endYear : ''}</span>`);
+  if (y) parts.push(`<span>${link ? yearLink(it.type, y) : y}${m.endYear && m.endYear !== y ? '–' + m.endYear : ''}</span>`);
   if (m.certification) parts.push(`<span class="badge">${esc(m.certification)}</span>`);
   if (it.type === 'movie' && m.runtime) parts.push(`<span>${fmtRuntime(m.runtime)}</span>`);
   if (it.type === 'series') {
@@ -539,7 +542,8 @@ function filmographyHTML(d, p) {
     popular: (a, b) => (b.f.votes || 0) - (a.f.votes || 0) || (b.f.popularity || 0) - (a.f.popularity || 0) || byYear(a, b),
     rating: (a, b) => (b.f.rating || b.it?.meta?.rating || 0) - (a.f.rating || a.it?.meta?.rating || 0) || byYear(a, b),
     title: (a, b) => titleOf(a).localeCompare(titleOf(b), 'es', { numeric: true }),
-    owned: (a, b) => (b.it ? 1 : 0) - (a.it ? 1 : 0) || byYear(a, b),
+    // las que tienes primero (por año) y luego las demás, de la más popular a la menos
+    owned: (a, b) => (b.it ? 1 : 0) - (a.it ? 1 : 0) || (a.it ? byYear(a, b) : sorters.popular(a, b)),
     mine: (a, b) => (lbOf(b.f.id || b.it?.meta?.tmdbId)?.rating || 0) - (lbOf(a.f.id || a.it?.meta?.tmdbId)?.rating || 0) || byYear(a, b)
   };
   entries.sort(sorters[S.filters.filmoSort] || byYear);
@@ -558,7 +562,7 @@ function filmographyHTML(d, p) {
         ${seenLb ? `<button class="chip ${mode === 'seen' ? 'on' : ''}" data-filmo="seen">Vistas en Letterboxd · ${seenLb}</button>` : ''}
       </div>
       <select class="select filmo-sort" data-filmo-sort title="Ordenar">
-        ${[['year', 'Año (más antiguas)'], ['recent', 'Año (más recientes)'], ['popular', 'Popularidad'], ['rating', 'Valoración'], ...(hasLb() ? [['mine', 'Mi nota (Letterboxd)']] : []), ['title', 'Título (A-Z)'], ['owned', 'Disponibles primero']]
+        ${[['owned', 'Disponibles primero'], ['year', 'Año (más antiguas)'], ['recent', 'Año (más recientes)'], ['popular', 'Popularidad'], ['rating', 'Valoración'], ...(hasLb() ? [['mine', 'Mi nota (Letterboxd)']] : []), ['title', 'Título (A-Z)']]
           .map(([v, l]) => `<option value="${v}" ${S.filters.filmoSort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>
@@ -2145,7 +2149,7 @@ function viewDetail(id) {
       <div class="content">
         <div class="kicker">${it.type === 'movie' ? 'Película' : 'Serie'}</div>
         ${m.logo ? `<img class="title-logo" src="${esc(m.logo)}" alt="${esc(T(it))}">` : `<h1 class="title-text">${esc(T(it))}</h1>`}
-        ${metaLine(it)}
+        ${metaLine(it, '', { link: true })}
         ${m.genres?.length ? `<div class="genres">${m.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
         ${it.tags?.length || canManage() ? `<div class="detail-tags">${(it.tags || []).map(t => `<span>${esc(t)}</span>`).join('')}${canManage() ? `<button data-action="tags" data-id="${it.id}">${it.tags?.length ? 'Editar' : '+ Etiquetas'}</button>` : ''}</div>` : ''}
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
@@ -2203,7 +2207,7 @@ function viewTitle(type, id) {
   const years = type === 'series' && m.year ? (m.endYear && m.endYear !== m.year ? `${m.year}–${m.endYear}` : m.endYear ? `${m.year}` : `${m.year}–`) : m.year;
   const line = [
     m.rating ? `<span class="rating">${I.star}${m.rating.toFixed(1)}</span>` : '',
-    years ? `<span>${years}</span>` : '',
+    years ? `<span>${m.year ? yearLink(type, m.year, years) : years}</span>` : '',
     m.certification ? `<span class="badge">${esc(m.certification)}</span>` : '',
     type === 'movie' && m.runtime ? `<span>${fmtRuntime(m.runtime)}</span>` : '',
     type === 'series' && m.numberOfSeasons ? `<span>${m.numberOfSeasons} ${m.numberOfSeasons === 1 ? 'temporada' : 'temporadas'}</span>` : ''
@@ -3045,6 +3049,38 @@ function paintUpdate() {
 }
 
 
+// ---------------------------------------------------------------- películas o series de un año
+// (al pulsar el año en una ficha); con flechas al año anterior y al siguiente que tengan algo
+function viewYear(type, year) {
+  const all = S.lib.items.filter(i => i.type === type);
+  const list = all.filter(i => Y(i) === year);
+  const sort = S.yearSort || 'rating';
+  const sorted = [...list].sort(sort === 'title' ? (a, b) => T(a).localeCompare(T(b), 'es')
+    : sort === 'added' ? (a, b) => (b.added || 0) - (a.added || 0)
+    : (a, b) => (b.meta?.rating || 0) - (a.meta?.rating || 0) || T(a).localeCompare(T(b), 'es'));
+  const years = [...new Set(all.map(Y).filter(Boolean))].sort((a, b) => a - b);
+  const prev = years.filter(y => y < year).pop(), next = years.find(y => y > year);
+  const what = type === 'movie' ? 'Películas' : 'Series';
+  const seen = list.filter(isSeen).length;
+  return `<div class="page">
+    <button class="back-btn" data-action="back">${I.back}Volver</button>
+    <div class="year-head">
+      ${prev ? `<button class="icon-btn" data-year="${prev}" data-year-type="${type}" title="${prev}">${I.left}</button>` : '<span class="year-gap"></span>'}
+      <h1 class="page-title">${what} de ${year}<span class="count">${list.length}</span></h1>
+      ${next ? `<button class="icon-btn" data-year="${next}" data-year-type="${type}" title="${next}">${I.right}</button>` : ''}
+    </div>
+    <div class="toolbar">
+      <span class="year-seen">${seen ? `${seen} vista${seen === 1 ? '' : 's'} de ${list.length}` : ''}</span>
+      <div class="spacer"></div>
+      <select class="select" data-year-sort>
+        ${[['rating', 'Valoración'], ['title', 'Título (A-Z)'], ['added', 'Añadidas recientemente']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+    </div>
+    ${list.length ? `<div class="grid">${sorted.map(it => card(it)).join('')}</div>`
+      : `<div class="empty"><p>No hay ${what.toLowerCase()} de ${year} en tu biblioteca.</p></div>`}
+  </div>`;
+}
+
 // ---------------------------------------------------------------- calendario de estrenos
 // Pestaña «Estrenos» de Películas y de Series: por semanas o por meses; cada mes se pide al servidor al verlo
 // (y se guarda mientras la app está abierta). Lo que ya tienes abre su ficha; lo demás, la de TMDB (Pedir, Watchlist…)
@@ -3200,6 +3236,7 @@ function render(keepScroll = false) {
   switch (r.name) {
     case 'movies': html = viewGrid('movies'); break;
     case 'series': html = viewGrid('series'); break;
+    case 'year': html = viewYear(r.type, r.year); break;
     case 'movie-releases': html = viewReleases('movies'); break;
     case 'series-releases': html = viewReleases('series'); break;
     case 'list': html = viewList(); break;
@@ -3226,6 +3263,7 @@ function render(keepScroll = false) {
   // Directores es una pestaña de Películas, y Sagas y cada colección, de Colecciones
   // y Peticiones, Usuarios, Registro y Descargas, de Administración
   const section = ADMIN_ROUTES.includes(r.name) && adminOn() ? 'admin'
+    : r.name === 'year' ? (r.type === 'movie' ? 'movies' : 'series')
     : { directors: 'movies', director: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections' }[r.name] || r.name;
   if (section === 'admin' && r.name !== 'user') S.adminTab = r.name;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
@@ -3261,6 +3299,7 @@ function go(name, extra = {}) {
   if (S.route.name === name && !extra.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
   S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
+  if (name === 'director') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
   if (S.filters[name]?.shown) S.filters[name].shown = 0;   // al entrar de nuevo, desde la primera tanda
   if (name !== 'search') { S.query = ''; $('#searchInput').value = ''; }
   render();
@@ -3686,6 +3725,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  const yl = t.closest('[data-year]');
+  if (yl) { const type = yl.dataset.yearType === 'series' ? 'series' : 'movie', year = +yl.dataset.year; go('year', { type, year, id: `${type}:${year}` }); return; }
+
   const cal = t.closest('[data-cal], [data-cal-view], [data-cal-show], [data-cal-prov], [data-cal-week]');
   if (cal) { calAction(cal.dataset); return; }
 
@@ -3987,6 +4029,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.sort) { Object.assign(S.filters[t.dataset.sort], { sort: t.value, shown: 0, seed: Math.random() }); render(); }
   else if ('filmoSort' in t.dataset) { S.filters.filmoSort = t.value; render(true); }
+  else if ('yearSort' in t.dataset) { S.yearSort = t.value; render(true); }
   else if (t.dataset.seasonSelect) { S.season[t.dataset.seasonSelect] = +t.value; render(true); }
   else if (t.dataset.set) {
     const v = t.type === 'checkbox' ? t.checked : t.value;
