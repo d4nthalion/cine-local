@@ -140,9 +140,9 @@ const THEMES = {
     lights: [[0xffd2a0, 0, 2.8, .6, 34], [0xffc890, 0, 2.3, -3.2, 12]] },
   pasillo: { wall: 0x3a1620, walls: [0x3a1620, 0x1f2a3a, 0x2b2b2b, 0x4a3a28], floor: () => M(0xffffff, { map: floorTex('cinema'), roughness: 1 }),
     fog: [0x0a0608, .012], bloom: .35 },
-  scifi: { wall: 0x121020, walls: [0x121020, 0x0c1822, 0x1c0b18, 0x18181c], floor: () => { const t = floorTex('grid'); return M(0xffffff, { map: t, emissiveMap: t, emissive: 0x33e6ff, emissiveIntensity: .35, roughness: .25, metalness: .5 }); },
-    frame: [0x17171f, .35, .7], panel: 0x0a0a12, neon: 0x22e6ff, fog: [0x1b0933, .022], bloom: 1.0, sign: ['#22e6ff', 2], doorSign: ['#ff2bd6', 1.9], screen: 'wall',
-    lights: [[0xff2bd6, -2.6, 2.6, 2.2, 22], [0x22e6ff, 2.6, 2.6, -2.2, 22], [0x7b3cff, 0, 2.9, 0, 10]],
+  scifi: { wall: 0x121020, walls: [0x121020, 0x0c1822, 0x1c0b18, 0x18181c], floor: () => { const t = floorTex('grid'); return M(0xffffff, { map: t, emissiveMap: t, emissive: 0x33e6ff, emissiveIntensity: .18, roughness: .25, metalness: .5 }); },
+    frame: [0x17171f, .35, .7], panel: 0x0a0a12, neon: 0x22e6ff, fog: [0x1b0933, .016], bloom: .5, sign: ['#22e6ff', 2], doorSign: ['#ff2bd6', 1.9], screen: 'wall',
+    lights: [[0xff2bd6, -2.6, 2.6, 2.2, 17], [0x22e6ff, 2.6, 2.6, -2.2, 17], [0xc4bcff, 0, 2.9, 0, 16]],
     decor: [{ type: 'neon', x: 3.6, z: 3.8, ry: -2.4 }, { type: 'planta', x: -3.9, z: 4.1 }, { type: 'sofa', x: 0, z: -.4, ry: PI }] },
   noir: { wall: 0x8a8078, walls: [0x8a8078, 0x6a6a6a, 0x3a3a3a, 0xa89c8c], floor: () => M(0xffffff, { map: floorTex('checker'), roughness: .35 }),
     frame: [0x2b211b, .5], panel: 0x15100c, brass: true, fog: [0x0e0e0e, .014], bloom: .3, gray: true, sign: ['#ffffff', 1.2], screen: 'projector',
@@ -313,9 +313,10 @@ function build(saved) {
   S.composer = new EffectComposer(renderer);
   S.composer.addPass(new RenderPass(scene, camera));
   S.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .35, .55, .82);
-  // el brillo de los neones, a media resolución: es un difuminado y no se nota, y cuesta la cuarta parte
+  // el brillo de los neones, a menos resolución cuando sobra (pantallas de mucha densidad): es un difuminado y
+  // así cuesta menos. Con la resolución ya rebajada, no: salen bloques de luz que bailan al mover la cámara.
   const bloomSize = S.bloom.setSize.bind(S.bloom);
-  S.bloom.setSize = (w, h) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+  S.bloom.setSize = (w, h) => { const k = clamp(1 / (S.scale || 1), .6, 1); bloomSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))); };
   S.composer.addPass(S.bloom);
   S.composer.addPass(new OutputPass());
   scene.add(new THREE.HemisphereLight(0xc8ccff, 0x1a1410, .6));
@@ -494,7 +495,7 @@ function themeMats(theme) {
   const [fc, fr, fm] = T.frame || [0x6b4a32, .6];
   return {
     frame: M(fc, { roughness: fr, metalness: fm || 0 }), panel: M(T.panel || 0x2e2119, { roughness: .9 }),
-    neon: T.neon ? glow(T.neon, 1.8) : null, brass: T.brass ? M(0xb08a4a, { roughness: .35, metalness: .8 }) : null,
+    neon: T.neon ? glow(T.neon, 1.15) : null, brass: T.brass ? M(0xb08a4a, { roughness: .35, metalness: .8 }) : null,
   };
 }
 /** Un expositor de videoclub (carátulas hacia fuera, un poco inclinadas); devuelve las que no han cabido */
@@ -511,9 +512,9 @@ function makeDisplay(zone, list, { x, z, ry }, width = 2.6, ledges = 4) {
     const y = .32 + (ledges - 1 - L) * .44; ys.push(y);
     box(width - .04, .02, .22, T.frame, 0, y, .03, g);
     box(width - .04, .045, .015, T.brass || T.frame, 0, y + .02, .135, g);
-    if (T.neon) box(width - .04, .012, .012, T.neon, 0, y - .015, .145, g);
+    if (T.neon) box(width - .04, .018, .018, T.neon, 0, y - .015, .145, g);
   }
-  if (T.neon) { box(.015, top, .015, T.neon, -width / 2 + .03, top / 2, depth / 2, g); box(.015, top, .015, T.neon, width / 2 - .03, top / 2, depth / 2, g); }
+  if (T.neon) { box(.02, top, .02, T.neon, -width / 2 + .03, top / 2, depth / 2, g); box(.02, top, .02, T.neon, width / 2 - .03, top / 2, depth / 2, g); }
   const usable = width - .12, gap = .035, per = Math.ceil(list.length / ledges);
   let i = 0;
   for (let L = 0; L < ledges && i < list.length; L++) {
@@ -690,7 +691,7 @@ function buildRoom(z) {
 // lo que hace distinta a cada sala, además de colores, suelo y luces
 const EXTRAS = {
   scifi(z, g) {
-    const pink = glow(0xff2bd6, 2), cyan = glow(0x22e6ff, 2);
+    const pink = glow(0xff2bd6, 1.5), cyan = glow(0x22e6ff, 1.5);
     box(9.9, .03, .03, cyan, 0, .06, -4.98, g); box(9.9, .03, .03, pink, 0, H - .06, -4.98, g);
     for (const x of [-4.98, 4.98]) { box(.03, .03, 9.9, cyan, x, .06, 0, g); box(.03, .03, 9.9, pink, x, H - .06, 0, g); }
     box(3.3, .025, .02, pink, 0, 2.52, -4.95, g); box(3.3, .025, .02, pink, 0, .68, -4.95, g);
