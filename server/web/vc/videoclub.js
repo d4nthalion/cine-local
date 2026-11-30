@@ -1484,6 +1484,7 @@ function bindUi() {
     if (!S) return;
     const locked = document.pointerLockElement === canvas;
     if (S.locked && !locked) S.unlockT = performance.now();
+    if (locked) S.lockT = performance.now();
     S.locked = locked; S.mouse = null;
     $('.vc-cross').classList.toggle('hidden', !locked);
     if (locked) $('.vc-help').classList.add('hidden');
@@ -1499,7 +1500,13 @@ function bindUi() {
     canvas.setPointerCapture(e.pointerId); S.drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
   });
   on(canvas, 'pointermove', e => {
-    if (S.locked) { S.yaw -= e.movementX * .0022; S.pitch = clamp(S.pitch - e.movementY * .0022, -1.25, 1.25); return; }
+    if (S.locked) {
+      // fuera los saltos imposibles: justo al capturar el ratón y los que llegan de golpe (más de 400 px en un evento)
+      const mx = e.movementX, my = e.movementY;
+      if (performance.now() - S.lockT < 120 || Math.abs(mx) > 400 || Math.abs(my) > 400) return;
+      S.yaw -= mx * .0022; S.pitch = clamp(S.pitch - my * .0022, -1.25, 1.25);
+      return;
+    }
     if (e.pointerType === 'mouse') S.mouse = { x: e.clientX, y: e.clientY };
     const d = S.drag;
     if (d && e.pointerId === d.id) {
@@ -1544,7 +1551,13 @@ function bindUi() {
 /** Captura el ratón para mirar con él (sólo desde un clic o una tecla: el navegador no deja hacerlo solo) */
 function lockMouse() {
   if (!S?.lockable || S.deco || S.revealed || S.locked) return;
-  try { S.canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* el navegador no quiere, de momento */ }
+  // movimiento «en bruto» (sin la aceleración del sistema): en Windows, Chrome y Edge sin él mandan a veces un
+  // salto enorme y falso que gira la cámara de golpe. Si el navegador no lo tiene, el normal (y el filtro de pointermove).
+  const c = S.canvas, plain = () => { try { c.requestPointerLock()?.catch?.(() => {}); } catch { /* el navegador no quiere, de momento */ } };
+  try {
+    const p = c.requestPointerLock({ unadjustedMovement: true });
+    p?.catch?.(e => { if (S && e?.name === 'NotSupportedError') plain(); });
+  } catch { plain(); }
 }
 function unlockMouse() { if (S?.locked) document.exitPointerLock?.(); }
 function resize() {
