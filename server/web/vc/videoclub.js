@@ -186,7 +186,7 @@ export async function open(ctx) {
   document.body.appendChild(root);
   document.body.classList.add('vc-open');
   const $ = s => root.querySelector(s);
-  S = { ctx, root, $, keys: new Set(), pad: {}, cases: [], players: [], screens: [], zones: [], rects: [], walls: [], floors: [], pickables: [], decor: [], anims: [], vlights: [], walkable: [], doorways: [], loaded: [], spin: [], flicker: [] };
+  S = { ctx, root, $, keys: new Set(), pad: {}, cases: [], players: [], screens: [], zones: [], rects: [], walls: [], floors: [], pickables: [], decor: [], anims: [], vlights: [], walkable: [], doorways: [], loaded: [], fetchQ: [], readyQ: [], fetching: 0, spin: [], flicker: [] };
   try {
     await Promise.race([Promise.all(['VC Monoton', 'VC Orbitron', 'VC Playfair', 'VC VT323', 'VC Limelight', 'VC Archivo', 'VC Creepster', 'VC Fredoka', 'VC Bebas', 'VC Lilita']
       .map(f => document.fonts.load(`${/Orbitron|Playfair/.test(f) ? '900 ' : /Fredoka/.test(f) ? '700 ' : ''}${/Playfair/.test(f) ? 'italic ' : ''}20px "${f}"`))), new Promise(r => setTimeout(r, 4000))]);
@@ -207,6 +207,7 @@ export function close() {
   if (s.playing) { try { window.webPlayer?.close(true); } catch { /* ya cerrado */ } }
   if (s.fsMine && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   cancelAnimationFrame(s.raf);
+  if (document.pointerLockElement === s.canvas) document.exitPointerLock();
   clearTimeout(s.saveTimer);
   if (s.dirty) saveNow(s);
   for (const off of s.off || []) off();
@@ -246,12 +247,13 @@ const HTML = `
   </div>
   <div class="vc-ui vc-glass vc-hint"></div>
   <div class="vc-glass vc-tip hidden"></div>
+  <div class="vc-cross hidden"></div>
   <div class="vc-ui vc-glass vc-toast hidden"></div>
   <div class="vc-ui vc-glass vc-help">
     <h2>Cómo se juega</h2>
     <ul class="vc-help-list">
-      <li>Arrastra para mirar · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas para andar · <kbd>Mayús</kbd> corre</li>
-      <li>Clic en una carátula para cogerla</li>
+      <li>Mueve el ratón para mirar (<kbd>Esc</kbd> lo suelta, clic en la escena lo vuelve a coger) · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas para andar · <kbd>Mayús</kbd> corre</li>
+      <li>Apunta con el punto del centro y haz clic en una carátula para cogerla</li>
       <li>Clic en un reproductor para meterla: se ve en la tele de la sala</li>
       <li>Clic en la pantalla, o <kbd>F</kbd>, para verla a pantalla completa</li>
     </ul>
@@ -351,6 +353,10 @@ function build(saved) {
   buildSalon(salon, recent);
   buildCorridor(corridor);
   for (const z of S.zones) if (z.kind === 'room') buildRoom(z);
+  // las cajas de cada sala, todas de una vez (ver «carátulas en láminas»)
+  S.stage = makeCanvas(CELL_W, CELL_H); S.stageTex = new THREE.Texture(S.stage);
+  S.px = makeCanvas(1, 1); S.pxTex = new THREE.Texture(S.px);
+  for (const z of S.zones) buildCaseInstances(z);
 
   // decoración: la guardada o la de serie de cada sala
   const list = saved?.decor || defaultDecor();
@@ -466,7 +472,10 @@ function placeholder(zone) {
 }
 function makeCase(m, zone) {
   const fmt = formatFor(m.year), ph = placeholder(zone);
+  // en el estante se ve su copia en el grupo de la sala; esta caja suelta sólo aparece al cogerla
+  // (y sigue sirviendo para saber qué hay bajo el ratón: el rayo no mira si algo está a la vista)
   const mesh = new THREE.Mesh(caseGeo(fmt), [edgeMat(fmt), ph[1], ph[0]]);
+  mesh.visible = false;
   const c = { movie: m, fmt, mesh, zone, state: 'shelf', hov: 0, tex: null };
   mesh.userData = { kind: 'case', c };
   S.cases.push(c);
@@ -524,8 +533,36 @@ function makeDisplay(zone, list, { x, z, ry }, width = 2.6, ledges = 4) {
       cx += cw + gap;
     }
   }
+  mergeParts(g);
   zone.group.add(g); addRect(g); S.pickables.push(g);
   return list.slice(i);
+}
+/** Las piezas de un mueble (laterales, baldas, rebordes…), juntas en una malla por material: de ~17 dibujos a 3 o 4 */
+function mergeParts(g) {
+  const byMat = new Map();
+  for (const m of g.children.slice()) {
+    if (!m.isMesh || m.userData.kind || !m.geometry.index || Array.isArray(m.material)) continue;
+    m.updateMatrix();
+    const geo = m.geometry.clone().applyMatrix4(m.matrix);
+    m.geometry.dispose(); g.remove(m);
+    if (!byMat.has(m.material)) byMat.set(m.material, []);
+    byMat.get(m.material).push(geo);
+  }
+  for (const [mat, geos] of byMat) {
+    const out = new THREE.BufferGeometry(), names = ['position', 'normal', 'uv'], arrs = {}, idx = [];
+    let base = 0;
+    for (const n of names) arrs[n] = [];
+    for (const geo of geos) {
+      for (const n of names) arrs[n].push(...geo.getAttribute(n).array);
+      for (const k of geo.index.array) idx.push(k + base);
+      base += geo.getAttribute('position').count; geo.dispose();
+    }
+    out.setAttribute('position', new THREE.Float32BufferAttribute(arrs.position, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(arrs.normal, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(arrs.uv, 2));
+    out.setIndex(idx);
+    g.add(new THREE.Mesh(out, mat));
+  }
 }
 /** Las películas de una sala, repartidas por sus expositores (los que hagan falta, hasta ocho) */
 function fillDisplays(zone, list) {
@@ -755,9 +792,14 @@ function drawSpine(g, W, Hh, m, fmt, bg) {
   g.restore();
   if (m.year) { g.fillStyle = light ? '#111' : '#ddd'; g.font = `700 ${Math.round(W * .32)}px "Segoe UI", sans-serif`; g.textAlign = 'center'; g.fillText(String(m.year), W / 2, Hh - W * .4); }
 }
+let avgCv = null;
+/** El color medio de la carátula, para el lomo (en un lienzo de memoria: leerlo no frena la tarjeta gráfica) */
 function avgColor(img) {
-  try { const c = makeCanvas(1, 1), g = c.getContext('2d'); g.drawImage(img, 0, 0, 1, 1); const [r, gg, b] = g.getImageData(0, 0, 1, 1).data; return `rgb(${r * .7 | 0},${gg * .7 | 0},${b * .7 | 0})`; }
-  catch { return '#222'; }
+  try {
+    const g = (avgCv ||= makeCanvas(1, 1)).getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 1, 1); const [r, gg, b] = g.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r * .7 | 0},${gg * .7 | 0},${b * .7 | 0})`;
+  } catch { return '#222'; }
 }
 async function loadCover(c) {
   const m = c.movie, f = FMT[c.fmt];
@@ -781,18 +823,144 @@ function unloadCover(c) {
   for (const t of c.tex) t.dispose(); for (const m of c.mats) m.dispose();
   c.tex = c.mats = null;
 }
-/** Carga las carátulas de una sala (de 6 en 6) y suelta las de las que quedan lejos: sólo se guardan tres salas */
+/** Carga las carátulas de una sala y suelta las de las que quedan lejos: sólo se guardan tres salas */
 function ensureCovers(z) {
   if (!z || z.kind === 'corridor') return;
   const i = S.loaded.indexOf(z);
   if (i >= 0) { S.loaded.splice(i, 1); S.loaded.push(z); return; }
   S.loaded.push(z);
-  while (S.loaded.length > 3) { const old = S.loaded.shift(); for (const c of S.cases) if (c.zone === old && c.state === 'shelf') unloadCover(c); }
-  const queue = S.cases.filter(c => c.zone === z && !c.tex);
-  for (const c of queue) c.unloaded = false;
-  let n = 0;
-  const next = () => { const c = queue.shift(); if (!c || !S) return; n++; loadCover(c).finally(() => { n--; next(); }); };
-  for (let k = 0; k < 6; k++) next();
+  while (S.loaded.length > 3) unloadPages(S.loaded.shift());
+  loadPages(z);
+}
+
+// ---------- carátulas en láminas
+// Antes cada caja era un objeto con dos texturas suyas: una sala llena eran cientos de dibujos y de texturas por
+// fotograma. Ahora las cajas de una sala son una sola malla repetida (InstancedMesh) y sus carátulas y lomos van
+// pintados en láminas grandes, de 126 en 126: unos pocos dibujos por sala. Cada caja lleva en tres atributos qué
+// trozo de la lámina es su portada, su lomo y el color de sus cantos.
+const CELL_CW = 120, CELL_SW = 22, CELL_W = CELL_CW + CELL_SW + 4, CELL_H = Math.ceil(CELL_CW * FMT.vhs.h / FMT.vhs.w) + 4;
+const PAGE_W = 2048, PAGE_COLS = Math.floor(PAGE_W / CELL_W), PER_PAGE = PAGE_COLS * Math.floor(2048 / CELL_H) - 1; // la celda 0, para los colores de los cantos
+const EDGE_HEX = { vhs: 0x1b1b20, dvd: 0x111111, bd: 0x1d4fb0 }, FMTS = ['vhs', 'dvd', 'bd'];
+const coverH = fmt => Math.round(CELL_CW * FMT[fmt].h / FMT[fmt].w);
+const cellXY = i => [(i % PAGE_COLS) * CELL_W, Math.floor(i / PAGE_COLS) * CELL_H];
+const phColor = z => new THREE.Color(THEMES[z.theme].wall).offsetHSL(0, 0, .12);
+let unitGeo = null;
+/** Una caja de 1×1×1 (cada copia se escala a su formato) que sabe qué cara es cada una: 0 cantos, 1 lomo, 2 portada */
+function caseUnitGeo() {
+  if (unitGeo) return unitGeo;
+  const g = new THREE.BoxGeometry(1, 1, 1), kind = new Float32Array(24);
+  for (let v = 0; v < 24; v++) { const f = v >> 2; kind[v] = f === 4 ? 2 : f === 1 ? 1 : 0; } // caras: +x, -x, +y, -y, +z, -z
+  g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+  return unitGeo = g;
+}
+function caseMat(map) {
+  const m = new THREE.MeshLambertMaterial({ map });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float aKind;\nattribute vec4 aFront;\nattribute vec4 aSpine;\nattribute vec4 aEdge;\n' + sh.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\n\tvec4 vcR = aKind > 1.5 ? aFront : ( aKind > 0.5 ? aSpine : aEdge );\n\tvMapUv = vcR.xy + uv * vcR.zw;');
+  };
+  m.customProgramCacheKey = () => 'vc-case';
+  return m;
+}
+/** Mientras la sala no tiene sus láminas: todo del color de la sala */
+function phTex(z) {
+  if (z.phTex) return z.phTex;
+  const h = phColor(z).getHex(), t = new THREE.DataTexture(new Uint8Array([h >> 16, h >> 8 & 255, h & 255, 255]), 1, 1);
+  t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  return z.phTex = t;
+}
+/** Un trozo de la lámina (en píxeles del lienzo) en coordenadas de textura, medio píxel hacia dentro */
+const rectUV = (page, x, y, w, h) => [(x + .5) / PAGE_W, 1 - (y + h - .5) / page.h, (w - 1) / PAGE_W, (h - 1) / page.h];
+function buildCaseInstances(z) {
+  const list = S.cases.filter(c => c.zone === z);
+  z.pages = [];
+  for (let p = 0; p * PER_PAGE < list.length; p++) {
+    const part = list.slice(p * PER_PAGE, (p + 1) * PER_PAGE), n = part.length;
+    const page = { zone: z, h: Math.ceil((n + 1) / PAGE_COLS) * CELL_H, cases: part, tex: null, ready: false };
+    const geo = caseUnitGeo().clone(), aF = new Float32Array(n * 4), aS = new Float32Array(n * 4), aE = new Float32Array(n * 4);
+    part.forEach((c, i) => {
+      const [x, y] = cellXY(i + 1), ch = coverH(c.fmt), k = FMTS.indexOf(c.fmt);
+      aF.set(rectUV(page, x + 1, y + 1, CELL_CW, ch), i * 4);
+      aS.set(rectUV(page, x + CELL_CW + 3, y + 1, CELL_SW, ch), i * 4);
+      aE.set([(6 + k * 10) / PAGE_W, 1 - 6 / page.h, 0, 0], i * 4);
+      c.inst = { page, i }; c.cell = [x, y];
+    });
+    geo.setAttribute('aFront', new THREE.InstancedBufferAttribute(aF, 4));
+    geo.setAttribute('aSpine', new THREE.InstancedBufferAttribute(aS, 4));
+    geo.setAttribute('aEdge', new THREE.InstancedBufferAttribute(aE, 4));
+    const mesh = page.mesh = new THREE.InstancedMesh(geo, caseMat(phTex(z)), n);
+    mesh.frustumCulled = false; // ya se ocultan con su sala
+    z.shell.add(mesh);
+    for (const c of part) instSet(c);
+    z.pages.push(page);
+  }
+}
+const _im = new THREE.Matrix4(), _is = new THREE.Matrix4(), HIDE = new THREE.Matrix4().makeScale(1e-6, 1e-6, 1e-6);
+/** La copia de una caja, donde está su caja suelta (en su hueco, o asomando bajo el ratón) */
+function instSet(c) {
+  const { page, i } = c.inst, f = FMT[c.fmt];
+  c.mesh.updateWorldMatrix(true, false);
+  page.mesh.setMatrixAt(i, _im.copy(c.mesh.matrixWorld).multiply(_is.makeScale(f.w * CASE_S, f.h * CASE_S, f.d * CASE_S)));
+  page.mesh.instanceMatrix.needsUpdate = true;
+}
+function instHide(c) { const { page, i } = c.inst; page.mesh.setMatrixAt(i, HIDE); page.mesh.instanceMatrix.needsUpdate = true; }
+/** Las láminas de una sala: del color de la sala, y a la cola sus carátulas */
+function loadPages(z) {
+  const bg = '#' + phColor(z).getHexString();
+  for (const page of z.pages || []) {
+    if (page.tex) continue;
+    const cv = makeCanvas(PAGE_W, page.h), g = cv.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, PAGE_W, page.h);
+    FMTS.forEach((f, k) => { g.fillStyle = '#' + new THREE.Color(EDGE_HEX[f]).getHexString(); g.fillRect(2 + k * 10, 2, 8, 8); });
+    page.tex = canvasTex(cv); page.ready = false;
+    for (const c of page.cases) S.fetchQ.push({ c, page, tex: page.tex });
+  }
+}
+function unloadPages(z) {
+  for (const page of z.pages || []) {
+    if (!page.tex) continue;
+    page.mesh.material.map = phTex(z);
+    page.tex.dispose(); page.tex = null; page.ready = false;
+  }
+  S.fetchQ = S.fetchQ.filter(it => it.page.zone !== z);
+  S.readyQ = S.readyQ.filter(it => it.page.zone !== z);
+}
+/** Cada fotograma: pide imágenes (seis a la vez, ya decodificadas fuera del hilo principal) y pinta en las láminas
+ *  las que han llegado, unos milisegundos como mucho, subiendo a la tarjeta gráfica sólo el trozo de cada una */
+function pumpCovers() {
+  const s = S;
+  while (s.fetching < 6 && s.fetchQ.length) {
+    const it = s.fetchQ.shift();
+    if (it.page.tex !== it.tex) continue;
+    s.fetching++;
+    const m = it.c.movie;
+    (m.poster ? loadImg(tmdbSize(m.poster, 'w154')).then(img => img.decode().then(() => img, () => img)) : Promise.resolve(null))
+      .catch(() => null)
+      .then(img => { s.fetching--; if (S === s && it.page.tex === it.tex) s.readyQ.push({ ...it, img }); });
+  }
+  if (!s.readyQ.length) return;
+  const t0 = performance.now(), touched = new Set(), pos = new THREE.Vector2();
+  while (s.readyQ.length && performance.now() - t0 < 3) {
+    const it = s.readyQ.shift(), page = it.page;
+    if (page.tex !== it.tex) continue;
+    if (!page.ready) { s.renderer.initTexture(page.tex); page.mesh.material.map = page.tex; page.ready = true; } // la lámina entera, una vez
+    drawCell(it.c, it.img, page.zone);
+    const [x, y] = it.c.cell;
+    page.tex.generateMipmaps = false; // las versiones reducidas, una sola vez al final
+    s.renderer.copyTextureToTexture(pos.set(x, page.h - y - CELL_H), s.stageTex, page.tex);
+    page.tex.generateMipmaps = true;
+    touched.add(page);
+  }
+  for (const page of touched) {
+    const g = s.px.getContext('2d'); g.fillStyle = '#' + phColor(page.zone).getHexString(); g.fillRect(0, 0, 1, 1);
+    s.renderer.copyTextureToTexture(pos.set(0, page.h - 1), s.pxTex, page.tex); // un píxel de fondo, y con él se rehacen las reducidas
+  }
+}
+function drawCell(c, img, z) {
+  const g = S.stage.getContext('2d'), m = c.movie, ch = coverH(c.fmt);
+  g.fillStyle = '#' + phColor(z).getHexString(); g.fillRect(0, 0, CELL_W, CELL_H);
+  g.save(); g.translate(1, 1); g.beginPath(); g.rect(0, 0, CELL_CW, ch); g.clip(); drawCover(g, CELL_CW, ch, m, c.fmt, img); g.restore();
+  g.save(); g.translate(CELL_CW + 3, 1); g.beginPath(); g.rect(0, 0, CELL_SW, ch); g.clip(); drawSpine(g, CELL_SW, ch, m, c.fmt, img ? avgColor(img) : `hsl(${m.hue},40%,22%)`); g.restore();
 }
 
 // ---------------------------------------------------------------- decoración
@@ -972,7 +1140,7 @@ const SLOT_OUT = new THREE.Vector3(0, .012, .3), SLOT_IN = new THREE.Vector3(0, 
 
 function pickUp(c) {
   if (S.held) returnCase(S.held);
-  S.held = c; c.state = 'held'; c.mesh.visible = true;
+  S.held = c; c.state = 'held'; c.mesh.visible = true; instHide(c);
   if (!c.tex) { c.unloaded = false; loadCover(c); }
   S.camera.attach(c.mesh); animTo(c.mesh, HOLD_POS, HOLD_Q, .45);
   ui();
@@ -981,7 +1149,7 @@ function returnCase(c) {
   if (S.held === c) S.held = null;
   c.state = 'moving'; c.mesh.visible = true;
   c.home.parent.attach(c.mesh);
-  animTo(c.mesh, c.home.pos, c.home.quat, .5, () => { c.state = 'shelf'; if (!S.loaded.includes(c.zone)) unloadCover(c); });
+  animTo(c.mesh, c.home.pos, c.home.quat, .5, () => { c.state = 'shelf'; c.hov = 0; c.mesh.visible = false; instSet(c); unloadCover(c); });
   ui();
 }
 function usePlayer(p) {
@@ -1073,6 +1241,7 @@ function playerClosed() {
 /** Pantalla completa: el reproductor de siempre, con el mismo vídeo (sigue por donde iba) */
 function reveal() {
   const P = S.playing; if (!P?.video) return;
+  unlockMouse();
   P.video.volume = P.base;
   window.webPlayer.setEmbedded(false);
   S.revealed = true;
@@ -1086,6 +1255,7 @@ function backToRoom() {
   if (S.fsMine && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   S.fsMine = false;
   S.$('.vc-scene').focus();
+  lockMouse(); // si viene de un clic («Volver»); si no, con el siguiente clic en la escena
   ui();
 }
 function togglePause() { if (S.playing?.video) { window.webPlayer.toggle(); setTimeout(ui, 50); } }
@@ -1147,6 +1317,7 @@ function ui() {
   }
   let hint;
   if (S.deco) hint = S.placing ? (isTouch() ? 'Toca el suelo donde quieras dejarlo' : 'Muévelo con el ratón y haz clic para dejarlo · R gira · Supr lo quita · Esc cancela') : 'Elige algo para añadir, o haz clic en un mueble para moverlo';
+  else if (S.lockable && !S.locked) hint = 'Haz clic en la escena para mirar con el ratón (Esc lo suelta)';
   else if (held) hint = `Llevas «${held.movie.title}» · busca ${NEED[held.fmt]}`;
   else if (P) hint = 'Clic en la pantalla, o F, para verla a pantalla completa';
   else if (S.zone?.kind === 'corridor') hint = 'Entra en una sala, o usa «Ir a…»';
@@ -1196,7 +1367,8 @@ function setDeco(on) {
   if (S.placing) cancelPlacing();
   S.deco = on; S.$('.vc-deco').classList.toggle('hidden', !on);
   const b = S.$('[data-vc="deco"]'); b.classList.toggle('on', on); b.textContent = on ? 'Decorando' : 'Decorar';
-  if (on) { if (S.held) returnCase(S.held); buildSwatches(); S.$('.vc-help').classList.add('hidden'); }
+  if (on) { unlockMouse(); if (S.held) returnCase(S.held); buildSwatches(); S.$('.vc-help').classList.add('hidden'); }
+  else lockMouse();
   S.$('.vc-tip').classList.add('hidden'); ui();
 }
 function setPlacing(p) { S.placing = p; S.$('[data-vc="rot"]').classList.toggle('hidden', !p); S.$('[data-vc="del"]').classList.toggle('hidden', !p); ui(); }
@@ -1286,7 +1458,7 @@ function bindUi() {
     if (!b) return;
     if (b.dataset.add) return addDecor(b.dataset.add);
     if (b.dataset.wall) { S.wallMat[S.zone.id].color.setHex(+b.dataset.wall); buildSwatches(); save(); return; }
-    if (b.dataset.goto) return goTo(b.dataset.goto);
+    if (b.dataset.goto) { goTo(b.dataset.goto); lockMouse(); return; }
     const a = b.dataset.vc;
     if (a === 'exit') close();
     else if (a === 'fs') reveal();
@@ -1294,7 +1466,7 @@ function bindUi() {
     else if (a === 'eject') { if (S.playing) eject(S.playing.player); }
     else if (a === 'return') { if (S.held) returnCase(S.held); }
     else if (a === 'detail') { const id = S.held?.movie.id, ctx = S.ctx; if (id) { close(); ctx.openItem?.(id); } }
-    else if (a === 'help-close') $('.vc-help').classList.add('hidden');
+    else if (a === 'help-close') { $('.vc-help').classList.add('hidden'); lockMouse(); }
     else if (a === 'help') $('.vc-help').classList.toggle('hidden');
     else if (a === 'goto') gotoMenu();
     else if (a === 'deco') setDeco(!S.deco);
@@ -1304,8 +1476,30 @@ function bindUi() {
     else if (a === 'del') removePlacing();
     if (S && a !== 'goto') gotoMenu(false);
   });
-  on(canvas, 'pointerdown', e => { canvas.focus(); canvas.setPointerCapture(e.pointerId); S.drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId }; gotoMenu(false); });
+  // con ratón se mira como en un juego: el puntero queda capturado (Pointer Lock), se apunta con el centro de la
+  // pantalla y Esc lo suelta. Decorando, y en pantallas táctiles, se sigue arrastrando para mirar.
+  S.lockable = !isTouch() && typeof canvas.requestPointerLock === 'function';
+  ui();
+  on(document, 'pointerlockchange', () => {
+    if (!S) return;
+    const locked = document.pointerLockElement === canvas;
+    if (S.locked && !locked) S.unlockT = performance.now();
+    S.locked = locked; S.mouse = null;
+    $('.vc-cross').classList.toggle('hidden', !locked);
+    if (locked) $('.vc-help').classList.add('hidden');
+    ui();
+  });
+  on(canvas, 'pointerdown', e => {
+    canvas.focus(); gotoMenu(false);
+    if (e.pointerType === 'mouse' && S.lockable && !S.deco) {
+      if (S.locked) { if (e.button === 0) clickAt(innerWidth / 2, innerHeight / 2); }
+      else lockMouse();
+      return;
+    }
+    canvas.setPointerCapture(e.pointerId); S.drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
+  });
   on(canvas, 'pointermove', e => {
+    if (S.locked) { S.yaw -= e.movementX * .0022; S.pitch = clamp(S.pitch - e.movementY * .0022, -1.25, 1.25); return; }
     if (e.pointerType === 'mouse') S.mouse = { x: e.clientX, y: e.clientY };
     const d = S.drag;
     if (d && e.pointerId === d.id) {
@@ -1327,6 +1521,9 @@ function bindUi() {
       if (e.code === 'Escape') { cancelPlacing(); return; }
     }
     if (e.code === 'Escape') {
+      // la primera Esc suelta el ratón (lo hace el navegador; a veces la tecla llega también aquí y no debe contar)
+      if (S.locked) { unlockMouse(); return; }
+      if (performance.now() - (S.unlockT || 0) < 500) return;
       if (!S.$('.vc-goto-menu').classList.contains('hidden')) gotoMenu(false);
       else if (S.deco) setDeco(false);
       // con una película en marcha, salir la para: hay que pulsar Esc otra vez
@@ -1344,6 +1541,12 @@ function bindUi() {
   on(window, 'blur', () => S?.keys.clear());
   on(window, 'resize', resize);
 }
+/** Captura el ratón para mirar con él (sólo desde un clic o una tecla: el navegador no deja hacerlo solo) */
+function lockMouse() {
+  if (!S?.lockable || S.deco || S.revealed || S.locked) return;
+  try { S.canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* el navegador no quiere, de momento */ }
+}
+function unlockMouse() { if (S?.locked) document.exitPointerLock?.(); }
 function resize() {
   if (!S) return;
   const w = innerWidth, h = innerHeight;
@@ -1402,23 +1605,28 @@ function frame(now) {
     if (!target && c.hov < .001) continue;
     c.hov += (target - c.hov) * Math.min(1, dt * 14);
     c.mesh.position.copy(c.home.pos).addScaledVector(c.home.n, c.hov * .06);
+    instSet(c);
   }
+  pumpCovers();
   for (const p of S.players) p.side.emissive.setHex(S.hover === p.group ? 0x2a2048 : 0x000000);
   const tip = S.$('.vc-tip');
-  if (S.mouse && !S.drag) {
+  // con el ratón capturado se apunta con el centro de la pantalla
+  // (sin capturar, un clic sólo captura el ratón: no se señala nada, para no dar a entender otra cosa)
+  const mp = S.locked ? { x: innerWidth / 2, y: innerHeight / 2 } : S.lockable && !S.deco ? null : S.mouse;
+  if (mp && !S.drag) {
     if (S.deco) {
       tip.classList.add('hidden'); S.hover = null;
-      if (S.placing) { const p = floorHit(S.mouse.x, S.mouse.y); if (p) S.placing.obj.position.set(p.x, 0, p.z); canvas.style.cursor = 'grabbing'; }
-      else canvas.style.cursor = pickDecor(S.mouse.x, S.mouse.y) ? 'grab' : 'default';
+      if (S.placing) { const p = floorHit(mp.x, mp.y); if (p) S.placing.obj.position.set(p.x, 0, p.z); canvas.style.cursor = 'grabbing'; }
+      else canvas.style.cursor = pickDecor(mp.x, mp.y) ? 'grab' : 'default';
     } else if (now - (S.pickT || 0) > 60) {
       // lo que hay bajo el ratón, unas quince veces por segundo (no hace falta más y con muchas cajas cuesta)
       S.pickT = now;
-      const o = pick(S.mouse.x, S.mouse.y), d = o && describe(o);
+      const o = pick(mp.x, mp.y), d = o && describe(o);
       S.hover = d ? o : null;
-      if (d) { tip.innerHTML = d; tip.classList.remove('hidden'); tip.style.left = Math.min(S.mouse.x + 16, innerWidth - 290) + 'px'; tip.style.top = (S.mouse.y + 18) + 'px'; canvas.style.cursor = 'pointer'; }
-      else { tip.classList.add('hidden'); canvas.style.cursor = 'grab'; }
+      if (d) { tip.innerHTML = d; tip.classList.remove('hidden'); tip.style.left = Math.min(mp.x + 16, innerWidth - 290) + 'px'; tip.style.top = (mp.y + 18) + 'px'; canvas.style.cursor = 'pointer'; }
+      else { tip.classList.add('hidden'); canvas.style.cursor = S.lockable ? 'default' : 'grab'; }
     }
-  } else if (!S.mouse) { S.hover = null; tip.classList.add('hidden'); }
+  } else if (!mp) { S.hover = null; tip.classList.add('hidden'); }
 
   // la película en la tele: la imagen del vídeo (unas 30 veces por segundo) y el sonido, más bajo cuanto más lejos
   if (P) {
