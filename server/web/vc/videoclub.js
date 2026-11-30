@@ -837,9 +837,9 @@ function ensureCovers(z) {
 // ---------- carátulas en láminas
 // Antes cada caja era un objeto con dos texturas suyas: una sala llena eran cientos de dibujos y de texturas por
 // fotograma. Ahora las cajas de una sala son una sola malla repetida (InstancedMesh) y sus carátulas y lomos van
-// pintados en láminas grandes, de 126 en 126: unos pocos dibujos por sala. Cada caja lleva en tres atributos qué
+// pintados en láminas grandes, de 59 en 59: unos pocos dibujos por sala. Cada caja lleva en tres atributos qué
 // trozo de la lámina es su portada, su lomo y el color de sus cantos.
-const CELL_CW = 120, CELL_SW = 22, CELL_W = CELL_CW + CELL_SW + 4, CELL_H = Math.ceil(CELL_CW * FMT.vhs.h / FMT.vhs.w) + 4;
+const CELL_CW = 160, CELL_SW = 26, CELL_W = CELL_CW + CELL_SW + 4, CELL_H = Math.ceil(CELL_CW * FMT.vhs.h / FMT.vhs.w) + 4;
 const PAGE_W = 2048, PAGE_COLS = Math.floor(PAGE_W / CELL_W), PER_PAGE = PAGE_COLS * Math.floor(2048 / CELL_H) - 1; // la celda 0, para los colores de los cantos
 const EDGE_HEX = { vhs: 0x1b1b20, dvd: 0x111111, bd: 0x1d4fb0 }, FMTS = ['vhs', 'dvd', 'bd'];
 const coverH = fmt => Math.round(CELL_CW * FMT[fmt].h / FMT[fmt].w);
@@ -859,6 +859,8 @@ function caseMat(map) {
   m.onBeforeCompile = sh => {
     sh.vertexShader = 'attribute float aKind;\nattribute vec4 aFront;\nattribute vec4 aSpine;\nattribute vec4 aEdge;\n' + sh.vertexShader.replace('#include <uv_vertex>',
       '#include <uv_vertex>\n\tvec4 vcR = aKind > 1.5 ? aFront : ( aKind > 0.5 ? aSpine : aEdge );\n\tvMapUv = vcR.xy + uv * vcR.zw;');
+    // un nivel de detalle más del que tocaría: las carátulas son pequeñas y se miran de cerca, mejor nítidas
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.7 )'));
   };
   m.customProgramCacheKey = () => 'vc-case';
   return m;
@@ -913,7 +915,7 @@ function loadPages(z) {
     const cv = makeCanvas(PAGE_W, page.h), g = cv.getContext('2d');
     g.fillStyle = bg; g.fillRect(0, 0, PAGE_W, page.h);
     FMTS.forEach((f, k) => { g.fillStyle = '#' + new THREE.Color(EDGE_HEX[f]).getHexString(); g.fillRect(2 + k * 10, 2, 8, 8); });
-    page.tex = canvasTex(cv); page.ready = false;
+    page.tex = canvasTex(cv); page.tex.anisotropy = 8; page.ready = false;
     for (const c of page.cases) S.fetchQ.push({ c, page, tex: page.tex });
   }
 }
@@ -935,7 +937,7 @@ function pumpCovers() {
     if (it.page.tex !== it.tex) continue;
     s.fetching++;
     const m = it.c.movie;
-    (m.poster ? loadImg(tmdbSize(m.poster, 'w154')).then(img => img.decode().then(() => img, () => img)) : Promise.resolve(null))
+    (m.poster ? loadImg(tmdbSize(m.poster, 'w185')).then(img => img.decode().then(() => img, () => img)) : Promise.resolve(null))
       .catch(() => null)
       .then(img => { s.fetching--; if (S === s && it.page.tex === it.tex) s.readyQ.push({ ...it, img }); });
   }
@@ -1575,8 +1577,8 @@ function resize() {
   S.camera.aspect = w / h; S.camera.updateProjectionMatrix();
 }
 
-/** Resolución automática: si un segundo seguido va por debajo de ~40 fps, se dibuja con menos píxeles
- *  (hasta un 55 %); si va sobrado varios segundos, se vuelve a subir, sin pasar de lo que ya no aguantó */
+/** Resolución automática: si un segundo seguido va por debajo de ~35 fps, se dibuja con menos píxeles
+ *  (hasta un 70 %: menos ya se ve borroso); si va sobrado varios segundos, se vuelve a subir, sin pasar de lo que ya no aguantó */
 function adapt(now) {
   const P = S.perf, gap = now - (P.prev ?? now); P.prev = now;
   if (gap > 250 || document.hidden) { P.n = 0; P.t = 0; return; } // pestaña en segundo plano o un tirón suelto
@@ -1584,7 +1586,7 @@ function adapt(now) {
   if (P.t < 1000) return;
   const ms = P.t / P.n; P.n = 0; P.t = 0;
   let s = S.scale;
-  if (ms > 24 && s > .56) { S.scaleMax = Math.min(S.scaleMax, s - .05); s = Math.max(.55, s - .15); P.good = 0; }
+  if (ms > 28 && s > .71) { S.scaleMax = Math.min(S.scaleMax, s - .05); s = Math.max(.7, s - .1); P.good = 0; }
   else if (ms < 18 && s < S.scaleMax && ++P.good >= 4) { s = Math.min(S.scaleMax, s + .1); P.good = 0; }
   if (s !== S.scale) { S.scale = +s.toFixed(2); resize(); }
 }
