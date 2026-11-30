@@ -973,9 +973,15 @@ const DECOR = {
   palomitas: { label: 'Palomitas', r: .38, build() { const g = new THREE.Group(), red = M(0xb3202a, { roughness: .5 }); box(.6, .72, .45, red, 0, .36, 0, g); box(.62, .06, .47, red, 0, 1.25, 0, g); const gl = new THREE.Mesh(new THREE.BoxGeometry(.56, .5, .41), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: .18, roughness: .05 })); gl.position.y = .97; g.add(gl); const pm = M(0xf6d77a, { roughness: .9 }), r = mulberry(7); for (let i = 0; i < 26; i++) { const k = new THREE.Mesh(new THREE.IcosahedronGeometry(.045, 0), pm); k.position.set((r() - .5) * .46, .76 + r() * .16, (r() - .5) * .32); g.add(k); } const s = sign('PALOMITAS', FONT.clasico, '#ffd34d', .55, .13, 1.4, { plate: '#b3202a', core: '#fff6d0' }); s.position.set(0, 1.35, .01); g.add(s); return g; } },
   neon: { label: 'Neón', r: .3, build() { const g = new THREE.Group(), mt = M(0x1a1a1a, { metalness: .7, roughness: .4 }); box(.04, 1.4, .04, mt, 0, .7, 0, g); box(.35, .03, .35, mt, 0, .015, 0, g); const s = sign('SESIÓN DOBLE', s => `${s}px "VC Monoton", sans-serif`, '#ff2bd6', 1.2, .4, 1.9, { double: true }); s.position.y = 1.6; g.add(s); return g; } },
   cartel: { label: 'Cartel', r: .35, build(d) {
-    const g = new THREE.Group(), wd = M(0x3b2a20, { roughness: .6 });
-    box(.04, 1.7, .04, wd, -.36, .85, -.1, g); box(.04, 1.7, .04, wd, .36, .85, -.1, g); box(.04, 1.5, .04, wd, 0, .75, -.45, g).rotation.x = -.3; box(.8, 1.1, .03, wd, 0, 1.15, -.08, g);
-    const mat = M(0x222222, { roughness: .5 }), p = new THREE.Mesh(new THREE.PlaneGeometry(.72, 1.02), mat); p.position.set(0, 1.15, -.06); g.add(p);
+    // un caballete: las patas de delante y el marco, inclinados hacia atrás, y la pata de atrás del suelo a lo alto del marco
+    const g = new THREE.Group(), wd = M(0x3b2a20, { roughness: .6 }), lean = .2, f = new THREE.Group();
+    f.rotation.x = -lean; g.add(f);
+    box(.04, 1.7, .04, wd, -.36, .85, -.03, f); box(.04, 1.7, .04, wd, .36, .85, -.03, f);
+    box(.8, 1.1, .03, wd, 0, 1.15, 0, f); box(.88, .03, .09, wd, 0, .585, .03, f);
+    const top = new THREE.Vector3(0, 1.55, -.04).applyAxisAngle(new THREE.Vector3(1, 0, 0), -lean), foot = new THREE.Vector3(0, 0, top.z - .5);
+    const dir = top.clone().sub(foot), leg = box(.04, dir.length(), .04, wd, 0, 0, 0, g);
+    leg.position.copy(foot).addScaledVector(dir, .5); leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const mat = M(0x222222, { roughness: .5 }), p = new THREE.Mesh(new THREE.PlaneGeometry(.72, 1.02), mat); p.position.set(0, 1.15, .017); f.add(p);
     const m = S.byId.get(d.m);
     if (m) {
       const done = img => { if (!S) return; const c = makeCanvas(256, 362); drawCover(c.getContext('2d'), 256, 362, m, 'none', img); const t = canvasTex(c); S.textures.push(t); mat.map = t; mat.color.set(0xffffff); mat.needsUpdate = true; };
