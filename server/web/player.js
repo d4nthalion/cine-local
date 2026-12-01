@@ -206,7 +206,7 @@
   // la conexión y la vuelve a pedir «desde el byte N», y el servidor sólo puede volver a empezar; además guarda muy
   // poco por delante. Así lo descarga la propia página: guarda hasta AHEAD s y, si se corta, sigue desde donde llegó
   // lo descargado sin tirar nada.
-  const AHEAD = 120, BEHIND = 30;
+  const AHEAD = 300, BEHIND = 30;   // 5 minutos: aguanta cortes y bajones largos (si no cabe, append() suelta lo visto)
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const once = (el, ev) => new Promise(r => el.addEventListener(ev, r, { once: true }));
 
@@ -251,6 +251,15 @@
           while (cons.length && !cons[cons.length - 1]) cons.pop();
           const tag = find('hev1') >= 0 ? 'hev1' : 'hvc1';
           codecs.push([tag, space + prof, rev.toString(16), tier + m[i + 16], ...cons.map(c => c.toString(16).toUpperCase())].join('.'));
+        } else if ((i = find('av1C')) >= 0) {
+          // AV1 (av01.perfil.nivel+tier.bits): 2.º byte, perfil (3 bits) y nivel (5); 3.º, tier y profundidad de color
+          const b1 = m[i + 5], b2 = m[i + 6], prof = b1 >> 5, high = b2 & 0x40, twelve = b2 & 0x20;
+          const bits = high ? (prof === 2 && twelve ? 12 : 10) : 8;
+          codecs.push(`av01.${prof}.${String(b1 & 0x1f).padStart(2, '0')}${b2 & 0x80 ? 'H' : 'M'}.${String(bits).padStart(2, '0')}`);
+        } else if ((i = find('vpcC')) >= 0) {
+          // VP9 (vp09.perfil.nivel.bits), tras la versión y los flags del vpcC
+          const two = n => String(n).padStart(2, '0');
+          codecs.push(`vp09.${two(m[i + 8])}.${two(m[i + 9])}.${two(m[i + 10] >> 4)}`);
         } else return { error: true };   // otros códecs de vídeo: que lo lea el <video> como antes
         if (find('mp4a') >= 0) {
           // tipo de objeto del esds: 0x40 = AAC, 0x69 / 0x6B = MP3
