@@ -1123,9 +1123,10 @@ async function saveCollection() {
     }
     setLib(await window.api.getLibrary());
     S.collEdit = null;
-    S.history.pop();   // no volver al editor con «Atrás»
+    if (!WEB) S.history.pop();   // no volver al editor con «Atrás» (en la web, la colección ocupa su entrada)
     S.route = { name: 'collection', id: c.id };
     render();
+    if (WEB) replaceRoute();
     toast(e.id ? (e.ranked ? 'Top guardado' : 'Colección guardada') : e.ranked ? 'Top creado: lo verán todos' : 'Colección creada: la verán todos', 'ok');
   } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error'); }
 }
@@ -3385,6 +3386,7 @@ function render(keepScroll = false) {
     default: html = viewHome();
   }
   view.innerHTML = html;
+  if (WEB) document.title = pageTitle(r);
   // Directores es una pestaña de Películas, y Sagas y cada colección, de Colecciones
   // y Peticiones, Usuarios, Registro y Descargas, de Administración
   const section = ADMIN_ROUTES.includes(r.name) && adminOn() ? 'admin'
@@ -3420,17 +3422,122 @@ function updateArrows(rw) {
   $('.row-arrow.right', rw).disabled = t.scrollLeft + t.clientWidth >= t.scrollWidth - 5;
 }
 
+// ---------- direcciones (sólo en la web)
+// Cada pantalla tiene su dirección (/peliculas, /series/estrenos, /peliculas/blade-runner…) y cada paso es una
+// entrada del historial del navegador: «Atrás» del navegador (o del ratón) vuelve a la anterior, se puede recargar,
+// guardar en favoritos o pasar un enlace. En la app de escritorio sigue el historial propio (S.history).
+const slug = s => normName(s).replace(/ /g, '-');
+const TYPE_SEG = { movie: 'peliculas', series: 'series' };
+// lo que ya usan las direcciones de cada tipo: una película que se llame así lleva además el año (o su id)
+const RESERVED = new Set(['directores', 'estrenos', 'año', 'tmdb']);
+let slugCache = null;
+/** El nombre de cada título en su dirección: el título; si se repite, con el año; y si aún se repite, con su id */
+function itemSlugs() {
+  if (slugCache?.items === S.lib.items) return slugCache;
+  const base = it => slug(T(it)) || 'sin-titulo', count = new Map(), bySlug = new Map(), ofId = new Map();
+  for (const it of S.lib.items) { const k = it.type + '/' + base(it); count.set(k, (count.get(k) || 0) + 1); }
+  for (const it of S.lib.items) {
+    let s = base(it);
+    if ((count.get(it.type + '/' + s) > 1 || RESERVED.has(s)) && Y(it)) s += '-' + Y(it);
+    if (bySlug.has(it.type + '/' + s) || RESERVED.has(s)) s += '-' + it.id;
+    bySlug.set(it.type + '/' + s, it.id); ofId.set(it.id, s);
+  }
+  return slugCache = { items: S.lib.items, bySlug, ofId };
+}
+function pathFor(r) {
+  const e = encodeURIComponent, it = r.name === 'detail' ? byId(r.id) : null;
+  switch (r.name) {
+    case 'movies': return '/peliculas';
+    case 'series': return '/series';
+    case 'directors': return '/peliculas/directores';
+    case 'movie-releases': return '/peliculas/estrenos';
+    case 'series-releases': return '/series/estrenos';
+    case 'year': return `/${TYPE_SEG[r.type] || 'peliculas'}/año/${r.year}`;
+    case 'detail': return it ? `/${TYPE_SEG[it.type] || 'peliculas'}/${e(itemSlugs().ofId.get(it.id) || it.id)}` : `/ficha/${e(r.id)}`;
+    case 'title': return `/${TYPE_SEG[r.type] || 'peliculas'}/tmdb/${r.id}`;
+    case 'director': { const d = allDirectors().find(x => x.key === r.id); return `/directores/${e(r.id)}${d ? '/' + slug(d.name) : ''}`; }
+    case 'list': return '/listas';
+    case 'watchlist': return '/watchlist';
+    case 'search': return '/buscar' + (r.q ? '?q=' + e(r.q) : '');
+    case 'collections': return '/colecciones';
+    case 'sagas': return '/colecciones/sagas';
+    case 'collection-edit': return '/colecciones/editar';
+    case 'collection': { const c = collById(r.id); return `/colecciones/${e(r.id)}${c?.name ? '/' + slug(c.name) : ''}`; }
+    case 'settings': return '/ajustes';
+    case 'downloads': return '/descargas';
+    case 'requests': return '/peticiones';
+    case 'access': return '/registro';
+    case 'users': return '/usuarios';
+    case 'user': return `/usuarios/${e(r.id)}`;
+    case 'announce': return '/anuncios';
+    default: return '/';
+  }
+}
+/** La pantalla de una dirección (la que se escribe, se recarga o llega en un enlace); si no se entiende, Inicio */
+function routeFromPath(pathname, search) {
+  const seg = pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  const [a, b, c] = seg, type = a === 'peliculas' ? 'movie' : a === 'series' ? 'series' : null;
+  if (type) {
+    const list = type === 'movie' ? 'movies' : 'series';
+    if (!b) return { name: list };
+    if (b === 'directores' && type === 'movie') return { name: 'directors' };
+    if (b === 'estrenos') return { name: type === 'movie' ? 'movie-releases' : 'series-releases' };
+    if (b === 'año' && /^\d{4}$/.test(c || '')) return { name: 'year', type, year: +c, id: `${type}:${c}` };
+    if (b === 'tmdb' && /^\d+$/.test(c || '')) return { name: 'title', type, id: +c };
+    const id = itemSlugs().bySlug.get(type + '/' + b) || (byId(b) ? b : null) || (/-([0-9a-f]{12})$/.exec(b)?.[1]);
+    return id && byId(id) ? { name: 'detail', id } : { name: list };
+  }
+  if (a === 'ficha' && b) return { name: 'detail', id: b };
+  if (a === 'directores' && b) return { name: 'director', id: b };
+  if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
+  if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
+  if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
+  const simple = { listas: 'list', watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce' }[a];
+  return { name: simple || 'home' };
+}
+/** El título de la pestaña (y de cada paso en el historial del navegador) */
+function pageTitle(r) {
+  const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && allDirectors().find(x => x.key === r.id), c = r.name === 'collection' && collById(r.id);
+  const name = it ? T(it) : d ? d.name : c ? c.name : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
+    : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
+    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios' }[r.name];
+  return name ? `${name} · CineLocal` : 'CineLocal';
+}
+/** La entrada del historial de esta pantalla: una nueva (al ir a otra) o la misma, cambiada (búsqueda que se escribe) */
+function pushRoute() { history.pushState({ route: S.route, depth: (history.state?.depth || 0) + 1 }, '', pathFor(S.route)); }
+function replaceRoute() { history.replaceState({ ...(history.state || {}), route: S.route }, '', pathFor(S.route)); }
+/** Dónde estaba la página que se deja, para volver al mismo sitio con «Atrás» */
+function saveScroll() { history.replaceState({ ...(history.state || {}), scroll: $('#view').scrollTop }, ''); }
+function syncQuery() { S.query = S.route.name === 'search' ? S.route.q || '' : ''; $('#searchInput').value = S.query; }
+if (WEB) window.addEventListener('popstate', e => {
+  if (!S.me) return;   // aún arrancando: boot() mira la dirección
+  S.route = e.state?.route || routeFromPath(location.pathname, location.search);
+  if ($('#modalRoot').innerHTML) closeModal();
+  syncQuery();
+  render();
+  const v = $('#view');
+  v.style.scrollBehavior = 'auto'; v.scrollTop = e.state?.scroll || 0; v.style.scrollBehavior = '';
+});
+
 function go(name, extra = {}) {
   if (S.route.name === name && !extra.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  S.history.push({ route: S.route, scroll: $('#view').scrollTop });
+  if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
   if (name === 'director') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
   if (S.filters[name]?.shown) S.filters[name].shown = 0;   // al entrar de nuevo, desde la primera tanda
   if (name !== 'search') { S.query = ''; $('#searchInput').value = ''; }
   render();
+  if (WEB) pushRoute();
 }
 
 function back() {
+  if (WEB) {
+    // lo mismo que «Atrás» del navegador, mientras haya algo de esta web detrás; si se entró directamente
+    // a una página (un enlace), a Inicio
+    if ((history.state?.depth || 0) > 0) history.back();
+    else if (S.route.name !== 'home') { S.route = { name: 'home' }; syncQuery(); render(); history.replaceState({ route: S.route, depth: 0 }, '', '/'); }
+    return;
+  }
   const prev = S.history.pop();
   if (!prev) { if (S.route.name !== 'home') { S.route = { name: 'home' }; render(); } return; }
   S.route = prev.route;
@@ -4281,9 +4388,12 @@ $('#searchInput').addEventListener('input', (e) => {
   searchTimer = setTimeout(() => {
     S.query = e.target.value;
     if (S.query.trim()) {
-      if (S.route.name !== 'search') { S.history.push({ route: S.route, scroll: $('#view').scrollTop }); }
+      const first = S.route.name !== 'search';
+      if (first) { if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop }); }
       S.route = { name: 'search', q: S.query };   // al volver desde una ficha se recupera la búsqueda
       render();
+      // en la web, una entrada al empezar a buscar; lo que se sigue escribiendo la va cambiando
+      if (WEB) { if (first) pushRoute(); else replaceRoute(); }
     } else if (S.route.name === 'search') back();
   }, 180);
 });
@@ -4538,6 +4648,8 @@ async function boot() {
   S.discord = await window.api.discord.status();
   await refreshMe();
   if (emuleOn()) S.emule.snap = await window.api.emule.get().catch(() => S.emule.snap);
+  // en la web, la pantalla de la dirección (recargar, un favorito o un enlace), y ésta como primera entrada
+  if (WEB) { S.route = routeFromPath(location.pathname, location.search); syncQuery(); history.replaceState({ route: S.route, depth: 0 }, '', pathFor(S.route)); }
   render();
   paintUpdToast();
   paintEmule();

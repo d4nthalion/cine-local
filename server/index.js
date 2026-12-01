@@ -140,8 +140,9 @@ function sendStatic(res, dir, rel) {
 function indexHtml() {
   return fs.readFileSync(path.join(RENDERER, 'index.html'), 'utf8')
     .replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?>/, '')
-    .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="web/web.css"><link rel="icon" href="web/icon.svg">')
-    .replace('<script src="app.js"></script>', '<script src="web/api.js"></script><script src="web/player.js"></script><script src="web/vc/boot.js"></script><script src="app.js"></script>');
+    // rutas absolutas: la misma página se sirve en /peliculas/…, /series/…, etc. (ver la navegación de app.js)
+    .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/web/web.css"><link rel="icon" href="/web/icon.svg">')
+    .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
 }
 
 // ---------- eventos en vivo (Server-Sent Events) ----------
@@ -721,8 +722,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'Método no permitido');
     if (pathname === '/login') return user ? redirect(res, '/') : sendStatic(res, WEB, 'login.html');
     if (pathname.startsWith('/web/')) return sendStatic(res, WEB, pathname.slice(5));
-    if (!user) return redirect(res, '/login');
-    if (pathname === '/' || pathname === '/index.html') {
+    // sin sesión: a entrar, y después de vuelta a donde iba (/peliculas/…)
+    if (!user) return redirect(res, pathname === '/' ? '/login' : '/login?next=' + encodeURIComponent(pathname + url.search));
+    // la app es una sola página: cualquier dirección sin extensión (/peliculas, /series/estrenos…) es la app,
+    // que mira la dirección y abre lo que toque
+    if (pathname === '/' || pathname === '/index.html' || !path.extname(pathname)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(indexHtml());
     }

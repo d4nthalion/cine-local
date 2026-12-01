@@ -12,7 +12,7 @@ $('f').addEventListener('submit', async e => {
       body: JSON.stringify({ user: $('user').value, password: $('password').value, otp: $('otp').value || undefined })
     });
     const r = await res.json();
-    if (r.ok) { location.href = '/'; return; }
+    if (r.ok) { location.href = next(); return; }
     if (r.otp) { $('otpBox').classList.remove('hidden'); $('otp').focus(); }
     err.textContent = r.error || 'No se pudo iniciar sesión';
     err.classList.remove('hidden');
@@ -23,3 +23,9 @@ $('f').addEventListener('submit', async e => {
     go.disabled = false; go.textContent = 'Entrar';
   }
 });
+
+/** Adónde volver después de entrar (?next=/peliculas/…): sólo una dirección de esta misma web */
+function next() {
+  const n = new URLSearchParams(location.search).get('next') || '/';
+  return /^\/(?![/\\])/.test(n) ? n : '/';
+}

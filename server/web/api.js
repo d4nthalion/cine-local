@@ -15,7 +15,7 @@
       headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CineLocal': '1' },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
     });
-    if (res.status === 401) { location.href = '/login'; throw new Error('Sesión caducada'); }
+    if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('Sesión caducada'); }
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
     return data;
