@@ -102,7 +102,7 @@
     if (!cur) return close();
     const token = ++P.token;
     P.idx = idx;
-    P.info = null; P.cues = []; P.pgs = null; P.segs = []; P.sub = null;
+    P.info = null; P.cues = []; P.pgs = null; P.segs = []; P.sub = null; P.rate = null;
     // «Serie · T1:E2 · Nombre»: la serie y, a su lado y más tenue, «T1:E2 Nombre»
     const tm = cur.title.match(/^(.*?) · (T\d+:E\d+.*)$/);
     $('.wp-t1', P.el).textContent = tm ? tm[1] : cur.title;
@@ -207,6 +207,11 @@
   // poco por delante. Así lo descarga la propia página: guarda hasta AHEAD s y, si se corta, sigue desde donde llegó
   // lo descargado sin tirar nada.
   const AHEAD = 300, BEHIND = 30;   // 5 minutos: aguanta cortes y bajones largos (si no cabe, append() suelta lo visto)
+  // Chrome guarda unos 150 MB de vídeo; si se llega ahí, borra él mismo trozos de lo que viene y el vídeo se queda
+  // parado con minutos «cargados» (pasaba con After Hours, a 5,5 Mbit/s). Así que también se para en unos 100 MB
+  const MAX_BYTES = 100 << 20;
+  /** Cuántos segundos por delante caben, según lo que pesa cada segundo de este vídeo */
+  const aheadLimit = () => P.rate ? Math.max(30, Math.min(AHEAD, MAX_BYTES / P.rate - BEHIND)) : AHEAD;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const once = (el, ev) => new Promise(r => el.addEventListener(ev, r, { once: true }));
 
@@ -317,7 +322,7 @@
       let pend = [], size = 0;
       for (;;) {
         // lo bastante por delante: se espera (el servidor también se para) y se suelta lo ya visto
-        while (!feed.dead && aheadOf(v) > AHEAD) { await trim(feed, BEHIND); await sleep(500); }
+        while (!feed.dead && aheadOf(v) > aheadLimit()) { await trim(feed, BEHIND); await sleep(500); }
         const { done, value } = await reader.read();
         if (feed.dead) return;
         if (value) { pend.push(value); size += value.length; feed.lastData = Date.now(); }
@@ -327,6 +332,10 @@
           pend = []; size = 0;
           await append(feed, buf);
           P.netRetries = 0;
+          // bytes por segundo de vídeo, con lo que lleva este flujo (desde su segundo «at»)
+          feed.bytes = (feed.bytes || 0) + buf.length;
+          const span = bufferedEnd(v) - (at - P.offset);
+          if (span > 10) P.rate = feed.bytes / span;
         }
         if (done) break;
       }
@@ -819,9 +828,19 @@
     for (const ev of ['play', 'pause', 'volumechange']) video.addEventListener(ev, () => { paint(); showUi(); if (ev === 'pause') report(true); });
     video.addEventListener('waiting', () => spinner(true));
     // si el flujo se atasca (el NAS tarda en leer, se corta la conexión…) se vuelve a pedir desde donde iba
+    // parado delante de un hueco pequeño de lo descargado (Chrome no los salta): se salta, en vez de volver a pedirlo todo
+    const gapJump = () => {
+      clearTimeout(P.gapTimer);
+      P.gapTimer = setTimeout(() => {
+        if (!P || P.mode === 'direct' || video.paused || video.readyState >= 3) return;
+        const t = video.currentTime, b = video.buffered;
+        for (let i = 0; i < b.length; i++) if (b.start(i) > t && b.start(i) - t < 3 && b.end(i) - b.start(i) > 1) { video.currentTime = b.start(i) + 0.05; return; }
+      }, 1500);
+    };
     const stallCheck = () => {
       clearTimeout(P.stallTimer);
       if (P.mode === 'direct') return;
+      gapJump();
       P.stallTimer = setTimeout(() => {
         if (!P || P.mode === 'direct' || video.paused || video.readyState >= 3) return;
         if (P.feed && Date.now() - P.feed.lastData < 5000) return stallCheck();   // llega, pero despacio
@@ -907,7 +926,7 @@
     const { el, video, onClose } = P;
     clearInterval(P.raf);
     clearTimeout(P.hideTimer);
-    clearTimeout(P.stallTimer);
+    clearTimeout(P.stallTimer); clearTimeout(P.gapTimer);
     stopFeed();
     if (P.msUrl) URL.revokeObjectURL(P.msUrl);
     document.removeEventListener('keydown', P.onKey, true);
