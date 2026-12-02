@@ -3,6 +3,15 @@
 const err = (msg, code) => Object.assign(new Error(msg), { code });
 const HASH = /^[0-9a-f]{32}$/i;
 const HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+/**
+ * Lo que se busca, como lo entiende aMule: sin signos (sólo letras, números, guiones y apóstrofos), sin «and»,
+ * «or» ni «not» (para aMule son operadores: «Dr. Strangelove or: How I Learned… and Love the Bomb» daba
+ * «Search expression is too complex») y con 8 palabras como mucho, que para encontrar algo sobran
+ */
+function cleanQuery(q) {
+  return String(q || '').replace(/[^\p{L}\p{N}'-]+/gu, ' ').split(' ')
+    .filter(w => w && !/^(and|or|not)$/i.test(w) && !/^[-']+$/.test(w)).slice(0, 8).join(' ');
+}
 
 /** status de amuleapi → estado de la interfaz (DL_STATES en app.js) */
 const STATES = {
@@ -222,13 +231,16 @@ class AmuleClient {
 
   /** method: global (servidores) | kademlia · min/max en MB · prev: la búsqueda anterior de quien busca */
   async search({ query, method = 'global', min, max }, prev) {
-    query = String(query || '').trim();
+    query = cleanQuery(query);
     if (!query) throw err('Escribe qué buscar');
     if (prev) this.call('DELETE', '/search/' + prev).catch(() => {});
     const body = { query, type: method === 'kademlia' ? 'kad' : 'global', file_type: 'video' };
     if (min) body.min_size_bytes = Math.round(min * 1048576);
     if (max) body.max_size_bytes = Math.round(max * 1048576);
-    const s = await this.call('POST', '/search', body);
+    const s = await this.call('POST', '/search', body).catch(e => {
+      if (/too complex/i.test(e.message)) throw err('La búsqueda es demasiado larga para aMule: prueba con menos palabras');
+      throw e;
+    });
     return { searchId: s.search_id, ...await this.searchResults(s.search_id) };
   }
 
