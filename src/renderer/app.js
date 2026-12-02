@@ -2930,7 +2930,8 @@ function parseNameLite(name) {
   if (ep) s = s.slice(0, ep.index);
   const y = /\b(19\d{2}|20\d{2})\b/.exec(s);
   if (y) s = s.slice(0, y.index);
-  s = s.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/[\s-]+$/, '').trim();
+  // fuera [etiquetas] y (notas), y lo que quede colgando al final: «Título (» de «Título (1964)», guiones…
+  s = s.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/[\s\-–([{.,]+$/, '').trim();
   return { title: s, year: y ? +y[1] : null, type: ep ? 'series' : 'movie', season: ep ? +(ep[1] || ep[3]) : null, episode: ep ? +(ep[2] || ep[4]) : null };
 }
 
@@ -3963,7 +3964,7 @@ document.addEventListener('click', async (e) => {
   const ds2 = t.closest('[data-disc-sort]');
   if (ds2) { S.disc[ds2.dataset.discKey].sort = ds2.dataset.discSort; render(true); return; }
 
-  const yl = t.closest('[data-year]');
+  const yl = t.closest('[data-year][data-year-type]');   // sólo los enlaces de año (otros guardan su año en data-year, como los resultados de búsqueda de los diálogos)
   if (yl) { const type = yl.dataset.yearType === 'series' ? 'series' : 'movie', year = +yl.dataset.year; go('year', { type, year, id: `${type}:${year}` }); return; }
 
   const cal = t.closest('[data-cal], [data-cal-view], [data-cal-show], [data-cal-prov], [data-cal-week]');
