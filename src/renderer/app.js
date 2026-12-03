@@ -58,7 +58,7 @@ const S = {
   heroIdx: 0,
   heroTimer: null,
   heroList: [],
-  filters: { movies: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, series: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, directors: { sort: 'count', q: '' }, filmo: 'all', filmoSort: 'owned', watchlist: 'all' },
+  filters: { movies: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, series: { cat: null, sort: 'added', seen: 'all', shown: 0, seed: Math.random() }, directors: { sort: 'count', q: '' }, filmo: 'all', filmoKind: 'feature', filmoSort: 'owned', watchlist: 'all' },
   lb: { films: [], status: {} },   // Letterboxd: películas vistas, notas y watchlist
   update: { state: 'idle' },       // actualizaciones de CineLocal (estado que envía el proceso principal)
   discord: { state: 'off' },       // Discord Rich Presence: estado de la conexión
@@ -534,7 +534,7 @@ function filmographyHTML(d, p) {
       ${loading ? '<p class="filmo-note">Cargando filmografía completa…</p>' : ''}`;
   }
   const owned = new Map(d.films.filter(f => f.meta?.tmdbId).map(f => [f.meta.tmdbId, f]));
-  const entries = p.films.map(f => ({ f, it: owned.get(f.id) || null }));
+  let entries = p.films.map(f => ({ f, it: owned.get(f.id) || null }));
   // películas de la biblioteca que TMDB no lista como dirigidas por esta persona (por si acaso)
   for (const it of d.films) if (!p.films.some(f => f.id === it.meta?.tmdbId)) entries.push({ f: { id: null, year: Y(it), date: String(Y(it) || '') }, it });
   const titleOf = e => e.it ? T(e.it) : e.f.title || '';
@@ -551,6 +551,11 @@ function filmographyHTML(d, p) {
     mine: (a, b) => (lbOf(b.f.id || b.it?.meta?.tmdbId)?.rating || 0) - (lbOf(a.f.id || a.it?.meta?.tmdbId)?.rating || 0) || byYear(a, b)
   };
   entries.sort(sorters[S.filters.filmoSort] || byYear);
+  // cortometrajes: 40 minutos o menos (como los cuenta la Academia); sin duración conocida, con las películas
+  const isShort = e => { const r = e.it?.meta?.runtime || e.f.runtime; return r > 0 && r <= 40; };
+  const shorts = entries.filter(isShort).length, features = entries.length - shorts;
+  const kind = shorts && S.filters.filmoKind === 'short' ? 'short' : 'feature';
+  if (shorts) entries = entries.filter(e => isShort(e) === (kind === 'short'));
   const have = entries.filter(e => e.it).length;
   const mode = S.filters.filmo;
   const seenOf = e => lbOf(e.f.id || e.it?.meta?.tmdbId)?.watched;
@@ -570,6 +575,8 @@ function filmographyHTML(d, p) {
           .map(([v, l]) => `<option value="${v}" ${S.filters.filmoSort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>
+    ${shorts ? `<div class="list-tabs filmo-kind">${[['feature', 'Películas', features], ['short', 'Cortometrajes', shorts]]
+      .map(([k, l, n]) => `<button class="gchip ${kind === k ? 'on' : ''}" data-filmo-kind="${k}">${l} · ${n}</button>`).join('')}</div>` : ''}
     <div class="grid filmo">${list.map(({ f, it }) => {
       if (it) return card(it).replace('class="card"', 'class="card owned"').replace('<div class="cap">', '<div class="cap"><div class="own-badge">' + I.check + 'En tu biblioteca</div>');
       const upcoming = f.date && f.date > now;
@@ -4180,6 +4187,8 @@ document.addEventListener('click', async (e) => {
   const wlc = t.closest('[data-wl]');
   if (wlc) { S.filters.watchlist = wlc.dataset.wl; render(true); return; }
 
+  const fk = t.closest('[data-filmo-kind]');
+  if (fk) { S.filters.filmoKind = fk.dataset.filmoKind; render(true); return; }
   const fm = t.closest('[data-filmo]');
   if (fm) { S.filters.filmo = fm.dataset.filmo; render(true); return; }
 

@@ -197,10 +197,20 @@ class TMDB {
     const d = await this.get(`/person/${id}`, { language: this.language, append_to_response: 'movie_credits' });
     let bio = d.biography;
     if (!bio) bio = (await this.get(`/person/${id}`, { language: 'en-US' }).catch(() => ({}))).biography;
+    const films = directedFilms(d.movie_credits);
+    // la lista de TMDB no trae la duración, y hace falta para separar los cortos: se pide la de cada una (6 a la vez)
+    let next = 0;
+    const worker = async () => {
+      while (next < films.length) {
+        const f = films[next++];
+        f.runtime = (await this.get(`/movie/${f.id}`, { language: this.language }).catch(() => null))?.runtime || null;
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
     return {
       id: d.id, name: d.name, bio: bio || '', photo: img(d.profile_path, 'h632'),
       birthday: d.birthday, deathday: d.deathday, place: d.place_of_birth,
-      films: directedFilms(d.movie_credits)
+      films
     };
   }
 

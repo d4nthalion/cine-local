@@ -1054,7 +1054,7 @@ class Library extends EventEmitter {
     // en el idioma principal con su id, como siempre; en los otros, aparte
     const key = lang === this.settings.data.metaLang ? id : `${id}:${lang}`;
     const c = this.people.data[key];
-    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f)) return c.data;
+    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f && 'runtime' in f)) return c.data;
     const api = this.tmdb(lang);
     if (!api.enabled) return null;
     try {
