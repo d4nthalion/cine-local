@@ -2829,7 +2829,7 @@ function confirmModal(title, text, okLabel) {
 function placeDialog({ mode, name, entry = null, dest = '' }) {
   return new Promise(resolve => {
     const st = { entry, dest, browse: dest || '', auto: !dest, searching: !entry && mode === 'place' };
-    const guess = parseNameLite(name);
+    const guess = parseFileName(name);
     const m = modal(`<div class="modal-head"><h2>${mode === 'place' ? 'Colocar en la biblioteca' : 'Descargar'}</h2><p class="pl-file">${esc(name)}</p></div>
       <div class="pl-sec"><h3>Título</h3><div id="plEntry"></div>
         <form class="modal-search hidden" id="plForm">
@@ -2863,8 +2863,14 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
     const search = async () => {
       list.innerHTML = '<p class="pl-msg">Buscando…</p>';
       try {
-        const type = form.t.value;
-        const res = await window.api.searchMeta({ type, query: form.q.value.trim(), year: form.y.value.trim() || null });
+        const type = form.t.value, query = form.q.value.trim(), year = form.y.value.trim() || null;
+        let res = await window.api.searchMeta({ type, query, year });
+        // con lo sacado del nombre del archivo, si no sale nada, las otras opciones: el título original que venía
+        // entre paréntesis, o cada lado de «Título - Original Title» / «Director - Título»
+        if (!res.length && query === guess.title) for (const alt of guess.alts) {
+          res = await window.api.searchMeta({ type, query: alt, year });
+          if (res.length) break;
+        }
         list.innerHTML = res.length ? res.slice(0, 12).map(r => `<div class="result" data-tmdb="${r.id}" data-type="${type}" data-title="${esc(r.title)}" data-year="${esc(r.year || '')}">
           <div class="p">${r.poster ? `<img src="${esc(r.poster)}" alt="">` : ''}</div>
           <div><div class="t">${esc(r.title)}<small>${r.year || ''}${r.originalTitle && r.originalTitle !== r.title ? ' · ' + esc(r.originalTitle) : ''}</small></div>
@@ -2921,18 +2927,6 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
     paintDest();
     if (st.searching) search();
   });
-}
-
-/** Lo justo para rellenar el buscador del diálogo con el nombre del archivo */
-function parseNameLite(name) {
-  let s = String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ');
-  const ep = /S(\d{1,2})\s*E(\d{1,3})|(?:^|\D)(\d{1,2})x(\d{2,3})(?:\D|$)/i.exec(s);
-  if (ep) s = s.slice(0, ep.index);
-  const y = /\b(19\d{2}|20\d{2})\b/.exec(s);
-  if (y) s = s.slice(0, y.index);
-  // fuera [etiquetas] y (notas), y lo que quede colgando al final: «Título (» de «Título (1964)», guiones…
-  s = s.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/[\s\-–([{.,]+$/, '').trim();
-  return { title: s, year: y ? +y[1] : null, type: ep ? 'series' : 'movie', season: ep ? +(ep[1] || ep[3]) : null, episode: ep ? +(ep[2] || ep[4]) : null };
 }
 
 function emuleStatePill() {
@@ -3850,9 +3844,17 @@ async function emuleAction(a, el) {
     } else if (a === 'emule-find') {
       $('#detailMenu')?.classList.add('hidden');
       closeModal();
-      S.emule.search.query = d.q;
+      const entry = d.entry ? JSON.parse(d.entry) : null;
+      let q = d.q, alt = d.alt;
+      S.emule.search.query = q;
       go('downloads');
-      emuleSearch(d.q, d.alt, d.entry ? JSON.parse(d.entry) : null);
+      // en aMule suele haber más resultados con el título en español: se busca así aunque las fichas estén en otro
+      // idioma, y el que se veía (o el original) queda para «probar con…»
+      if (entry?.tmdb) {
+        const es = await window.api.getTitleEs({ type: entry.type, id: entry.tmdb }).catch(() => null);
+        if (es?.title && normName(es.title) !== normName(q)) { alt = q; q = es.title; }
+      }
+      emuleSearch(q, alt, entry);
     } else if (a === 'emule-alt') {
       const { alt, query, entry } = S.emule.search;
       if (alt) emuleSearch(alt, query, entry);

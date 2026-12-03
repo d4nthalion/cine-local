@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   getPerson: (id) => ipcRenderer.invoke('meta:person', id),
   searchMeta: (q) => ipcRenderer.invoke('meta:search', q),
   getTitle: (q) => ipcRenderer.invoke('meta:title', q),
+  getTitleEs: (q) => ipcRenderer.invoke('meta:titleEs', q),
   getCalendar: (q) => ipcRenderer.invoke('calendar', q),
   discoverYear: (q) => ipcRenderer.invoke('discover:year', q),
   requests: { get: () => ipcRenderer.invoke('requests:get'), op: (q) => ipcRenderer.invoke('requests:op', q) },

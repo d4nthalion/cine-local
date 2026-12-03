@@ -142,6 +142,7 @@ function indexHtml() {
     .replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?>/, '')
     // rutas absolutas: la misma página se sirve en /peliculas/…, /series/…, etc. (ver la navegación de app.js)
     .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/web/web.css"><link rel="icon" href="/web/icon.svg">')
+    .replace('<script src="filename.js"></script>', '<script src="/filename.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
 }
 
@@ -351,6 +352,14 @@ route('GET', '/api/title/:type/:id', async (req, res, { p, user }) => {
   if (!['movie', 'series'].includes(p.type) || !/^\d{1,9}$/.test(p.id)) throw httpError(400, 'Título no válido');
   try { json(res, 200, await library.title(p.type, +p.id, user)); }
   catch (e) { throw e.status ? e : httpError(/404|not be found/i.test(e.message) ? 404 : 502, e.message); }
+});
+// el título en español (para buscar en aMule, donde suele haber más resultados así), aunque las fichas estén en otro idioma
+route('GET', '/api/title-es/:type/:id', async (req, res, { p }) => {
+  if (!['movie', 'series'].includes(p.type) || !/^\d{1,9}$/.test(p.id)) throw httpError(400, 'Título no válido');
+  try {
+    const d = await library.requireTmdb('es-ES').get(`/${p.type === 'movie' ? 'movie' : 'tv'}/${+p.id}`, { language: 'es-ES' });
+    json(res, 200, { title: d.title || d.name || '', original: d.original_title || d.original_name || '' });
+  } catch (e) { throw e.status ? e : httpError(502, e.message); }
 });
 route('POST', '/api/meta/search', async (req, res, { user }) => json(res, 200, await library.search(await readBody(req), user)));
 // corregir la coincidencia: los administradores y los moderadores de ese NAS

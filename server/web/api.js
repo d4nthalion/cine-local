@@ -59,6 +59,7 @@
     refreshMeta: () => post('/api/meta/refresh'),
     getPerson: id => get('/api/person/' + encodeURIComponent(id)),
     searchMeta: q => post('/api/meta/search', q),
+    getTitleEs: q => get('/api/title-es/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),
     getTitle: q => get('/api/title/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),
     discoverYear: q => get('/api/discover/' + (q.kind === 'series' ? 'series' : 'movies') + '/' + (+q.year)),
     getCalendar: q => get('/api/calendar/' + (q.kind === 'series' ? 'series' : 'movies') + '/' + encodeURIComponent(q.month)),

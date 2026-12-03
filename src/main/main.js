@@ -697,7 +697,8 @@ ipcMain.handle('library:refreshMeta', () => api().post('/api/meta/refresh'));
 ipcMain.handle('meta:person', (_e, id) => api().get('/api/person/' + encodeURIComponent(id)).catch(() => null));
 ipcMain.handle('meta:search', (_e, { type, query, year }) => api().post('/api/meta/search', { type, query, year }));
 // ficha de TMDB de un título que no está en la biblioteca (para entrar igualmente a verla)
-ipcMain.handle('meta:title', (_e, { type, id }) => api().get(`/api/title/${type === 'series' ? 'series' : 'movie'}/${+id}`));
+ipcMain.handle('meta:titleEs', (_e, { type, id }) => api().get(`/api/title-es/${type === 'series' ? 'series' : 'movie'}/${+id}`));
+ipcMain.handle('meta:title',(_e, { type, id }) => api().get(`/api/title/${type === 'series' ? 'series' : 'movie'}/${+id}`));
 ipcMain.handle('discover:year', (_e, { kind, year }) => api().get(`/api/discover/${kind === 'series' ? 'series' : 'movies'}/${+year}`));
 ipcMain.handle('calendar', (_e, { kind, month }) => api().get(`/api/calendar/${kind === 'series' ? 'series' : 'movies'}/${encodeURIComponent(month)}`));
 ipcMain.handle('meta:posters', (_e, id) => api().get(`/api/item/${encodeURIComponent(id)}/posters`));

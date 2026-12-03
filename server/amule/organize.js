@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parseName, categoryDir } = require('../../src/main/scanner');
+const { parseFileName } = require('../../src/renderer/filename');
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -34,9 +35,14 @@ async function identify(fileName, api) {
   const ep = episodeOf(fileName);
   const type = ep ? 'series' : 'movie';
   const raw = ep ? fileName.replace(/[._]/g, ' ').slice(0, ep.index) : fileName;
-  const { title, year } = parseName(raw.replace(/[\s-]+$/, '') || fileName);
+  // el de las descargas entiende los nombres de aMule («(Kubrick).(1955).El.beso.del.asesino.(Killer's.Kiss)…»);
+  // el del escáner queda por si aquel no saca nada
+  const parsed = parseFileName(fileName);
+  const { title, year } = parsed.title ? parsed : parseName(raw.replace(/[\s-]+$/, '') || fileName);
   if (!title) return null;
-  const id = await api.findBest(type, title, year);
+  let id = await api.findBest(type, title, year);
+  // el título original que venía entre paréntesis, por si con el otro no hay nada
+  for (const alt of parsed.title ? parsed.alts : []) if (!id) id = await api.findBest(type, alt, year).catch(() => null);
   if (!id) return null;
   const hit = (await api.searchMatch(type, title, year).catch(() => [])).find(r => r.id === id);
   const sameTitle = !!hit && [...hit.titles, hit.originalTitle].some(t => norm(t) === norm(title));
