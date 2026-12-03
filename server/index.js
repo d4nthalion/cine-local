@@ -12,6 +12,7 @@ const { AccessLog, clientOf } = require('./accesslog');
 const media = require('./media');
 const { store } = require('./store');
 const { Videoclub } = require('./videoclub');
+const { TvLink } = require('./tvlink');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
@@ -58,6 +59,9 @@ const amule = new AmuleService({
 
 // videoclub 3D de la web (server/web/vc/): la decoración de cada uno
 const videoclub = new Videoclub(store(DATA, 'videoclub.json', { users: {} }));
+
+// teles vinculadas con un código desde la web: cada una recibe una sesión propia del usuario que escribió el código
+const tvLink = new TvLink({ open: user => auth.open(user) });
 
 // ---------- utilidades HTTP ----------
 const SECURITY_HEADERS = {
@@ -236,6 +240,43 @@ route('POST', '/api/logout', (req, res, { user }) => {
   res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
   json(res, 200, { ok: true });
 }, { public: true });
+
+// ---------- vincular una tele (Android TV) con un código que se escribe en la web (ver tvlink.js) ----------
+route('POST', '/api/tv/link/start', (req, res) => json(res, 200, tvLink.start(clientIp(req))), { public: true });
+route('POST', '/api/tv/link/poll', async (req, res) => {
+  const r = tvLink.poll((await readBody(req, 1024)).secret);
+  if (r.status === 'ok') act(req, r.user, 'login', null, 'Tele vinculada desde la web');
+  json(res, 200, r);
+}, { public: true });
+route('POST', '/api/tv/link', async (req, res, { user }) => {
+  json(res, 200, tvLink.confirm((await readBody(req, 1024)).code, user));
+  act(req, user, 'tv-link', null, 'Ha vinculado una tele');
+});
+
+// ---------- actualizaciones de la app de la tele: los APK que deja un administrador en data/apps ----------
+const APPS = path.join(DATA, 'apps');
+const TV_APK = /^CineLocal-tv-(\d+)\.(\d+)\.(\d+)\.apk$/i;
+/** El APK de la tele con la versión más alta: { version, file, size }, o null */
+function latestTvApk() {
+  const newer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  let best = null;
+  for (const name of (fs.existsSync(APPS) ? fs.readdirSync(APPS) : [])) {
+    const m = TV_APK.exec(name);
+    if (!m) continue;
+    const v = [+m[1], +m[2], +m[3]];
+    if (!best || newer(v, best.v) > 0) best = { v, name };
+  }
+  return best && { version: best.v.join('.'), file: best.name, size: fs.statSync(path.join(APPS, best.name)).size };
+}
+route('GET', '/api/apps/tv', (req, res) => json(res, 200, latestTvApk() || {}));
+route('GET', '/api/apps/tv/:file', (req, res, { p, user }) => {
+  const latest = latestTvApk();
+  // sólo el último, por su nombre exacto: nunca una ruta
+  if (!latest || latest.file !== p.file) throw httpError(404, 'No existe');
+  act(req, user, 'tv-update', null, latest.file);
+  res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': latest.size, 'Cache-Control': 'no-store' });
+  fs.createReadStream(path.join(APPS, latest.file)).pipe(res);
+});
 
 route('GET', '/api/me', (req, res, { user }) => json(res, 200, {
   user, role: auth.role(user), admin: auth.isAdmin(user), version: VERSION, hwaccel: media.HWACCEL,

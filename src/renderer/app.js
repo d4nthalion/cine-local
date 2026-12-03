@@ -1786,6 +1786,7 @@ const ACCESS_KIND = {
   'request-create': 'Petición', 'request-cancel': 'Petición cancelada', 'request-resolve': 'Petición resuelta', 'request-remove': 'Petición borrada',
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
   'download-download': 'Descarga en aMule', 'download-cancel': 'Descarga cancelada', 'download-place': 'Descarga colocada', 'download-dismiss': 'Descarga quitada',
+  'tv-link': 'Tele vinculada', 'tv-update': 'Actualización de la tele',
   'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', error: 'Error', 'client-error': 'Error en la app'
 };
 const ACCESS_TYPES = [['', 'Todo'], ['video', 'Vídeo'], ['action', 'Acciones'], ['session', 'Sesiones'], ['error', 'Errores']];
@@ -2529,6 +2530,10 @@ function accountHTML() {
       <div class="set-row"><div class="lbl"><div class="t">${esc(me.user || '')} · ${me.admin ? 'CineLocal Admin' : 'CineLocal User'}</div>
         <div class="d">CineLocal Server ${esc(me.version || '')}${WEB ? '' : ' en ' + esc(S.settings.remoteUrl || '')} · conversión de vídeo con ${me.hwaccel === 'vaapi' ? 'la gráfica del NAS' : 'el procesador del NAS'}.${me.admin ? ' Puedes corregir fichas, gestionar las peticiones y cambiar los ajustes del servidor.' : ' Tu progreso, tus listas, tus peticiones y estos ajustes de audio, subtítulos y plataformas son sólo tuyos.'}${me.groups ? '' : ' (Todavía no se usan los grupos de DSM: el acceso lo decide la configuración del servidor.)'}</div></div>
         <div class="ctl"><button class="btn btn-ghost btn-sm" data-action="logout">Cerrar sesión</button></div></div>
+      ${window.api.tvLink ? `<div class="set-row" id="tvlink"><div class="lbl"><div class="t">Vincular una tele</div>
+        <div class="d">Abre CineLocal en la tele, elige <i>Vincular desde la web</i> y escribe aquí el código que sale en pantalla. La tele entra con tu usuario sin escribir la contraseña con el mando.</div></div>
+        <div class="ctl"><input class="input" id="tvCode" maxlength="8" placeholder="Código" autocomplete="off" spellcheck="false" style="width:9em;text-transform:uppercase;letter-spacing:.15em">
+          <button class="btn btn-sm" data-action="tv-link">Vincular</button></div></div>` : ''}
       ${WEB ? '' : `<div class="set-row"><div class="lbl"><div class="t">Usar sin CineLocal Server</div>
         <div class="d">Leer directamente las carpetas de este PC o del NAS por SMB (<code>\\\\NAS\\Carpeta</code>), con su propia biblioteca en este PC. La sesión del servidor se guarda para volver a él.</div></div>
         <div class="ctl"><button class="btn btn-ghost btn-sm" data-action="use-local">Usar carpetas</button></div></div>`}
@@ -4170,6 +4175,14 @@ document.addEventListener('click', async (e) => {
       markPaths(it.type === 'movie' ? [it.path] : it.episodes.map(x => x.path), action.dataset.watched === '1');
     } else if (a === 'fullscreen') window.api.toggleFullscreen();
     else if (a === 'logout') logout();
+    else if (a === 'tv-link') {
+      const input = $('#tvCode'), code = input.value.trim();
+      if (!code) return input.focus();
+      action.disabled = true;
+      try { await window.api.tvLink(code); input.value = ''; toast('Tele vinculada: en unos segundos entra con tu usuario', 'ok'); }
+      catch (err) { toast(err.message, 'error'); }
+      finally { action.disabled = false; }
+    }
     else if (a === 'use-local') useLocal();
     else if (a === 'use-server') useServer();
     else if (a === 'pick-folder') {
