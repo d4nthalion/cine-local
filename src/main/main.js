@@ -28,6 +28,7 @@ const DEFAULT_SETTINGS = {
   minimizeOnPlay: false,
   mpvPath: '',
   extraMpvArgs: '',
+  upscale: 'hq',                 // reescalado del vídeo: normal | hq (perfil high-quality de mpv) | rtx (RTX Video Super Resolution)
   nasUser: '',                   // usuario del NAS (net use): para leer la biblioteca local
   nasPasswordEnc: '',            // contraseña cifrada con safeStorage (nunca se envía a la ventana)
   lbUser: '',                    // usuario de Letterboxd
@@ -303,7 +304,8 @@ function publicSettings() {
 }
 
 /** Lo que necesita mpv: idiomas y reproducción automática del usuario (servidor) y opciones de este PC */
-const playSettings = () => ({ ...serverSettings, ...settings.data });
+const playSettings = () => ({ ...serverSettings, ...settings.data,
+  rtxScript: path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..'), 'player-ui', 'upscale-rtx.lua') });
 
 // la biblioteca ha cambiado en el servidor: se vuelve a pedir (varios avisos seguidos, una sola vez)
 let libTimer = null;

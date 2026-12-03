@@ -2490,6 +2490,8 @@ function viewSettings() {
       <div class="set-row ${s.subLang === 'none' ? 'hidden' : ''}"><div class="lbl"><div class="t">Mostrar subtítulos</div><div class="d">“Sólo si el audio está en otro idioma” evita subtítulos en español cuando ya escuchas en español.</div></div>
         <div class="ctl"><select class="select" data-set="subMode">${opt([['always', 'Siempre'], ['foreign', 'Sólo si el audio está en otro idioma'], ['off', 'Nunca (activables durante la reproducción)']], s.subMode)}</select></div></div>
       <div class="set-row"><div class="lbl"><div class="t">Reproducir el siguiente episodio automáticamente</div></div><div class="ctl">${sw('autoplayNext', s.autoplayNext)}</div></div>
+      ${WEB ? '' : `<div class="set-row"><div class="lbl"><div class="t">Reescalado de imagen</div><div class="d">Cómo se agranda el vídeo cuando la pantalla tiene más resolución (un 1080p en una pantalla 2K o 4K). «RTX Super Resolution» usa la inteligencia artificial de las gráficas NVIDIA RTX: más nítido y con menos ruido de compresión; si un vídeo no lo admite, se usa el de alta calidad.</div></div>
+        <div class="ctl"><select class="select" data-set="upscale">${opt([['rtx', 'RTX Super Resolution (NVIDIA RTX)'], ['hq', 'Alta calidad'], ['normal', 'Normal (el más ligero)']], s.upscale || 'hq')}</select></div></div>`}
       ${!WEB && !S.lib.mpv ? `<div class="set-row"><div class="lbl"><div class="t">Reproductor mpv</div>
         <div class="d">No se encuentra. <a data-action="mpv-help">Cómo instalarlo</a></div></div>
         <div class="ctl"><span class="status-pill bad">No encontrado</span><button class="btn btn-ghost btn-sm" data-action="pick-mpv">Seleccionar mpv.exe</button></div></div>` : ''}

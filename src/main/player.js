@@ -113,7 +113,8 @@ class Player extends EventEmitter {
       '--audio-file-auto=fuzzy',
       '--osd-level=1',
       '--save-position-on-quit=no',
-      '--hwdec=auto-safe',
+      // con RTX Super Resolution, d3d11va primero: el filtro sólo funciona con lo que decodifica así la gráfica
+      settings.upscale === 'rtx' ? '--hwdec=d3d11va,auto-safe' : '--hwdec=auto-safe',
       '--cursor-autohide=1000',
       '--osd-font=Segoe UI',
       '--sub-font=Segoe UI Semibold',
@@ -136,6 +137,11 @@ class Player extends EventEmitter {
       if (settings.playerFullscreen !== false) args.push('--fs');
       if (Number.isInteger(screen)) args.push(`--fs-screen=${screen}`, `--screen=${screen}`);
     }
+
+    // Reescalado (un 1080p en una pantalla 2K o 4K): el de alta calidad de mpv y, si se elige, el de las RTX de NVIDIA
+    // (upscale-rtx.lua lo pone a la medida de la ventana); si el vídeo no lo admite, se queda el de alta calidad
+    if (settings.upscale !== 'normal') args.push('--profile=high-quality');
+    if (settings.upscale === 'rtx' && settings.rtxScript) args.push(`--scripts-append=${settings.rtxScript}`);
 
     // Audio: idioma preferido; si no existe mpv recurre a la pista por defecto del archivo.
     const alang = langList(settings.audioLang);
