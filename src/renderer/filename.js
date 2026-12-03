@@ -10,10 +10,12 @@
     'x264 x265 h264 h265 hevc xvid divx 10bit 10bits 8bit 10b 8b avc ' +
     'aac ac3 eac3 e-ac3 dts dts-hd dtshd truehd atmos ddp dd5 dd+ flac mp3 opus ' +
     'castellano español espanol spanish latino english ingles inglés vose vos vo subs sub subt subtitulos subtítulos subtitulado ' +
-    'subtitulada subbed dubbed multisub multisubs esp eng ing spa lat cat jap ita fra ger ' +
-    'dual dual-audio multi proper repack unrated remastered remasterizado remasterizada imax criterion').split(' '));
+    'subtitulada subbed dubbed multisub multisubs spanishsub englishsub spasub engsub esp eng ing spa lat cat jap ita fra ger ' +
+    'vf vff vostfr subfr fr italiano doblada doblado ' +
+    'dual dual-audio multi proper repack unrated uncut remastered remasterizado remasterizada imax criterion').split(' '));
   // etiquetas que también pueden ser parte de un título («Cast Away», «Charlotte's Web»): sólo cuentan dentro de (…)
-  const WEAK = new Set('cast web cam dv hd sd complete completa limited internal extended nf amzn hmax dsnp atvp rip line md iso ntsc pal audio ad'.split(' '));
+  const WEAK = new Set(('cast web cam dv hd sd fhd complete completa limited internal extended nf amzn hmax dsnp atvp rip line md iso ' +
+    'ntsc pal audio ad french italian german japanese aleman alemán japones japonés frances francés color bn').split(' '));
   const PHRASES = /director'?s cut|montaje del director|versi[oó]n (extendida|del director|integra|íntegra|original)|edici[oó]n (especial|coleccionista)|\bv\.?o\.?s\.?e?\b/i;
   const YEAR = /^(19\d{2}|20\d{2})$/;
   const maxYear = new Date().getFullYear() + 1;
@@ -39,17 +41,24 @@
   }
   const tidy = s => s.replace(/\s+/g, ' ').replace(/^[\s\-–—:,;.+]+|[\s\-–—:,;.+([{]+$/g, '').trim();
   const hasWord = s => /[\p{L}\p{N}]/u.test(s);
+  /** Un trozo de créditos, no de título: «Di Stanley Kubrick con…», «Tom Cruise, Nicole Kidman, Sydney Pollack» */
+  const credits = s => /^(di|de|by|con|real|av|regia)\s/i.test(s) || (s.match(/,/g) || []).length >= 2 || (/,/.test(s) && /\s(y|e|et|and|&)\s/i.test(s));
 
   function parseFileName(name) {
     let s = String(name || '').replace(/\.(mkv|mp4|avi|m4v|mov|wmv|mpe?g|ts|m2ts|divx|ogm|webm|flv|vob|iso|rar|zip)$/i, '');
     // webs metidas en el nombre: «www.newpct1.com», «[DivxTotaL.com]»
-    s = s.replace(/\b(?:www\.)?[\w-]+\.(?:com|net|org|es|tv|to|info|me|cc|ws)\b/gi, ' ');
+    // («.es», «.me» o «.tv» sólo con «www.»: «La.vida.es.bella», «Lo.que.me.dijo»)
+    s = s.replace(/\bwww\.[\w-]+(?:\.[\w-]+)+|\b[\w-]+\.(?:com|net|org|info)\b/gi, ' ');
+    // «CINE CLASICO - …», «Film ITA - …»: la categoría de quien lo comparte
+    s = s.replace(/^\W*(?:cine[ ._]cl[aá]sico|film(?:[ ._]ita)?|pel[ií]cula)\W+(?=\w)/i, '');
     // puntos y guiones bajos como espacios (no los de «5.1» ni «h.264»)
     s = s.replace(/\b([hx])\.(26[45])\b/gi, '$1$2').replace(/_+/g, ' ').replace(/(?<!\d)\.|\.(?!\d(?!\d))/g, ' ');
 
     // episodio: «S01E02», «1x02», «Cap.102»
-    let ep = /\bS(\d{1,2})\s*[-.]?\s*E(\d{1,3})/i.exec(s) || /(?:^|[^\d.])(\d{1,2})x(\d{2,3})(?!\d)/i.exec(s)
-      || /\bcap(?:[ií]tulo)?\s*\.?\s*(\d{1,2})(\d{2})(?!\d)/i.exec(s);
+    // (se busca sin puntos, con la misma longitud: «Estación.19.3x09» es el 3x09)
+    const flat = s.replace(/\./g, ' ');
+    let ep = /\bS(\d{1,2})\s*[-.]?\s*E(\d{1,3})/i.exec(flat) || /(?:^|\D)(\d{1,2})x(\d{2,3})(?!\d)/i.exec(flat)
+      || /\bcap(?:[ií]tulo)?\s*\.?\s*(\d{1,2})(\d{2})(?!\d)/i.exec(flat);
     const epInfo = ep ? { season: +ep[1], episode: +ep[2] } : null;
     if (ep) {
       // lo que va detrás del episodio es su título o etiquetas; si no hay nada delante (va entre corchetes), sólo se quita
@@ -85,17 +94,20 @@
       for (let i = words.length - 1; i >= 0; i--) {
         if (!isYear(words[i])) continue;
         const rest = words.slice(i + 1), restText = tidy(rest.join(' '));
-        if (!year && i > 0 && (!restText || junk(rest.find(w => tidy(w)) || '', true))) {
-          year = +words[i]; g.text = words.slice(0, i).join(' ');
-          break;
-        }
-        // «… - 1955 - Título»: el título es lo de detrás; lo de delante (director) se queda como otra opción
+        // «… - 1955 - …»: «Director - 1955 - Título» o «Título - 1975 - Reparto, …»
         if (/^[-–—]$/.test(rest[0] || '') && hasWord(restText) && (i === 0 || /^[-–—]$/.test(words[i - 1]) || /,$/.test(words[i - 1]))) {
           if (!year) year = +words[i];
-          const head = tidy(words.slice(0, i).join(' '));
-          g.text = restText;
-          if (head) segs.push({ kind: 'hint', text: head });
+          const head = tidy(words.slice(0, i).join(' ')), next = restText.split(/\s[-–—]\s/)[0];
+          if (head && (credits(next) || (!/,/.test(head) && (head.split(' ').length > 2 || head.split(' ').length >= next.split(' ').length)))) { g.text = head; if (!credits(next) && hasWord(cutJunk(next))) segs.push({ kind: 'hint', text: cutJunk(next) }); }
+          else { g.text = restText; if (head) segs.push({ kind: 'hint', text: head }); }
           break;
+        }
+        // con etiquetas detrás, o nada, o un nombre antes de ellas: «El Padrino 1972 BDRip», «Safe 1995 Todd Haynes DVDRip»
+        // («2001 A Space Odyssey» no es del 2001: tiene que haber algo delante)
+        if (!year && i > 0) {
+          let k = i + 1;
+          while (k < words.length && !junk(words[k], true) && !/^(by|[-–—])$/i.test(words[k])) k++;
+          if (k === i + 1 || (k < words.length && k - i - 1 <= 6)) { year = +words[i]; g.text = words.slice(0, i).join(' '); break; }
         }
       }
     }
@@ -105,11 +117,14 @@
     let title = '';
     const alts = [];
     const firstText = segs.find(g => g.kind === 'text' && hasWord(cutJunk(g.text)) && !/^by\s/i.test(g.text));
+    // pasadas las etiquetas de calidad o idioma, lo que va entre paréntesis es quien lo comparte («(hispamula)»)
+    let tags = false;
     for (const g of segs) {
       if (g.drop || g.kind === 'bracket') continue;
       if (g.kind === 'text') {
-        if (/^by\s/i.test(g.text)) continue;   // «by rubesp»: quien lo subió
+        if (/^by\s/i.test(g.text)) { tags = true; continue; }   // «by rubesp»: quien lo subió
         const t = cutJunk(g.text);
+        if (t.length < tidy(g.text).length - 1) tags = true;
         if (!hasWord(t)) continue;
         if (!title) title = t;
         continue;
@@ -117,10 +132,15 @@
       if (g.kind === 'hint') { alts.push(g.text); continue; }
       // (paréntesis): etiquetas si alguna palabra lo es (o todas son números)
       const words = g.text.split(/\s+/).filter(Boolean);
-      if (!words.length || PHRASES.test(g.text) || words.some(w => junk(w, true)) || words.every(w => /^\d+$/.test(w))) continue;
+      if (!words.length || PHRASES.test(g.text) || words.some(w => junk(w, true)) || words.every(w => /^\d+$/.test(w))) { tags = true; continue; }
+      if (tags || credits(g.text)) continue;
       if (firstText && g.at < firstText.at) continue;   // delante del título: el director
       alts.push(tidy(g.text));
     }
+    // fuera del título los trozos de créditos: «Eyes Wide Shut - stanley kubrick-Tom Cruise, Nicole Kidman, Sydney Pollack»
+    const parts = title.split(/\s+[-–—]\s+|(?<=\S)[-–—](?=\p{Lu})/u).map(tidy);
+    const kept = parts.filter(p => hasWord(p) && !credits(p));
+    if (kept.length && kept.length < parts.length) title = kept.join(' - ');
     // sin texto suelto: el primer paréntesis que no sea etiqueta (y que no sea un apellido suelto si hay otro mejor)
     if (!title && alts.length) title = alts.shift();
     if (!title) {
