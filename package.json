@@ -1,7 +1,7 @@
 {
   "name": "cinelocal",
   "productName": "CineLocal",
-  "version": "1.23.5",
+  "version": "1.23.6",
   "description": "Tu cine en casa: películas y series de tu disco con estilo de plataforma de streaming",
   "main": "src/main/main.js",
   "author": "Carlos",
@@ -23,6 +23,8 @@
       "src/**/*",
       "server/library.js",
       "server/store.js",
+      "server/calendar.js",
+      "server/discover.js",
       "build/icon.png",
       "package.json"
     ],

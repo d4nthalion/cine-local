@@ -29,4 +29,21 @@ if (!asarPath) {
     process.exit(1);
   }
   console.log(`El paquete lleva todas las dependencias: ${deps.join(', ')}`);
+
+  // y los archivos propios que se cargan con require('./…'): "files" de package.json los lista uno a uno
+  // en server/ y uno nuevo se olvida fácil (pasó con calendar.js y discover.js en la 1.23.5: la app no arrancaba)
+  const broken = [];
+  for (const f of files) {
+    if (!f.endsWith('.js') || f.startsWith('/node_modules/')) continue;
+    const src = asar.extractFile(asarPath, f.slice(1).split('/').join(path.sep)).toString('utf8');
+    for (const m of src.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
+      const p = path.posix.join(path.posix.dirname(f), m[1]);
+      if (![p, p + '.js', p + '.json', p + '/index.js'].some(x => files.has(x))) broken.push(`${f} → ${m[1]}`);
+    }
+  }
+  if (broken.length) {
+    console.error('El paquete no lleva archivos que se cargan:\n  ' + broken.join('\n  '));
+    process.exit(1);
+  }
+  console.log('Todos los archivos propios que se cargan están en el paquete');
 }
