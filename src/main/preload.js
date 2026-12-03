@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   scan: () => ipcRenderer.invoke('library:scan'),
   refreshMeta: () => ipcRenderer.invoke('library:refreshMeta'),
   getPerson: (id) => ipcRenderer.invoke('meta:person', id),
+  findPerson: (name) => ipcRenderer.invoke('meta:findPerson', name),
   searchMeta: (q) => ipcRenderer.invoke('meta:search', q),
   getTitle: (q) => ipcRenderer.invoke('meta:title', q),
   getTitleEs: (q) => ipcRenderer.invoke('meta:titleEs', q),

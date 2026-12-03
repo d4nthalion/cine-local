@@ -58,6 +58,7 @@
     scan: () => post('/api/scan'),
     refreshMeta: () => post('/api/meta/refresh'),
     getPerson: id => get('/api/person/' + encodeURIComponent(id)),
+    findPerson: name => get('/api/person-find?name=' + encodeURIComponent(name)),
     searchMeta: q => post('/api/meta/search', q),
     getTitleEs: q => get('/api/title-es/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),
     getTitle: q => get('/api/title/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),

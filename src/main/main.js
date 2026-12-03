@@ -694,6 +694,7 @@ ipcMain.handle('library:get', async () => (api().ready && !remoteView ? remoteFe
 ipcMain.handle('library:scan', () => (isAdmin() ? remoteFetch('/api/scan', 'POST') : remoteFetch()));
 ipcMain.handle('library:item', (_e, id) => api().get('/api/item/' + encodeURIComponent(id)));
 ipcMain.handle('library:refreshMeta', () => api().post('/api/meta/refresh'));
+ipcMain.handle('meta:findPerson', (_e, name) => api().get('/api/person-find?name=' + encodeURIComponent(name)).catch(() => null));
 ipcMain.handle('meta:person', (_e, id) => api().get('/api/person/' + encodeURIComponent(id)).catch(() => null));
 ipcMain.handle('meta:search', (_e, { type, query, year }) => api().post('/api/meta/search', { type, query, year }));
 // ficha de TMDB de un título que no está en la biblioteca (para entrar igualmente a verla)

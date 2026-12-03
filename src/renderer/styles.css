@@ -374,6 +374,10 @@ a.round-btn, a.check-btn { text-decoration: none; box-sizing: border-box; }
 .person .ph img { width: 100%; height: 100%; object-fit: cover; }
 .person .n { font-size: 13.5px; font-weight: 600; }
 .person .c { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.person[data-actor] { cursor: pointer; border-radius: 12px; outline-offset: 4px; }
+.person[data-actor] .ph { transition: box-shadow .15s, transform .15s; }
+.person[data-actor]:hover .ph, .person[data-actor]:focus-visible .ph { box-shadow: 0 0 0 2px var(--accent); transform: scale(1.04); }
+.person[data-actor]:hover .n { color: #fff; }
 .file-info { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; font-size: 13.5px; color: var(--text-2); }
 .file-info b { color: var(--text-3); font-weight: 500; }
 .file-info span { user-select: text; word-break: break-all; }

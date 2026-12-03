@@ -402,6 +402,19 @@ function playButtonFor(it) {
 
 // ---------------------------------------------------------------- vistas
 
+/** Reparto de una ficha: cada actor lleva a su página (repartos antiguos sin id: se busca por el nombre al pulsar) */
+function castHTML(cast) {
+  return `<h2 class="section-title">Reparto</h2><div class="cast">${cast.map(c => `
+      <div class="person" tabindex="0" data-actor="${c.id || ''}" data-actor-name="${esc(c.name || '')}" title="Ver películas de ${esc(c.name || '')}"><div class="ph">${c.photo ? `<img loading="lazy" src="${esc(c.photo)}" alt="">` : esc((c.name || '?')[0])}</div>
+      <div class="n">${esc(c.name)}</div><div class="c">${esc(c.character || '')}</div></div>`).join('')}</div>`;
+}
+async function openActor(id, who) {
+  if (!id) {
+    id = (await window.api.findPerson(who).catch(() => null))?.id;
+    if (!id) return toast(`No se encontró a ${who} en TMDB`, 'error');
+  }
+  go('actor', { id: +id, who });
+}
 // ---------------------------------------------------------------- directores
 const normName = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 function dirKey(d) { return d.id ? 'p' + d.id : 'n-' + normName(d.name).replace(/ /g, '-'); }
@@ -553,7 +566,7 @@ function filmographyHTML(d, p) {
   entries.sort(sorters[S.filters.filmoSort] || byYear);
   // cortometrajes: 40 minutos o menos (como los cuenta la Academia); sin duración conocida, con las películas
   const isShort = e => { const r = e.it?.meta?.runtime || e.f.runtime; return r > 0 && r <= 40; };
-  const shorts = entries.filter(isShort).length, features = entries.length - shorts;
+  const shorts = d.noKinds ? 0 : entries.filter(isShort).length, features = entries.length - shorts;
   const kind = shorts && S.filters.filmoKind === 'short' ? 'short' : 'feature';
   if (shorts) entries = entries.filter(e => isShort(e) === (kind === 'short'));
   const have = entries.filter(e => e.it).length;
@@ -582,6 +595,61 @@ function filmographyHTML(d, p) {
       const upcoming = f.date && f.date > now;
       return missingCard(f, { tag: upcoming ? '<span class="tag">Próximamente</span>' : '' });
     }).join('')}</div>`;
+}
+
+/** Página de un actor o actriz: su filmografía de TMDB con las que tienes resaltadas, y sus series de la biblioteca */
+function viewActor(id) {
+  const p = S.people[id];
+  const ready = !!p?.acted;
+  const name = p?.name || S.route.who || '';
+  const who = normName(name);
+  const acted = new Set((p?.acted || []).map(f => f.id)), shows = new Set(p?.shows || []);
+  // hasta que llega la ficha, por el nombre en el reparto
+  const inCast = it => (it.meta?.cast?.map(c => c.name) || it.meta?.people || []).some(n => normName(n) === who);
+  const has = it => it.meta && (ready ? (it.type === 'movie' ? acted : shows).has(it.meta.tmdbId) : inCast(it));
+  const films = S.lib.items.filter(it => it.type === 'movie' && has(it));
+  const series = S.lib.items.filter(it => it.type === 'series' && has(it));
+  const bgFilm = [...films].filter(f => f.meta?.backdrop).sort((a, b) => (b.meta.rating || 0) - (a.meta.rating || 0))[0];
+  const next = films.find(f => !prog(f.path)?.watched);
+  const watched = films.filter(f => prog(f.path)?.watched).length;
+  const life = p ? [p.birthday ? `${p.deathday ? '' : p.gender === 1 ? 'Nacida el ' : 'Nacido el '}${fmtDate(p.birthday)}${p.place ? ' en ' + esc(p.place) : ''}` : '', p.deathday ? `${p.gender === 1 ? 'Fallecida' : 'Fallecido'} el ${fmtDate(p.deathday)}` : ''].filter(Boolean).join(' · ') : '';
+  const years = films.map(Y).filter(Boolean);
+  const d = { id, name, photo: p?.photo, films, noKinds: true, from: years.length ? Math.min(...years) : null, to: years.length ? Math.max(...years) : null };
+  return `<div class="detail director-page">
+    <button class="back-btn" data-action="back">${I.back}Volver</button>
+    <section class="detail-hero dir-hero">
+      <div class="bg ${bgFilm ? '' : 'noimg'}">${bgFilm ? `<img src="${esc(bgFilm.meta.backdrop)}" alt="">` : ''}</div>
+      <div class="content dir-hero-content">
+        ${avatar({ name: name || '?', photo: p?.photo }, 'xl')}
+        <div class="dir-info">
+          <div class="kicker">${p?.gender === 1 ? 'Actriz' : p?.gender === 2 ? 'Actor' : 'Reparto'}</div>
+          <h1 class="title-text">${esc(name)}</h1>
+          <div class="meta-line">
+            <span>${filmsLabel(films.length)} en tu biblioteca</span>
+            ${series.length ? `<i class="dot"></i><span>${series.length} ${series.length === 1 ? 'serie' : 'series'}</span>` : ''}
+            ${yearsLabel(d) ? `<i class="dot"></i><span>${yearsLabel(d)}</span>` : ''}
+            ${films.length ? `<i class="dot"></i><span>${watched === films.length ? 'Todas vistas' : `Vistas ${watched} de ${films.length}`}</span>` : ''}
+          </div>
+          ${life ? `<div class="credits-line" style="margin:0 0 14px">${life}</div>` : ''}
+          <p class="overview dir-bio" id="dirBio">${p?.bio ? esc(p.bio) : (S.lib.hasKey && !p ? '<span class="shimmer"></span><span class="shimmer short"></span>' : '')}</p>
+          <div class="actions">
+            ${next ? `<button class="btn btn-primary" data-play="${next.id}">${I.play}<span class="btn-progress">${prog(next.path)?.pos > 30 ? 'Continuar' : 'Reproducir'}<small>${esc(T(next))}</small></span></button>` : ''}
+            ${p?.bio && p.bio.length > 420 ? `<button class="btn btn-ghost" data-action="bio-more">${I.info}Biografía completa</button>` : ''}
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="detail-body">
+      ${filmographyHTML(d, ready ? { ...p, films: p.acted } : null)}
+      ${series.length ? `<h2 class="section-title">Series en tu biblioteca</h2><div class="grid">${series.map(card).join('')}</div>` : ''}
+    </div>
+  </div>`;
+}
+async function loadActor(id) {
+  if (S.people[id]?.acted || !S.lib.hasKey) return;
+  const p = await window.api.getPerson(id).catch(() => null);
+  S.people[id] = p || { bio: '', acted: [] };
+  if (S.route.name === 'actor' && S.route.id === id) render(true);
 }
 
 function fmtDate(iso) {
@@ -2194,9 +2262,7 @@ function viewDetail(id) {
   let body = '';
   if (it.type === 'series') body += seasonSection(it);
   if (m.cast?.length) {
-    body += `<h2 class="section-title">Reparto</h2><div class="cast">${m.cast.map(c => `
-      <div class="person"><div class="ph">${c.photo ? `<img loading="lazy" src="${esc(c.photo)}" alt="">` : esc((c.name || '?')[0])}</div>
-      <div class="n">${esc(c.name)}</div><div class="c">${esc(c.character || '')}</div></div>`).join('')}</div>`;
+    body += castHTML(m.cast);
   }
   body += `<h2 class="section-title">Información</h2><div class="file-info">
     ${m.originalTitle && m.originalTitle !== m.title ? `<b>Título original</b><span>${esc(m.originalTitle)}</span>` : ''}
@@ -2284,9 +2350,7 @@ function viewTitle(type, id) {
     : (m.creators ? `<b>Creada por</b>${esc(m.creators)}` : '') + (m.networks?.length ? `&nbsp;&nbsp;·&nbsp;&nbsp;<b>Cadena</b>${esc(m.networks.join(', '))}` : '');
   let body = '';
   if (m.cast?.length) {
-    body += `<h2 class="section-title">Reparto</h2><div class="cast">${m.cast.map(c => `
-      <div class="person"><div class="ph">${c.photo ? `<img loading="lazy" src="${esc(c.photo)}" alt="">` : esc((c.name || '?')[0])}</div>
-      <div class="n">${esc(c.name)}</div><div class="c">${esc(c.character || '')}</div></div>`).join('')}</div>`;
+    body += castHTML(m.cast);
   }
   body += `<h2 class="section-title">Información</h2><div class="file-info">
     ${m.originalTitle && m.originalTitle !== m.title ? `<b>Título original</b><span>${esc(m.originalTitle)}</span>` : ''}
@@ -3373,6 +3437,7 @@ function render(keepScroll = false) {
     case 'detail': html = viewDetail(r.id); break;
     case 'directors': html = viewDirectors(); break;
     case 'director': html = viewDirector(r.id); break;
+    case 'actor': html = viewActor(r.id); break;
     case 'settings': html = viewSettings(); break;
     case 'downloads': html = viewDownloads(); break;
     case 'requests': html = viewRequests(); break;
@@ -3393,17 +3458,18 @@ function render(keepScroll = false) {
   // y Peticiones, Usuarios, Registro y Descargas, de Administración
   const section = ADMIN_ROUTES.includes(r.name) && adminOn() ? 'admin'
     : r.name === 'year' ? (r.type === 'movie' ? 'movies' : 'series')
-    : { directors: 'movies', director: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections' }[r.name] || r.name;
+    : { directors: 'movies', director: 'movies', actor: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections' }[r.name] || r.name;
   if (section === 'admin' && r.name !== 'user') S.adminTab = r.name;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
   if (r.name === 'director') loadPerson(r.id);
+  if (r.name === 'actor') loadActor(r.id);
   if (r.name === 'detail') ensureFull(r.id);
   if (r.name === 'downloads') loadServers(true);
   if (r.name === 'access' && !keepScroll) loadAccess();
   if (r.name === 'users' && !keepScroll) loadUsers();
   if (r.name === 'announce' && !keepScroll) loadAnnouncements();
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
-  if (r.name !== 'director') S.filters.filmo = 'all';
+  if (r.name !== 'director' && r.name !== 'actor') S.filters.filmo = 'all';
 
   view.style.scrollBehavior = 'auto';
   view.scrollTop = keepScroll ? scroll : 0;
@@ -3458,6 +3524,7 @@ function pathFor(r) {
     case 'detail': return it ? `/${TYPE_SEG[it.type] || 'peliculas'}/${e(itemSlugs().ofId.get(it.id) || it.id)}` : `/ficha/${e(r.id)}`;
     case 'title': return `/${TYPE_SEG[r.type] || 'peliculas'}/tmdb/${r.id}`;
     case 'director': { const d = allDirectors().find(x => x.key === r.id); return `/directores/${e(r.id)}${d ? '/' + slug(d.name) : ''}`; }
+    case 'actor': { const n = S.people[r.id]?.name || r.who; return `/reparto/${r.id}${n ? '/' + slug(n) : ''}`; }
     case 'list': return '/listas';
     case 'watchlist': return '/watchlist';
     case 'search': return '/buscar' + (r.q ? '?q=' + e(r.q) : '');
@@ -3491,6 +3558,7 @@ function routeFromPath(pathname, search) {
   }
   if (a === 'ficha' && b) return { name: 'detail', id: b };
   if (a === 'directores' && b) return { name: 'director', id: b };
+  if (a === 'reparto' && /^\d+$/.test(b || '')) return { name: 'actor', id: +b };
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
@@ -3500,7 +3568,7 @@ function routeFromPath(pathname, search) {
 /** El título de la pestaña (y de cada paso en el historial del navegador) */
 function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && allDirectors().find(x => x.key === r.id), c = r.name === 'collection' && collById(r.id);
-  const name = it ? T(it) : d ? d.name : c ? c.name : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
+  const name = it ? T(it) : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
@@ -3525,7 +3593,7 @@ function go(name, extra = {}) {
   if (S.route.name === name && !extra.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
-  if (name === 'director') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
+  if (name === 'director' || name === 'actor') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
   if (S.filters[name]?.shown) S.filters[name].shown = 0;   // al entrar de nuevo, desde la primera tanda
   if (name !== 'search') { S.query = ''; $('#searchInput').value = ''; }
   render();
@@ -4025,7 +4093,7 @@ document.addEventListener('click', async (e) => {
       }
     }
     else if (a === 'bio-more') {
-      const d = allDirectors().find(x => x.key === S.route.id);
+      const d = S.route.name === 'actor' ? { id: S.route.id, name: S.route.who || '' } : allDirectors().find(x => x.key === S.route.id);
       const pp = d?.id ? S.people[d.id] : null;
       if (pp) modal(`<div class="modal-head"><h2>${esc(pp.name || d.name)}</h2><p>Biografía</p></div>
         <div class="modal-list" style="padding:0 24px 20px;line-height:1.65;color:var(--text-2);white-space:pre-line;user-select:text">${esc(pp.bio)}</div>
@@ -4181,6 +4249,9 @@ document.addEventListener('click', async (e) => {
   const playEl = t.closest('[data-play]');
   if (playEl) { play(playEl.dataset.play, playEl.dataset.ep, playEl.dataset.fromStart); return; }
 
+  const actEl = t.closest('[data-actor]');
+  if (actEl) { openActor(+actEl.dataset.actor || null, actEl.dataset.actorName); return; }
+
   const dirEl = t.closest('[data-director]');
   if (dirEl) { go('director', { id: dirEl.dataset.director }); return; }
 
@@ -4319,7 +4390,7 @@ document.addEventListener('keydown', (e) => {
     back();
   } else if (e.key === 'Enter' && !inInput) {
     const el = document.activeElement;
-    if (el?.classList.contains('card') || el?.dataset?.director) el.click();
+    if (el?.classList.contains('card') || el?.dataset?.director || el?.dataset?.actorName) el.click();
   }
 });
 window.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); back(); } });

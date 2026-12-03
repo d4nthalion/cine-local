@@ -194,7 +194,7 @@ class TMDB {
 
   /** Ficha de una persona (biografía, foto, fechas) */
   async person(id) {
-    const d = await this.get(`/person/${id}`, { language: this.language, append_to_response: 'movie_credits' });
+    const d = await this.get(`/person/${id}`, { language: this.language, append_to_response: 'movie_credits,tv_credits' });
     let bio = d.biography;
     if (!bio) bio = (await this.get(`/person/${id}`, { language: 'en-US' }).catch(() => ({}))).biography;
     const films = directedFilms(d.movie_credits);
@@ -209,9 +209,16 @@ class TMDB {
     await Promise.all(Array.from({ length: 6 }, worker));
     return {
       id: d.id, name: d.name, bio: bio || '', photo: img(d.profile_path, 'h632'),
-      birthday: d.birthday, deathday: d.deathday, place: d.place_of_birth,
-      films
+      birthday: d.birthday, deathday: d.deathday, place: d.place_of_birth, department: d.known_for_department || null, gender: d.gender || 0,
+      films, acted: actedFilms(d.movie_credits), shows: [...new Set((d.tv_credits?.cast || []).map(c => c.id))]
     };
+  }
+
+  /** El id de TMDB de una persona por su nombre (repartos guardados antes de que llevaran el id) */
+  async findPerson(name) {
+    const r = (await this.get('/search/person', { query: name, language: this.language })).results || [];
+    const same = r.filter(x => norm(x.name) === norm(name));
+    return ((same.length ? same : r).sort((a, b) => (b.known_for_department === 'Acting') - (a.known_for_department === 'Acting') || b.popularity - a.popularity)[0])?.id || null;
   }
 
   async tv(id, seasons = []) {
@@ -358,11 +365,25 @@ function directedFilms(credits) {
     .sort((a, b) => (a.date ? 0 : 1) - (b.date ? 0 : 1) || String(a.date).localeCompare(String(b.date)));
 }
 
+/** Películas en las que sale (sin duplicados, con su personaje), ordenadas por fecha; sin fecha al final */
+function actedFilms(credits) {
+  const seen = new Set();
+  return (credits?.cast || [])
+    .filter(c => !seen.has(c.id) && seen.add(c.id))
+    .map(c => ({
+      id: c.id, title: c.title, originalTitle: c.original_title, character: c.character || '',
+      date: c.release_date || null, year: c.release_date ? +c.release_date.slice(0, 4) : null,
+      poster: img(c.poster_path, 'w342'), rating: c.vote_average ? Math.round(c.vote_average * 10) / 10 : null,
+      votes: c.vote_count || 0, popularity: c.popularity || 0
+    }))
+    .sort((a, b) => (a.date ? 0 : 1) - (b.date ? 0 : 1) || String(a.date).localeCompare(String(b.date)));
+}
+
 function img(p, size) { return p ? IMG + size + p : null; }
 
 function castOf(credits) {
   return (credits?.cast || []).slice(0, 15).map(c => ({
-    name: c.name, character: c.character, photo: img(c.profile_path, 'w185')
+    id: c.id, name: c.name, character: c.character, photo: img(c.profile_path, 'w185')
   }));
 }
 

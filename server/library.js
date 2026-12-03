@@ -1054,7 +1054,7 @@ class Library extends EventEmitter {
     // en el idioma principal con su id, como siempre; en los otros, aparte
     const key = lang === this.settings.data.metaLang ? id : `${id}:${lang}`;
     const c = this.people.data[key];
-    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f && 'runtime' in f)) return c.data;
+    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f && 'runtime' in f) && Array.isArray(c.data.acted)) return c.data;
     const api = this.tmdb(lang);
     if (!api.enabled) return null;
     try {
@@ -1063,6 +1063,15 @@ class Library extends EventEmitter {
       this.people.save();
       return data;
     } catch { return c?.data || null; }
+  }
+
+  /** El id de TMDB de un actor por su nombre (los repartos guardados antes no lo llevan) */
+  async findPerson(name, userName) {
+    this.personIds ||= new Map();
+    const k = String(name || '').trim().toLowerCase();
+    if (!k) return null;
+    if (!this.personIds.has(k)) this.personIds.set(k, await this.requireTmdb(this.langOf(userName)).findPerson(name));
+    return this.personIds.get(k);
   }
 
   /** Ficha de TMDB de un título que no está en la biblioteca (película o serie, sin temporadas) */
