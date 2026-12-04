@@ -22,7 +22,9 @@ import com.cinelocal.android.core.SegRequest
 import com.cinelocal.android.core.Segment
 import com.cinelocal.android.core.SkipAction
 import com.cinelocal.android.core.SkipSegments
+import com.cinelocal.android.core.SubClean
 import com.cinelocal.android.core.SubFile
+import com.cinelocal.android.core.Settings
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.epMeta
 import com.cinelocal.android.ui.seriesState
@@ -32,6 +34,7 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 import com.cinelocal.android.ui.title
@@ -46,7 +49,7 @@ data class PlayItem(
 )
 
 /** De dónde se reproduce: el archivo descargado (y sus subtítulos descargados) o la carpeta compartida por SMB */
-private class Source(val video: Uri, val subs: List<Uri>, val local: Boolean)
+private class Source(val video: Uri, val subs: List<Pair<String, Uri>>, val local: Boolean)
 
 data class Track(val id: Int, val name: String)
 
@@ -100,11 +103,11 @@ class PlayerActivity : ComponentActivity() {
         val requested = buildPlaylist(intent.getStringExtra(EXTRA_ITEM).orEmpty(), intent.getStringExtra(EXTRA_EPISODE))
         if (playlist.isEmpty() || requested < 0) { finish(); return }
 
-        libVlc = LibVLC(this, arrayListOf(
+        libVlc = LibVLC(this, ArrayList(listOf(
             "--network-caching=3000",     // por Wi-Fi conviene más margen que en local
             "--audio-time-stretch",
             "--no-sub-autodetect-file"    // los subtítulos externos los añade la app (ya los conoce del escaneo)
-        ))
+        ) + subtitleStyle(repo.settings.value)))
         player = MediaPlayer(libVlc)
         videoLayout = VLCVideoLayout(this)
         player.setEventListener(::onEvent)
@@ -267,6 +270,17 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         currentLocal = src.local
+        // los subtítulos de texto, sin el estilo del archivo (fuera del hilo principal: por red hay que leerlos)
+        val token = ++playToken
+        io.execute {
+            val subs = cleanSubs(src, token)
+            handler.post { if (!isDestroyed && token == playToken) start(src, subs) }
+        }
+    }
+
+    private var playToken = 0
+
+    private fun start(src: Source, subs: List<Uri>) {
         val s = repo.settings.value
         val media = Media(libVlc, src.video).apply {
             setHWDecoderEnabled(true, false)
@@ -275,8 +289,32 @@ class PlayerActivity : ComponentActivity() {
         }
         player.media = media
         media.release()
-        for (sub in src.subs) player.addSlave(IMedia.Slave.Type.Subtitle, sub, false)
+        for (sub in subs) player.addSlave(IMedia.Slave.Type.Subtitle, sub, false)
         player.play()
+    }
+
+    /**
+     * Los .srt/.ass, pasados a un .srt sin colores, letras ni tamaños propios (core/SubClean), para que VLC los pinte
+     * con el estilo de Ajustes como la web y el escritorio. Se guardan con el mismo nombre (así se sigue reconociendo
+     * su idioma); si algo falla, el archivo tal cual.
+     */
+    private fun cleanSubs(src: Source, token: Int): List<Uri> {
+        val dir = File(cacheDir, "subs")
+        dir.deleteRecursively()
+        val out = File(dir, token.toString()).apply { mkdirs() }
+        return src.subs.map { (path, uri) ->
+            if (!SubClean.isText(path)) return@map uri
+            runCatching {
+                val bytes = if (src.local) repo.downloads.localFile(path).readBytes() else {
+                    val tmp = File(out, "orig.tmp")
+                    try { if (!repo.downloads.fetch(path, tmp)) return@map uri; tmp.readBytes() } finally { tmp.delete() }
+                }
+                val srt = SubClean.toSrt(bytes) ?: return@map uri
+                val f = File(out, path.substringAfterLast('/').substringBeforeLast('.') + ".srt")
+                f.writeText(srt)
+                Uri.fromFile(f)
+            }.getOrDefault(uri)
+        }
     }
 
     /** El archivo descargado si lo está (sin tocar la red); si no, por SMB */
@@ -284,10 +322,10 @@ class PlayerActivity : ComponentActivity() {
         val dl = repo.downloads
         val local = dl.localIfDone(item.path)
         if (local != null) {
-            val subs = item.subs.mapNotNull { s -> dl.localFile(s.path).takeIf { it.isFile }?.let(Uri::fromFile) }
+            val subs = item.subs.mapNotNull { s -> dl.localFile(s.path).takeIf { it.isFile }?.let { s.path to Uri.fromFile(it) } }
             return Source(Uri.fromFile(local), subs, true)
         }
-        return Source(repo.playbackUri(item.path), item.subs.map { repo.playbackUri(it.path) }, false)
+        return Source(repo.playbackUri(item.path), item.subs.map { it.path to repo.playbackUri(it.path) }, false)
     }
 
     // ---------------------------------------------------------------- eventos de VLC
@@ -470,4 +508,21 @@ class PlayerUiState {
     var fill by mutableStateOf(false)
     /** Botón de saltar intro / resumen / créditos que toca ahora */
     var skip by mutableStateOf<SkipAction?>(null)
+}
+
+/**
+ * Subtítulos de texto con el mismo aspecto que en la web y el escritorio (Ajustes → tamaño y fondo): letra blanca en
+ * negrita con borde negro y una sombra suave o, si se elige, sobre una franja negra semitransparente.
+ * --freetype-rel-fontsize es la altura del vídeo dividida entre la letra: cuanto más alto, más pequeña.
+ */
+internal fun subtitleStyle(s: Settings): List<String> {
+    val rel = when (s.subSize) { "s" -> 20; "l" -> 13; "xl" -> 11; else -> 16 }
+    val common = listOf("--freetype-rel-fontsize=$rel", "--freetype-color=16777215", "--freetype-bold")
+    return common + if (s.subBg == "box") listOf(
+        "--freetype-background-opacity=140", "--freetype-background-color=0",
+        "--freetype-outline-thickness=0", "--freetype-shadow-opacity=0"
+    ) else listOf(
+        "--freetype-background-opacity=0", "--freetype-outline-thickness=4", "--freetype-outline-color=0",
+        "--freetype-outline-opacity=255", "--freetype-shadow-opacity=128", "--freetype-shadow-color=0"
+    )
 }

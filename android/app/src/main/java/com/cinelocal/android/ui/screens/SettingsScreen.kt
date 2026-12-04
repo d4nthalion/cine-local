@@ -233,6 +233,10 @@ fun SettingsScreen(nav: Nav) {
                 Sep()
                 Picker("Idioma de subtítulos", listOf("none" to "Ninguno") + langs, s.subLang) { s = s.copy(subLang = it) }
                 Sep()
+                Picker("Tamaño de los subtítulos", listOf("s" to "Pequeño", "m" to "Normal", "l" to "Grande", "xl" to "Muy grande"), s.subSize) { s = s.copy(subSize = it) }
+                Sep()
+                Picker("Fondo de los subtítulos", listOf("none" to "Sin fondo (letra blanca con borde)", "box" to "Franja negra semitransparente"), s.subBg) { s = s.copy(subBg = it) }
+                Sep()
                 SwitchRow("Reproducir el siguiente episodio automáticamente", null, s.autoplayNext) { s = s.copy(autoplayNext = it) }
             }
             SubHeader("Mostrar subtítulos")

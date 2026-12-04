@@ -41,7 +41,7 @@ const DEFAULT_SETTINGS = {
   requestsSeen: {}               // peticiones propias: hasta cuándo se ha avisado de las resueltas, por usuario
 };
 // ajustes que guarda el servidor (los de la biblioteca, TMDB y Discord sólo los cambia un administrador)
-const SERVER_KEYS = new Set(['libraryPath', 'extraLibraryPaths', 'tmdbKey', 'metaLang', 'audioLang', 'subLang', 'subMode',
+const SERVER_KEYS = new Set(['libraryPath', 'extraLibraryPaths', 'tmdbKey', 'metaLang', 'audioLang', 'subLang', 'subMode', 'subSize', 'subBg',
   'autoplayNext', 'autoWatch', 'singleFileFolderAsMovie', 'libraryLayouts', 'myProviders', 'region', 'userMetaLang',
   'lbMarkWatched', 'discordClientId']);
 

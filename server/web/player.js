@@ -93,6 +93,9 @@
     try { video.volume = +localStorage.getItem('wp-volume') || 1; video.muted = localStorage.getItem('wp-muted') === '1'; } catch {}
     P = { el, video, playlist, prefs, onClose, embedded: !!opts.embedded, onBack: opts.onBack || null, idx: 0, info: null, mode: 'direct', offset: 0, audio: 0, sub: null, cues: [], segs: [], hideTimer: null, lastReport: 0, seeking: false, token: 0 };
     el.classList.toggle('wp-embedded', P.embedded);
+    // aspecto de los subtítulos de texto (Ajustes): el mismo que en el escritorio y en el móvil
+    el.classList.toggle('wp-subs-box', prefs?.subBg === 'box');
+    el.style.setProperty('--sub-scale', { s: .82, m: 1, l: 1.18, xl: 1.4 }[prefs?.subSize] || 1);
     bind();
     load(0);
   }

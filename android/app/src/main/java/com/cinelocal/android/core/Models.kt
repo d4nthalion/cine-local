@@ -157,6 +157,8 @@ data class Settings(
     val audioLang: String = "spa",
     val subLang: String = "spa",
     val subMode: String = "foreign",     // always | foreign | off
+    val subSize: String = "m",           // tamaño de los subtítulos de texto: s | m | l | xl (como en la web y el escritorio)
+    val subBg: String = "none",          // fondo: none (letra blanca con borde) | box (franja negra semitransparente)
     val autoplayNext: Boolean = true,
     val lbUser: String = "",             // usuario de Letterboxd
     val lbMarkWatched: Boolean = true,   // marcar como vistas las películas que ya has visto en Letterboxd

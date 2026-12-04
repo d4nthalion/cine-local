@@ -73,6 +73,9 @@ class DownloadManager(
         get() = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: File(context.filesDir, "Movies")
 
     fun localFile(relPath: String) = File(root, DlPaths.local(relPath))
+
+    /** Copia un archivo pequeño de la biblioteca (un subtítulo) a [dest], sin pasar por la cola */
+    fun fetch(relPath: String, dest: File): Boolean = source().download(relPath, dest, 0) { true } != null
     private fun partFile(relPath: String) = File(root, DlPaths.part(relPath))
 
     /** El vídeo descargado, si lo está y el archivo sigue ahí */

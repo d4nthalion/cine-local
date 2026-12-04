@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS = {
   audioLang: 'spa',
   subLang: 'spa',
   subMode: 'foreign',          // always | foreign | off
+  subSize: 'm',                // tamaño de los subtítulos de texto: s | m | l | xl (igual en web, escritorio y móvil)
+  subBg: 'none',               // fondo: none (letra blanca con borde, como Netflix) | box (franja negra semitransparente)
   autoplayNext: true,
   autoWatch: true,
   singleFileFolderAsMovie: false,
@@ -38,7 +40,7 @@ const DEFAULT_SETTINGS = {
 const EDITABLE = new Set(Object.keys(DEFAULT_SETTINGS));
 // preferencias de cada usuario: las suyas pisan las del servidor (que quedan como valor por defecto)
 // (userMetaLang: el idioma de las fichas de cada uno; sin él, el principal del servidor)
-const PREF_KEYS = new Set(['audioLang', 'subLang', 'subMode', 'autoplayNext', 'myProviders', 'userMetaLang', 'lbMarkWatched']);
+const PREF_KEYS = new Set(['audioLang', 'subLang', 'subMode', 'subSize', 'subBg', 'autoplayNext', 'myProviders', 'userMetaLang', 'lbMarkWatched']);
 const LANG_RE = /^[a-z]{2}-[A-Z]{2}$/;
 // imagen de una colección subida al servidor (setCollectionImage)
 const COLL_IMG = /^\/api\/collection-image\/([a-f0-9]{24}\.(?:jpg|png|webp))$/;

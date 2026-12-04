@@ -80,6 +80,9 @@ function findMpv(custom, resourcesPath) {
   return null;
 }
 
+// tamaño de la letra de los subtítulos en mpv (a 720 líneas de alto; mpv lo escala con la ventana)
+const SUB_SIZES = { s: 38, m: 46, l: 54, xl: 64 };
+
 class Player extends EventEmitter {
   constructor() {
     super();
@@ -116,12 +119,16 @@ class Player extends EventEmitter {
       // con RTX Super Resolution, d3d11va primero: el filtro sólo funciona con lo que decodifica así la gráfica
       settings.upscale === 'rtx' ? '--hwdec=d3d11va,auto-safe' : '--hwdec=auto-safe',
       '--cursor-autohide=1000',
-      '--osd-font=Segoe UI',
-      '--sub-font=Segoe UI Semibold',
-      '--sub-font-size=46',
-      '--sub-border-size=2.5',
-      '--sub-shadow-offset=1'
+      '--osd-font=Segoe UI'
     ];
+    // Subtítulos de texto con el mismo aspecto en todo (web, escritorio y móvil): letra blanca con borde negro y
+    // una sombra suave o, si se elige, sobre una franja negra semitransparente. Los .ass también: «force» cambia su
+    // estilo por éste y deja cursivas y posiciones. Los de imagen (PGS de Blu-ray, VobSub de DVD) no se pueden cambiar.
+    const size = SUB_SIZES[settings.subSize] || SUB_SIZES.m;
+    args.push('--sub-ass-override=force', '--sub-font=Segoe UI Semibold', `--sub-font-size=${size}`,
+      '--sub-color=#FFFFFFFF', '--sub-margin-y=34');
+    if (settings.subBg === 'box') args.push('--sub-border-style=background-box', '--sub-back-color=#8C000000', '--sub-shadow-offset=0', '--sub-border-size=0');
+    else args.push('--sub-border-style=outline-and-shadow', '--sub-border-color=#FF000000', '--sub-border-size=2.6', '--sub-shadow-color=#80000000', '--sub-shadow-offset=1.5');
     if (uiDir) {
       // uosc sustituye a la OSC de mpv; --config-dir hace que cargue sus scripts, fuentes y opciones
       args.push(`--config-dir=${uiDir}`, '--osc=no', '--osd-bar=no', '--border=no',

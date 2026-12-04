@@ -389,7 +389,7 @@ route('POST', '/api/play', async (req, res, { user }) => {
       e.subs = media.externalSubs(f, rootOf(f.path)).map((x, i) => ({ url: `/api/media/${e.id}/subs/x${i}?${sig}`, lang: x.lang || '', title: x.title }));
     }
   }
-  json(res, 200, { ok: true, playlist, prefs: { audioLang: s.audioLang, subLang: s.subLang, subMode: s.subMode, autoplayNext: s.autoplayNext } });
+  json(res, 200, { ok: true, playlist, prefs: { audioLang: s.audioLang, subLang: s.subLang, subMode: s.subMode, subSize: s.subSize, subBg: s.subBg, autoplayNext: s.autoplayNext } });
 });
 route('POST', '/api/progress', async (req, res, { user }) => {
   const { id, pos, dur } = await readBody(req);
