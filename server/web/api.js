@@ -94,6 +94,8 @@
     copy: text => navigator.clipboard.writeText(String(text)),
     me: () => get('/api/me'),
     logout: async () => { await post('/api/logout'); location.href = '/login'; },
+    // vincular una tele: el código que enseña la app de Android TV (server/tvlink.js)
+    tvLink: code => post('/api/tv/link', { code }),
     reportProgress: (id, pos, dur) => post('/api/progress', { id, pos, dur }).catch(() => {}),
     // descargas con aMule en el NAS (sólo administradores): server/amule/
     emule: {

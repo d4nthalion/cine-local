@@ -103,6 +103,8 @@ class AccessLog {
 /** Qué app ha hecho la petición, por su User-Agent */
 function clientOf(req) {
   const ua = String(req.headers['user-agent'] || '');
+  // la app de la tele se presenta como «CineLocal-TV/…» (también el vídeo, que abre LibVLC)
+  if (/CineLocal-TV/i.test(ua)) return 'Android TV';
   if (/okhttp|LibVLC|Android.*CineLocal|Dalvik/i.test(ua)) return 'Android';
   if (/\bmpv\b|Electron|CineLocal\//i.test(ua)) return 'Escritorio';
   if (/Android|iPhone|iPad/i.test(ua)) return 'Web (móvil)';
