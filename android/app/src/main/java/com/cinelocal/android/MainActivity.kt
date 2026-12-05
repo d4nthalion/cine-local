@@ -272,7 +272,9 @@ private fun App() {
             }
         },
         bottomBar = {
-            sectionOf(route)?.let { sec -> BottomNav(tabsFor(pendingReqs), sec) { nav.section(it.route) } }
+            // sin biblioteca (Entrar) no hay barra de abajo
+            val configured = repo.settings.flow.collectAsStateWithLifecycle().value.configured
+            if (configured || route != "home") sectionOf(route)?.let { sec -> BottomNav(tabsFor(pendingReqs), sec) { nav.section(it.route) } }
         }
     ) { pad ->
         NavHost(

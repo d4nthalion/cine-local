@@ -130,17 +130,8 @@ fun HomeScreen(nav: Nav) {
     val lbEntries by repo.lbEntries.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
 
-    if (!settings.configured) {
-        Column {
-            MainTopBar(nav)
-            EmptyState(
-                "Conecta tu biblioteca",
-                "Escribe la ruta de la carpeta compartida del PC con tus películas y series, por ejemplo \\\\MI-PC\\Peliculas.",
-                "Ir a Ajustes", onAction = nav::settings
-            )
-        }
-        return
-    }
+    // sin biblioteca: Entrar (con CineLocal Server) o, desde ahí, la carpeta de red en Ajustes
+    if (!settings.configured) { LoginScreen(nav); return }
     if (titles.isEmpty() && onlyDownloaded) {
         Column {
             MainTopBar(nav)
