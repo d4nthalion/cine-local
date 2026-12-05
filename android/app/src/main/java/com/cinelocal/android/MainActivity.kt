@@ -93,6 +93,7 @@ import com.cinelocal.android.ui.screens.RequestsScreen
 import com.cinelocal.android.ui.screens.SagaScreen
 import com.cinelocal.android.ui.screens.CollectionNews
 import com.cinelocal.android.ui.screens.CollectionScreen
+import com.cinelocal.android.ui.screens.EditCollectionScreen
 import com.cinelocal.android.ui.screens.CollectionsScreen
 import com.cinelocal.android.ui.screens.SagasScreen
 import androidx.compose.material.icons.filled.CollectionsBookmark
@@ -157,6 +158,7 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun saga(id: Int) = nav.navigate("saga/$id")
     fun sagas() = nav.navigate("sagas") { launchSingleTop = true }
     fun collection(id: String) = nav.navigate("collection/" + android.net.Uri.encode(id))
+    fun editCollection(id: String) = nav.navigate("editcoll/" + android.net.Uri.encode(id))
     fun directors() = nav.navigate("directors") { launchSingleTop = true }
     fun director(name: String) = nav.navigate("director/" + android.net.Uri.encode(name))
     /** Actor o actriz: su filmografía (como en la web) */
@@ -211,7 +213,7 @@ private val tabRoutes = tabOf.keys
 /** Pantallas que cuelgan de una sección y la llevan marcada en la barra de abajo (como los mockups) */
 private fun sectionOf(route: String?): String? = route?.let { r ->
     tabOf[r] ?: when (r.substringBefore('/').substringBefore('?')) {
-        "collection", "watchlist" -> "list"
+        "collection", "editcoll", "watchlist" -> "list"
         "saga", "person", "director" -> "movies"
         "search" -> "home"
         "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "settings", "downloads" -> "more"
@@ -306,6 +308,7 @@ private fun App() {
             composable("person/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = false, nav) }
             composable("collections") { CollectionsScreen(nav) }
             composable("collection/{id}") { entry -> CollectionScreen(entry.arguments?.getString("id").orEmpty(), nav) }
+            composable("editcoll/{id}") { entry -> EditCollectionScreen(entry.arguments?.getString("id").orEmpty(), nav) }
             composable("sagas") { SagasScreen(nav) }
             composable("saga/{id}") { entry -> SagaScreen(entry.arguments?.getString("id")?.toIntOrNull() ?: 0, nav) }
             composable("notifications") { NotificationsScreen(nav) }

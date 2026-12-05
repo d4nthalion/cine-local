@@ -146,10 +146,13 @@ class AdminApi(private val sv: CineServer) {
 
     // ---------------------------------------------------------------- colecciones
 
-    fun updateCollection(id: String, name: String?, items: List<String>?, description: String? = null) {
+    /** [backdrop]: "" para el automático (el del primer título), null para no cambiarlo */
+    fun updateCollection(id: String, name: String?, items: List<String>?, description: String? = null, ranked: Boolean? = null, backdrop: String? = null) {
         sv.rawPost("/api/collections", buildJsonObject {
             put("op", "update"); put("id", id)
             name?.let { put("name", it) }; description?.let { put("description", it) }
+            ranked?.let { put("ranked", it) }
+            backdrop?.let { if (it.isEmpty()) put("backdrop", kotlinx.serialization.json.JsonNull) else put("backdrop", it) }
             items?.let { put("items", JsonArray(it.map(::JsonPrimitive))) }
         }.toString())
     }

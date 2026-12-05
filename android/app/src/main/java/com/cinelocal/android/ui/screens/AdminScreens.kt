@@ -202,7 +202,7 @@ internal fun size(bytes: Long): String {
 internal fun speed(b: Long) = if (b >= 1_048_576) String.format(java.util.Locale("es", "ES"), "%.1f MB/s", b / 1_048_576.0) else "${b / 1024} kB/s"
 
 /** Hace la llamada y devuelve el error como texto (o null) */
-private suspend fun attempt(block: suspend () -> Unit): String? = try { block(); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+internal suspend fun attempt(block: suspend () -> Unit): String? = try { block(); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
 
 // ------------------------------------------------------------------------------------------------ Descargas (aMule)
 

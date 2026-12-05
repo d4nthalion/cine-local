@@ -181,6 +181,7 @@ fun DetailScreen(id: String, nav: Nav) {
     val watched = isWatched(t, progress)
     var identifying by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
+    var collecting by remember { mutableStateOf(false) }
     // con CineLocal Server, corregir es de los administradores y de los moderadores del NAS en el que está
     val me by repo.me.collectAsStateWithLifecycle()
     val server = repo.settings.flow.collectAsStateWithLifecycle().value.server
@@ -313,27 +314,35 @@ fun DetailScreen(id: String, nav: Nav) {
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
             )
             var menu by remember { mutableStateOf(false) }
-            Box {
-                FloatingIcon(Icons.Rounded.MoreVert, "Más", bar) { menu = true }
-                AppMenu(menu, { menu = false }) {
-                    if (canFix) AppMenuItem("Corregir coincidencia") { menu = false; identifying = true }
-                    if (server && canFix) {
-                        AppMenuItem("Cambiar carátula") { menu = false; nav.posters(t.id) }
-                        AppMenuItem("Etiquetas") { menu = false; tagging = true }
-                    }
-                    if (canPlayFromStart) AppMenuItem("Reproducir desde el principio") { menu = false; playFromStart() }
+            FloatingIcon(Icons.Rounded.MoreVert, "Más", bar) { menu = true }
+            if (menu) {
+                val acts = buildList {
+                    if (canFix) add(SheetAction(SheetIcons.fix, "Corregir emparejamiento", "Si TMDB ha puesto la que no es") { menu = false; identifying = true })
+                    if (server && canFix) add(SheetAction(SheetIcons.poster, "Cambiar carátula") { menu = false; nav.posters(t.id) })
+                    if (server && me?.admin == true) add(SheetAction(SheetIcons.collection, "Añadir a una colección") { menu = false; collecting = true })
+                    if (canPlayFromStart) add(SheetAction(SheetIcons.fromStart, "Reproducir desde el principio") { menu = false; playFromStart() })
                     if (!t.isMovie) {
-                        AppMenuItem(if (watched) "Marcar la serie como no vista" else "Marcar la serie como vista") { menu = false; repo.markWatched(t.item.episodes.map { it.path }, !watched) }
-                        if (t.item.episodes.isNotEmpty()) AppMenuItem("Descargar la serie completa") {
-                            menu = false; dla.start(DlTarget(t, t.item.episodes, "«${t.name}» completa"))
+                        add(SheetAction(SheetIcons.watched, if (watched) "Marcar la serie como no vista" else "Marcar la serie como vista") {
+                            menu = false; repo.markWatched(t.item.episodes.map { it.path }, !watched)
+                        })
+                        if (t.item.episodes.isNotEmpty()) {
+                            val seasonEps = t.item.episodes.filter { it.season == season }
+                            if (t.item.seasons.size > 1 && seasonEps.isNotEmpty()) add(SheetAction(SheetIcons.download, "Descargar la temporada $season al móvil") {
+                                menu = false; dla.start(DlTarget(t, seasonEps, "Temporada $season de «${t.name}»"))
+                            })
+                            add(SheetAction(SheetIcons.download, "Descargar la serie completa al móvil") {
+                                menu = false; dla.start(DlTarget(t, t.item.episodes, "«${t.name}» completa"))
+                            })
                         }
                     }
                 }
+                TitleSheet(t, canTag = server && canFix, actions = acts, onAddTag = { menu = false; tagging = true }) { menu = false }
             }
         }
     }
 
     if (identifying) IdentifyDialog(t) { identifying = false }
+    if (collecting) CollectionPickSheet(t) { collecting = false }
     if (tagging) TagsDialog(t.id, t.item.tags) { tagging = false }
 }
 
@@ -413,7 +422,7 @@ private fun MetaLine(t: Title) {
 
 /** «+ Etiqueta» con borde discontinuo */
 @Composable
-private fun AddTagPill(onClick: () -> Unit) {
+internal fun AddTagPill(onClick: () -> Unit) {
     val c = Color(0x4DFFFFFF)
     Text(
         "+ Etiqueta",

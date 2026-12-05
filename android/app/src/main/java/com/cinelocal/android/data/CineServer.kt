@@ -68,7 +68,9 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val id: String, val name: String, val description: String = "", val items: List<String> = emptyList(),
         val createdAt: Long = 0, val createdBy: String? = null,
         /** portada y fondo elegidos por el administrador (si no, los del primer título que los tenga) */
-        val poster: String? = null, val backdrop: String? = null
+        val poster: String? = null, val backdrop: String? = null,
+        /** «Top»: un ranking, en el orden de items */
+        val ranked: Boolean = false
     )
 
     /** Biblioteca convertida al formato de la app, con los enlaces (ruta → dirección completa) */

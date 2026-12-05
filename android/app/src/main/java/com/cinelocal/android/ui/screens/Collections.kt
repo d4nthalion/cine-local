@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.cinelocal.android.ui.components.PosterCard
 import com.cinelocal.android.ui.components.PrimaryButton
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +95,9 @@ import kotlinx.coroutines.launch
  */
 data class Coll(
     val id: String, val name: String, val description: String, val poster: String?, val backdrop: String?,
-    val films: List<Title>, val custom: Boolean, val createdBy: String? = null, val createdAt: Long = 0
+    val films: List<Title>, val custom: Boolean, val createdBy: String? = null, val createdAt: Long = 0,
+    /** «Top»: un ranking, en su orden */
+    val ranked: Boolean = false
 )
 
 /** Saga de TMDB con las películas que tienes de ella (2 o más), por año */
@@ -121,7 +125,7 @@ fun customCollectionsOf(colls: List<CineServer.Coll>, titles: List<Title>): List
         if (films.isEmpty()) null
         else Coll(
             c.id, c.name, c.description, c.poster ?: films.firstNotNullOfOrNull { it.meta?.poster }, c.backdrop ?: films.firstNotNullOfOrNull { it.meta?.backdrop },
-            films, custom = true, createdBy = c.createdBy, createdAt = c.createdAt
+            films, custom = true, createdBy = c.createdBy, createdAt = c.createdAt, ranked = c.ranked
         )
     }
 }
@@ -296,7 +300,11 @@ fun CollectionScreen(id: String, nav: Nav) {
     if (c == null) Column(Modifier.fillMaxSize()) {
         BackTopBar("Colección", onBack = { nav.back() })
         EmptyState("No encontrada", "Esta colección se ha borrado o ya no tiene títulos en la biblioteca.")
-    } else CollDetail(c, "Colección", nav)
+    } else {
+        // editarla: los administradores, con CineLocal Server
+        val me by repo.me.collectAsStateWithLifecycle()
+        CollDetail(c, if (c.ranked) "Top" else "Colección", nav, onEdit = if (me?.admin == true) ({ nav.editCollection(c.id) }) else null)
+    }
 }
 
 /**
@@ -305,7 +313,7 @@ fun CollectionScreen(id: String, nav: Nav) {
  * («2001 · Vista», «2002 · Quedan 1 h 50 min»).
  */
 @Composable
-private fun CollDetail(c: Coll, kind: String, nav: Nav) {
+private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = null) {
     val repo = LocalContext.current.repo
     val progress by repo.progress.flow.collectAsStateWithLifecycle()
     val lbById by repo.lbById.collectAsStateWithLifecycle()
@@ -317,6 +325,7 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav) {
     val next = films.firstOrNull(::started) ?: films.firstOrNull { !isWatched(it, progress) }
     val years = films.mapNotNull { it.year }
     val meta = listOfNotNull(
+        if (c.ranked) "Top ${films.size}" else null,
         years.takeIf { it.isNotEmpty() }?.let { if (it.min() == it.max()) "${it.min()}" else "${it.min()}–${it.max()}" },
         filmsLabel(films),
         if (seen == films.size) "Las has visto todas" else if (seen > 0) "Has visto $seen" else null,
@@ -340,6 +349,11 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav) {
                             .clip(CircleShape).background(CL.bg.copy(alpha = .45f)).tapRow { nav.back() },
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", Modifier.size(22.dp), tint = Color.White) }
+                if (onEdit != null) Box(
+                    Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(end = 6.dp, top = 8.dp).size(44.dp)
+                        .clip(CircleShape).background(CL.bg.copy(alpha = .45f)).tapRow(onClick = onEdit),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Edit, "Editar colección", Modifier.size(20.dp), tint = Color.White) }
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 156.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         kind, Modifier.background(Color.White.copy(alpha = .1f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -365,9 +379,10 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav) {
                 }
             }
         }
-        items(films, key = { it.id }) { t ->
+        itemsIndexed(films, key = { _, t -> t.id }) { i, t ->
             val p = progress[t.item.path]
             val sub = listOfNotNull(
+                if (c.ranked) "#${i + 1}" else null,
                 t.year?.toString(),
                 when {
                     isWatched(t, progress) -> "Vista"
