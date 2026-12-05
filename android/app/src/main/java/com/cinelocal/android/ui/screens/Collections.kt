@@ -1,5 +1,8 @@
 package com.cinelocal.android.ui.screens
 
+import com.cinelocal.android.ui.components.tapScale
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -153,15 +156,6 @@ fun recommendedCollections(colls: List<Coll>, titles: List<Title>, progress: Map
 }
 
 /** Secciones de «Listas» (la pestaña de abajo): tus listas, las colecciones y las sagas */
-@Composable
-fun ListsSections(selected: Int, nav: Nav) {
-    TextTabs(
-        listOf("Listas", "Colecciones", "Sagas"), selected,
-        { i -> if (i != selected) when (i) { 0 -> nav.tab("list"); 1 -> nav.tab("collections"); else -> nav.sagas() } },
-        Modifier.padding(horizontal = 12.dp)
-    )
-}
-
 /** Carátula de una colección; las de los administradores llevan la etiqueta «Colección» */
 @Composable
 fun CollCard(c: Coll, progress: Map<String, Progress>, width: Dp?, note: String? = null, onClick: () -> Unit) {
@@ -203,16 +197,48 @@ private fun CollGrid(list: List<Coll>, progress: Map<String, Progress>, onOpen: 
 fun CollectionsScreen(nav: Nav) {
     val repo = LocalContext.current.repo
     val titles by repo.titles.collectAsStateWithLifecycle()
-    val progress by repo.progress.flow.collectAsStateWithLifecycle()
     val raw by repo.collections.collectAsStateWithLifecycle()
     val list = remember(raw, titles) { customCollectionsOf(raw, titles) }
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
         ScreenTitle("Listas", null)
-        ListsSections(1, nav)
+        ListsSections(ListsTab.COLLECTIONS, nav)
         if (list.isEmpty()) EmptyState(
-            "Sin colecciones", "Las preparan los administradores desde el escritorio o la web. Mientras tanto, mira las Sagas."
-        ) else CollGrid(list, progress) { nav.collection(it.id) }
+            "Sin colecciones", "Las preparan los administradores desde el escritorio o la web. Mientras tanto, mira las Sagas en Películas."
+        ) else androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(list.size, key = { list[it].id }) { i -> CollWideCard(list[i]) { nav.collection(list[i].id) } }
+        }
+    }
+}
+
+/** Colección como el mockup: franja de 112 con el fondo, tres carátulas superpuestas a la derecha, nombre y datos */
+@Composable
+fun CollWideCard(c: Coll, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.fillMaxWidth().height(112.dp).clip(shape).background(CL.bg2).tapScale(0.98f, onClick = onClick)) {
+        Artwork(c.backdrop ?: c.films.firstNotNullOfOrNull { it.meta?.backdrop }, c.name, null, Modifier.fillMaxSize(), placeholderSize = 14)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to CL.bg.copy(alpha = .88f), 0.55f to CL.bg.copy(alpha = .55f), 1f to CL.bg.copy(alpha = .25f))))
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)) {
+            val posters = c.films.mapNotNull { it.meta?.poster }.take(3)
+            Box(Modifier.size(width = (46 + 28 * (posters.size - 1).coerceAtLeast(0)).dp, height = 69.dp)) {
+                posters.forEachIndexed { i, p ->
+                    Box(
+                        Modifier.offset(x = (28 * i).dp).size(width = 46.dp, height = 69.dp)
+                            .shadow(8.dp, RoundedCornerShape(5.dp)).clip(RoundedCornerShape(5.dp))
+                    ) { Artwork(p, "", null, Modifier.fillMaxSize(), placeholderSize = 8) }
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 120.dp, bottom = 14.dp)) {
+            Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(filmsLabel(c.films), c.description).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFFD4D4DE), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -224,10 +250,15 @@ fun SagasScreen(nav: Nav) {
     val sagas = remember(titles) { sagasOf(titles).map { it.asColl() } }
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
-        ScreenTitle("Listas", null)
-        ListsSections(2, nav)
+        ScreenTitle("Películas", null)
+        MovieTabs(4, nav)
         if (sagas.isEmpty()) EmptyState("Sin sagas", "Aquí aparecen las sagas de las que tienes dos películas o más (salen de las fichas de TMDB).")
-        else CollGrid(sagas, progress) { nav.saga(it.id.toInt()) }
+        else androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(sagas.size, key = { sagas[it].id }) { i -> CollWideCard(sagas[i]) { nav.saga(sagas[i].id.toInt()) } }
+        }
     }
 }
 

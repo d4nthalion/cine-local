@@ -197,7 +197,7 @@ private fun tabsFor(more: Int) = listOf(
 // Las secciones de la barra de abajo y las pestañas que cuelgan de ellas (con la barra y la sección marcada)
 private val tabOf = mapOf(
     "home" to "home", "movies" to "movies", "directors" to "movies", "series" to "series",
-    "list" to "list", "collections" to "list", "sagas" to "list", "more" to "more"
+    "list" to "list", "collections" to "list", "sagas" to "movies", "more" to "more"
 )
 private val tabRoutes = tabOf.keys
 private fun isTab(e: NavBackStackEntry) = e.destination.route in tabRoutes

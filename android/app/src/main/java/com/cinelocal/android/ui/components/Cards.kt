@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
@@ -205,26 +206,25 @@ fun LbBadge(lb: LbEntry?, modifier: Modifier = Modifier) {
 
 private val desaturate = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.15f) })
 
-/** Película de la watchlist que no está en la biblioteca: póster apagado y franja "NO LA TIENES" (o "PEDIDA" si ya se pidió por ntfy) */
+/** Lo que no está en la biblioteca: póster y título apagados (como la web), sin rótulo; «PEDIDA» si ya se pidió */
 @Composable
-fun MissingCard(e: LbEntry, width: Dp?, requested: Boolean = false, onClick: () -> Unit) {
+fun MissingCard(e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boolean = true, onClick: () -> Unit) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     val title = e.localTitle ?: e.film.title
-    Box(
-        w.aspectRatio(2f / 3f)
-            .tapScale(0.96f, onClick = onClick)
-            .clip(cardShape)
-            .semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }
-            .posterHairline()
-    ) {
-        // como en la web: lo que no tienes, más oscuro y apagado, sin rótulo; sólo se avisa si ya la has pedido
-        Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
-        if (e.film.watchlist) LbDots(5.dp, 2.dp, Modifier.align(Alignment.TopStart).padding(7.dp))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-            LbBadge(e, Modifier.padding(start = 6.dp, bottom = 5.dp))
-            if (requested) Box(Modifier.fillMaxWidth().height(22.dp).background(CL.veil(0.9f)), contentAlignment = Alignment.Center) {
-                Text("PEDIDA", style = MaterialTheme.typography.labelSmall, color = CL.accentText)
+    Column(w.tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
+            Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
+            if (e.film.watchlist) LbDots(5.dp, 2.dp, Modifier.align(Alignment.TopStart).padding(7.dp))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                LbBadge(e, Modifier.padding(start = 6.dp, bottom = 5.dp))
+                if (requested) Box(Modifier.fillMaxWidth().height(22.dp).background(CL.veil(0.9f)), contentAlignment = Alignment.Center) {
+                    Text("PEDIDA", style = MaterialTheme.typography.labelSmall, color = CL.accentText)
+                }
             }
+        }
+        if (caption) Column(Modifier.graphicsLayer { alpha = .45f }) {
+            Text(title, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            e.film.year?.let { Text("$it", Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
         }
     }
 }
