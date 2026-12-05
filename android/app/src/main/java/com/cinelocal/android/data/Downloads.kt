@@ -94,7 +94,7 @@ class DownloadManager(
     // ---------------------------------------------------------------- pedir descargas
 
     /** Lo que se va a descargar, con el tamaño y la comprobación de espacio */
-    data class Plan(val title: Title, val what: String, val files: List<DlFile>, val verdict: Space.Verdict, val queued: Long = 0) {
+    data class Plan(val title: Title, val what: String, val files: List<DlFile>, val verdict: Space.Verdict, val queued: Long = 0, val others: List<Title> = emptyList()) {
         val nothingToDo get() = files.isEmpty()
         /** Lo que ocupa esta descarga (sin lo que ya está en cola) */
         val size get() = verdict.needed - queued
@@ -123,12 +123,22 @@ class DownloadManager(
         return Plan(t, what, todo, Space.check(needed + queued, freeBytes()), queued)
     }
 
+    /** Plan para varios títulos a la vez (una colección o una saga completa); las series, enteras */
+    fun planMany(titles: List<Title>, what: String): Plan {
+        val parts = titles.map { plan(it, if (it.isMovie) null else it.item.episodes, what) }
+        val todo = parts.flatMap { it.files }
+        val needed = Space.needed(todo, DownloadIndex()) { p -> partFile(p).takeIf(File::isFile)?.length() ?: 0L }
+        val queued = index.value.pending.sumOf { (it.size - it.done).coerceAtLeast(0) }
+        return Plan(titles.first(), what, todo, Space.check(needed + queued, freeBytes()), queued, titles.drop(1))
+    }
+
     fun enqueue(plan: Plan) {
         if (plan.files.isEmpty()) return
         // lo que figuraba como descargado pero ya no está en el disco vuelve a la cola
         index.update { idx -> idx.remove(plan.files.filter { idx.get(it.path)?.state == DlState.DONE }.map { it.path }).enqueue(plan.files, System.currentTimeMillis()) }
         index.flush()
-        prefetchArtwork(plan.title, plan.files.mapNotNull { it.episodeId }.toSet())
+        val eps = plan.files.mapNotNull { it.episodeId }.toSet()
+        (listOf(plan.title) + plan.others).forEach { prefetchArtwork(it, eps) }
         startService()
     }
 

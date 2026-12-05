@@ -283,6 +283,7 @@ class DlActions(
     private val askDelete: (String, List<String>, Long) -> Unit
 ) {
     fun start(t: DlTarget) = starter(dl.plan(t.title, t.episodes, t.what))
+    fun startMany(titles: List<Title>, what: String) { if (titles.isNotEmpty()) starter(dl.planMany(titles, what)) }
     fun pause(t: DlTarget) = t.paths.forEach(dl::pause)
     fun resume(t: DlTarget) = t.paths.forEach(dl::resume)
     fun cancel(t: DlTarget) = dl.cancel(t.paths)

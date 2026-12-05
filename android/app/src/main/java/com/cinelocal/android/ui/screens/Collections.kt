@@ -3,6 +3,19 @@ package com.cinelocal.android.ui.screens
 import com.cinelocal.android.ui.components.tapScale
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.cinelocal.android.ui.components.PosterCard
+import com.cinelocal.android.ui.components.PrimaryButton
+import com.cinelocal.android.ui.components.rememberDlActions
+import com.cinelocal.android.ui.fraction
+import com.cinelocal.android.ui.fmtLeft
+import com.cinelocal.android.ui.lbOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -266,16 +279,11 @@ fun SagasScreen(nav: Nav) {
 fun SagaScreen(id: Int, nav: Nav) {
     val repo = LocalContext.current.repo
     val titles by repo.titles.collectAsStateWithLifecycle()
-    val progress by repo.progress.flow.collectAsStateWithLifecycle()
-    val saga = remember(titles, id) { sagasOf(titles).firstOrNull { it.id == id } }
-    Column(Modifier.fillMaxSize()) {
-        BackTopBar(saga?.name ?: "Saga", onBack = { nav.back() }, kicker = saga?.let {
-            val seen = it.films.count { t -> isWatched(t, progress) }
-            "${it.films.size} PELÍCULAS · $seen VISTAS · EN ORDEN DE ESTRENO"
-        })
-        if (saga == null) EmptyState("No encontrada", "Esta saga ya no tiene dos películas en la biblioteca.")
-        else TitleGrid(saga.films, progress, nav)
-    }
+    val saga = remember(titles, id) { sagasOf(titles).firstOrNull { it.id == id }?.asColl() }
+    if (saga == null) Column(Modifier.fillMaxSize()) {
+        BackTopBar("Saga", onBack = { nav.back() })
+        EmptyState("No encontrada", "Esta saga ya no tiene dos películas en la biblioteca.")
+    } else CollDetail(saga, "Saga", nav)
 }
 
 /** Una colección de los administradores: su descripción y sus títulos, en su orden */
@@ -283,23 +291,103 @@ fun SagaScreen(id: Int, nav: Nav) {
 fun CollectionScreen(id: String, nav: Nav) {
     val repo = LocalContext.current.repo
     val titles by repo.titles.collectAsStateWithLifecycle()
-    val progress by repo.progress.flow.collectAsStateWithLifecycle()
     val raw by repo.collections.collectAsStateWithLifecycle()
     val c = remember(raw, titles, id) { customCollectionsOf(raw, titles).firstOrNull { it.id == id } }
-    Column(Modifier.fillMaxSize()) {
-        BackTopBar(c?.name ?: "Colección", onBack = { nav.back() }, kicker = c?.let {
-            val seen = it.films.count { t -> isWatched(t, progress) }
-            (filmsLabel(it.films) + " · $seen de ${it.films.size} vistos" + (it.createdBy?.let { b -> " · por $b" } ?: "")).uppercase()
-        })
-        if (c == null) EmptyState("No encontrada", "Esta colección se ha borrado o ya no tiene títulos en la biblioteca.")
-        else {
-            if (c.description.isNotBlank()) Text(
-                c.description, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodyMedium, color = CL.text2
-            )
-            TitleGrid(c.films, progress, nav)
+    if (c == null) Column(Modifier.fillMaxSize()) {
+        BackTopBar("Colección", onBack = { nav.back() })
+        EmptyState("No encontrada", "Esta colección se ha borrado o ya no tiene títulos en la biblioteca.")
+    } else CollDetail(c, "Colección", nav)
+}
+
+/**
+ * Ficha de una colección o saga como el mockup: fondo de 220 con volver, la etiqueta («Saga» o «Colección»), el nombre,
+ * «años · N películas · Has visto K», «Seguir: …» y descargar todo al móvil, y sus títulos en tres columnas
+ * («2001 · Vista», «2002 · Quedan 1 h 50 min»).
+ */
+@Composable
+private fun CollDetail(c: Coll, kind: String, nav: Nav) {
+    val repo = LocalContext.current.repo
+    val progress by repo.progress.flow.collectAsStateWithLifecycle()
+    val lbById by repo.lbById.collectAsStateWithLifecycle()
+    val dla = rememberDlActions()
+    val films = c.films
+    val seen = films.count { isWatched(it, progress) }
+    fun started(t: Title) = if (t.isMovie) progress[t.item.path]?.let { !it.watched && it.pos > 0 } == true
+        else !isWatched(t, progress) && videoPaths(t.item).any { progress[it] != null }
+    val next = films.firstOrNull(::started) ?: films.firstOrNull { !isWatched(it, progress) }
+    val years = films.mapNotNull { it.year }
+    val meta = listOfNotNull(
+        years.takeIf { it.isNotEmpty() }?.let { if (it.min() == it.max()) "${it.min()}" else "${it.min()}–${it.max()}" },
+        filmsLabel(films),
+        if (seen == films.size) "Las has visto todas" else if (seen > 0) "Has visto $seen" else null,
+        c.createdBy?.let { "por $it" }
+    ).joinToString(" · ")
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.bleed(20.dp)) {
+                Box(Modifier.fillMaxWidth().height(220.dp)) {
+                    Artwork(c.backdrop, c.name, null, Modifier.fillMaxSize(), placeholderSize = 14)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to CL.bg.copy(alpha = .5f), 0.45f to CL.bg.copy(alpha = .2f), 0.97f to CL.bg)))
+                }
+                    Box(
+                        Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 6.dp, top = 8.dp).size(44.dp)
+                            .clip(CircleShape).background(CL.bg.copy(alpha = .45f)).tapRow { nav.back() },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", Modifier.size(22.dp), tint = Color.White) }
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 156.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        kind, Modifier.background(Color.White.copy(alpha = .1f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color(0xFFD4D4DE)
+                    )
+                    Text(c.name, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp), color = CL.text)
+                    Text(meta, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = Color(0xFFB4B4C3))
+                    if (c.description.isNotBlank()) Text(c.description, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp), color = Color(0xFFD4D4DE))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val t = next ?: films.first()
+                        val label = when {
+                            next == null -> "Volver a ver: ${t.name}"
+                            seen > 0 || started(t) -> "Seguir: ${t.name}"
+                            else -> "Reproducir: ${t.name}"
+                        }
+                        PrimaryButton(label, Modifier.weight(1f), Icons.Rounded.PlayArrow) { nav.play(t.id, fromStart = next == null) }
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x6B6E6E82))
+                                .tapScale(0.95f) { dla.startMany(films, "«${c.name}» completa") },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.Download, "Descargar todas al móvil", Modifier.size(22.dp), tint = Color.White) }
+                    }
+                }
+            }
+        }
+        items(films, key = { it.id }) { t ->
+            val p = progress[t.item.path]
+            val sub = listOfNotNull(
+                t.year?.toString(),
+                when {
+                    isWatched(t, progress) -> "Vista"
+                    t.isMovie && p != null && p.pos > 0 && p.dur > 0 -> fmtLeft(p.dur - p.pos)
+                    else -> null
+                }
+            ).joinToString(" · ").ifEmpty { null }
+            PosterCard(
+                t, isWatched(t, progress), if (t.isMovie) fraction(p?.takeIf { !it.watched }) else 0f,
+                null, lbOf(t, lbById), sub = sub
+            ) { nav.detail(t.id) }
         }
     }
+}
+
+/** Ocupa también el margen lateral de la cuadrícula (para el fondo de la cabecera) */
+private fun Modifier.bleed(h: Dp) = layout { m, c ->
+    val px = h.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px))
+    layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
 }
 
 /**

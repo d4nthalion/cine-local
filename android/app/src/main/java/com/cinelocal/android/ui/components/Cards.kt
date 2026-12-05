@@ -170,7 +170,7 @@ fun isNew(t: Title) = System.currentTimeMillis() - t.item.added < 86_400_000L
 
 /** Tarjeta vertical (póster) con el título y el año debajo ([caption]), como las del mockup */
 @Composable
-fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, caption: Boolean = true, onClick: () -> Unit) {
+fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, caption: Boolean = true, sub: String? = null, onClick: () -> Unit) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     val desc = listOfNotNull(t.name, t.year?.toString(), if (watched) "vista" else null).joinToString(", ")
     Column(w.tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = desc }) {
@@ -187,7 +187,7 @@ fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEn
         }
         if (caption) {
             Text(t.name, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (if (t.isMovie) t.year?.toString() else t.item.seasons.size.let { if (it == 1) "1 temporada" else "$it temporadas" }.takeIf { t.item.seasons.isNotEmpty() })?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
+            (sub ?: if (t.isMovie) t.year?.toString() else t.item.seasons.size.let { if (it == 1) "1 temporada" else "$it temporadas" }.takeIf { t.item.seasons.isNotEmpty() })?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
         }
     }
 }
