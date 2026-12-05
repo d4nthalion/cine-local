@@ -70,7 +70,13 @@ class CineServer(url: String, private val token: String = "", private val http: 
         /** portada y fondo elegidos por el administrador (si no, los del primer título que los tenga) */
         val poster: String? = null, val backdrop: String? = null,
         /** «Top»: un ranking, en el orden de items */
-        val ranked: Boolean = false
+        val ranked: Boolean = false,
+        /** los que aún no están en la biblioteca (en items van con su clave de TMDB, «movie:603»), con sus etiquetas */
+        val missing: List<Missing> = emptyList()
+    )
+    @Serializable data class Missing(
+        val key: String, val type: String = "movie", val tmdb: Int = 0, val title: String = "", val year: Int? = null,
+        val poster: String? = null, val backdrop: String? = null, val overview: String = "", val tags: List<String> = emptyList()
     )
 
     /** Biblioteca convertida al formato de la app, con los enlaces (ruta → dirección completa) */
@@ -233,7 +239,10 @@ class CineServer(url: String, private val token: String = "", private val http: 
     }
 
     /** Búsqueda en TMDB a través del servidor (con su clave): películas o series («series») */
-    @Serializable private data class Found(val id: Int, val title: String = "", val originalTitle: String? = null, val year: String? = null, val poster: String? = null)
+    @Serializable private data class Found(
+        val id: Int, val title: String = "", val originalTitle: String? = null, val year: String? = null, val poster: String? = null,
+        val backdrop: String? = null, val overview: String? = null, val votes: Int = 0
+    )
     fun searchMeta(type: String, query: String, year: Int?): List<Tmdb.SearchResult> {
         val body = buildString {
             append("{\"type\":").append(json.encodeToString(type)).append(",\"query\":").append(json.encodeToString(query))
@@ -241,7 +250,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
             append('}')
         }
         return json.decodeFromString(ListSerializer(Found.serializer()), request(post("/api/meta/search", body)))
-            .map { Tmdb.SearchResult(it.id, it.title, it.originalTitle, it.year?.toIntOrNull(), it.poster, null) }
+            .map { Tmdb.SearchResult(it.id, it.title, it.originalTitle, it.year?.toIntOrNull(), it.poster, it.overview, it.votes, it.backdrop) }
     }
 
     /** Una película o serie en la que ha trabajado una persona (TMDB, a través del servidor) */

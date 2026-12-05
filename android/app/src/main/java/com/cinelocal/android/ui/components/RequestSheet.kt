@@ -89,7 +89,12 @@ import java.util.Locale
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RequestSheet(e: LbEntry, nav: Nav, onDismiss: () -> Unit) {
+fun RequestSheet(
+    e: LbEntry, nav: Nav,
+    /** las etiquetas que le ha puesto un administrador aunque no esté (en una colección) y cómo cambiarlas */
+    tags: List<String> = emptyList(), onEditTags: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
     val ctx = LocalContext.current
     val repo = ctx.repo
     val scope = rememberCoroutineScope()
@@ -159,6 +164,10 @@ fun RequestSheet(e: LbEntry, nav: Nav, onDismiss: () -> Unit) {
                     }
                     Text(line, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = Color(0xFFB4B4C3))
                     LbBadge(e)
+                    if (tags.isNotEmpty() || onEditTags != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.forEach { com.cinelocal.android.ui.screens.TagPill(it) }
+                        if (onEditTags != null) com.cinelocal.android.ui.screens.AddTagPill(onEditTags)
+                    }
 
                     // acciones
                     when {

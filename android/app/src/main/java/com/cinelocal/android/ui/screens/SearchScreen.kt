@@ -378,7 +378,11 @@ private fun MissingRow(r: Tmdb.SearchResult, series: Boolean, requested: Boolean
 
 /** Pedir una serie que no tienes (con CineLocal Server), con una nota opcional */
 @Composable
-private fun SeriesRequestDialog(r: Tmdb.SearchResult, requested: Boolean, onDismiss: () -> Unit) {
+internal fun SeriesRequestDialog(
+    r: Tmdb.SearchResult, requested: Boolean,
+    tags: List<String> = emptyList(), onEditTags: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf("") }
@@ -389,6 +393,10 @@ private fun SeriesRequestDialog(r: Tmdb.SearchResult, requested: Boolean, onDism
         title = { Text("Pedir «${r.title}»" + (r.year?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.headlineSmall, color = CL.text) },
         text = {
             Column {
+                if (tags.isNotEmpty() || onEditTags != null) Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tags.forEach { TagPill(it) }
+                    if (onEditTags != null) AddTagPill(onEditTags)
+                }
                 Text(
                     if (requested) "Ya la pediste: puedes volver a pedirla con otra nota." else "Llegará a Peticiones y avisará a los administradores; te avisaremos cuando esté.",
                     style = MaterialTheme.typography.bodyMedium, color = CL.text2

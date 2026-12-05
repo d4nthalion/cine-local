@@ -247,6 +247,7 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 /* «Nuevo» y las etiquetas propias (VOSE, 4K…), en fila arriba a la izquierda */
 .card .tags { z-index: 3; position: absolute; top: 8px; left: 8px; right: 36px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
 .card .tags .tag { position: static; }
+.card .tags .tag:not(.new):not(.own) { background: rgba(10,10,12,.78); color: #d4d4de; }
 .card .tag.own { background: rgba(10,10,12,.78); border: 1px solid rgba(255,255,255,.22); letter-spacing: .04em; }
 .detail-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .detail-tags span { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 4px 9px; border-radius: 5px;
@@ -774,6 +775,9 @@ code.path, .set-row code { background: var(--bg-3); padding: 2px 7px; border-rad
 .coll-form textarea.input { height: auto; resize: vertical; min-height: 76px; padding: 10px 12px; line-height: 1.5; }
 .coll-search { width: min(520px, 100%); font-size: 14px; font-family: inherit; }
 .coll-hint { margin: 10px 0 0; color: var(--text-3); font-size: 14px; }
+.coll-sub { font-size: 14px; font-weight: 700; margin: 22px 0 10px; }
+.coll-sub span { color: var(--text-3); font-weight: 500; }
+.coll-missing { display: block; font-style: normal; font-size: 11px; color: var(--accent-text, #c084fc); margin-top: 2px; }
 .coll-imgs-h { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 4px 0 8px; }
 .coll-imgs-h span { font-weight: 400; color: var(--text-3); }
 .coll-imgs { display: flex; gap: 10px; overflow-x: auto; padding: 3px 3px 12px; margin-bottom: 6px; }
@@ -1155,6 +1159,10 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .rank-row .t { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rank-row .t span { color: var(--text-3); font-weight: 400; }
 .rank-num { position: absolute; z-index: 3; left: 8px; top: 2px; font-size: clamp(40px, 3.6vw, 60px); font-weight: 900; line-height: 1; color: var(--bg); -webkit-text-stroke: 2px rgba(255,255,255,.85); text-shadow: 0 4px 14px rgba(0,0,0,.6); pointer-events: none; font-variant-numeric: tabular-nums; }
+/* en un Top el puesto va fuera de la carátula, grande a la izquierda del título: así no lo tapan las etiquetas ni la nota */
+.grid.ranked .cap { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.grid.ranked .cap .rank-num { position: static; grid-row: 1 / span 2; font-size: 38px; -webkit-text-stroke-width: 1.5px; text-shadow: none; }
+.grid.ranked .cap .t, .grid.ranked .cap .s { grid-column: 2; }
 .rank-num.podium { -webkit-text-stroke: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 8px rgba(0,0,0,.7)); }
 
 /* página de un año › «Descubrir» lo mejor de ese año que no tienes */

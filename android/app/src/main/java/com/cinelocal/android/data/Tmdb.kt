@@ -31,7 +31,7 @@ class Tmdb(key: String, private val language: String = "es-ES", region: String? 
 
     val enabled get() = key.isNotEmpty()
 
-    data class SearchResult(val id: Int, val title: String, val originalTitle: String?, val year: Int?, val poster: String?, val overview: String?, val votes: Int = 0)
+    data class SearchResult(val id: Int, val title: String, val originalTitle: String?, val year: Int?, val poster: String?, val overview: String?, val votes: Int = 0, val backdrop: String? = null)
 
     private fun get(endpoint: String, params: Map<String, String?> = emptyMap(), attempt: Int = 0): JsonObject {
         val url = (API + endpoint).toHttpUrl().newBuilder().apply {

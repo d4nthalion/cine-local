@@ -44,6 +44,9 @@ const PREF_KEYS = new Set(['audioLang', 'subLang', 'subMode', 'subSize', 'subBg'
 const LANG_RE = /^[a-z]{2}-[A-Z]{2}$/;
 // imagen de una colección subida al servidor (setCollectionImage)
 const COLL_IMG = /^\/api\/collection-image\/([a-f0-9]{24}\.(?:jpg|png|webp))$/;
+// título que no está en la biblioteca, por su ficha de TMDB («movie:603», «series:1396»): en colecciones y con etiquetas
+const TMDB_KEY = /^(movie|series):(\d{1,9})$/;
+const TMDB_IMG = /^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/[\w.-]+$/;
 
 // al cambiar cómo se elige la ficha de TMDB (findBest / rankResults en metadata.js) se sube y se empareja todo de nuevo
 const MATCHER_VERSION = 3;
@@ -459,7 +462,7 @@ class Library extends EventEmitter {
     for (const c of this.collectionsView(userName)) {
       if (!(c.createdAt > since) || c.createdBy?.toLowerCase() === String(userName).toLowerCase()) continue;
       const first = c.items.map(id => this.metaOf(id, lang)).find(m => m?.poster);
-      out.push({ kind: 'collection', id: c.id, at: c.createdAt, title: c.name, year: null, poster: small(c.poster || first?.poster) });
+      out.push({ kind: 'collection', id: c.id, at: c.createdAt, title: c.name, year: null, poster: small(c.poster || first?.poster || c.missing.find(m => m.poster)?.poster) });
     }
     // los avisos de los administradores, sólo a las apps que saben mostrarlos (las de antes los tomarían por títulos)
     if (announcements) out.push(...this.announcementsFor(userName));
@@ -558,8 +561,33 @@ class Library extends EventEmitter {
    */
   collectionsView(userName) {
     const ids = (userName && this.visibleIds(userName)) || new Set(this.library.data.items.map(i => i.id));
+    // «movie:603» → el título de la biblioteca con esa ficha, si ya está (y lo puede ver)
+    const byKey = new Map();
+    for (const it of this.library.data.items) {
+      const t = this.metadata.data[it.id]?.tmdbId;
+      if (t) byKey.set(`${it.type}:${t}`, it.id);
+    }
     return this.collections.data.items
-      .map(c => ({ ...c, items: c.items.filter(id => ids.has(id)) }))
+      .map(({ extra, ...c }) => {
+        const items = [], missing = [];
+        for (const x of c.items) {
+          let id = ids.has(x) ? x : null;
+          const k = !id && x.match(TMDB_KEY);
+          if (k) {
+            const have = byKey.get(x);
+            if (have) { if (ids.has(have)) id = have; else continue; }
+          }
+          if (id) { if (!items.includes(id)) items.push(id); continue; }
+          if (!k) continue;
+          // los que aún no hay van en items con su clave (las apps de antes no los encuentran y los saltan) y en missing
+          items.push(x);
+          const e = extra?.[x] || {};
+          const tags = this.custom.data[x]?.tags;
+          missing.push({ key: x, type: k[1], tmdb: +k[2], title: e.title || '', year: e.year || null, poster: e.poster || null,
+            backdrop: e.backdrop || null, overview: e.overview || '', ...(tags?.length ? { tags } : {}) });
+        }
+        return { ...c, items, missing };
+      })
       .filter(c => !userName || c.items.length)
       .sort((a, b) => b.createdAt - a.createdAt);
   }
@@ -586,7 +614,24 @@ class Library extends EventEmitter {
     const known = new Set(this.library.data.items.map(i => i.id));
     const name = typeof q.name === 'string' ? q.name.trim().slice(0, 80) : null;
     const description = typeof q.description === 'string' ? q.description.trim().slice(0, 600) : null;
-    const items = Array.isArray(q.items) ? [...new Set(q.items.filter(id => typeof id === 'string' && known.has(id)))].slice(0, 300) : null;
+    const items = Array.isArray(q.items) ? [...new Set(q.items.filter(id => typeof id === 'string' && (known.has(id) || TMDB_KEY.test(id))))].slice(0, 300) : null;
+    // los que no están en la biblioteca: lo que se enseña de ellos (título, año, carátula…) hasta que lleguen
+    const extra = {};
+    for (const e of Array.isArray(q.extra) ? q.extra : []) {
+      if (!e || typeof e.key !== 'string' || !TMDB_KEY.test(e.key)) continue;
+      const year = parseInt(e.year, 10);
+      extra[e.key] = {
+        title: typeof e.title === 'string' ? e.title.trim().slice(0, 200) : '',
+        year: year >= 1870 && year <= 2200 ? year : null,
+        poster: typeof e.poster === 'string' && TMDB_IMG.test(e.poster) ? e.poster : null,
+        backdrop: typeof e.backdrop === 'string' && TMDB_IMG.test(e.backdrop) ? e.backdrop : null,
+        overview: typeof e.overview === 'string' ? e.overview.trim().slice(0, 600) : ''
+      };
+    }
+    const keepExtra = (c) => {
+      const all = { ...(c.extra || {}), ...extra };
+      c.extra = Object.fromEntries(c.items.filter(x => all[x]).map(x => [x, all[x]]));
+    };
     // portada (vertical) y fondo (horizontal) elegidos a mano: imágenes de TMDB, o null para la automática
     const img = v => v === undefined ? undefined : typeof v === 'string' && (/^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/[\w.-]+$/.test(v) || COLL_IMG.test(v)) ? v : null;
     const poster = img(q.poster), backdrop = img(q.backdrop);
@@ -595,6 +640,7 @@ class Library extends EventEmitter {
       if (!name) throw new Error('Ponle un nombre a la colección');
       if (!items || items.length < 2) throw new Error('Una colección necesita al menos dos títulos');
       c = { id: 'c' + crypto.randomBytes(5).toString('hex'), name, description: description || '', items, ranked: !!q.ranked, poster: poster || null, backdrop: backdrop || null, createdAt: Date.now(), createdBy: userName, updatedAt: Date.now() };
+      keepExtra(c);
       all.push(c);
     } else if (q.op === 'update') {
       c = all.find(x => x.id === q.id);
@@ -603,6 +649,7 @@ class Library extends EventEmitter {
       if (description !== null) c.description = description;
       if (typeof q.ranked === 'boolean') c.ranked = q.ranked;   // «Top»: un ranking, en el orden de items
       if (items !== null) { if (items.length < 2) throw new Error('Una colección necesita al menos dos títulos'); c.items = items; }
+      keepExtra(c);
       // la imagen subida que se deja de usar, fuera
       if (poster !== undefined) { if (poster !== c.poster) this.removeCollectionImage(c.poster); c.poster = poster; }
       if (backdrop !== undefined) { if (backdrop !== c.backdrop) this.removeCollectionImage(c.backdrop); c.backdrop = backdrop; }
@@ -803,7 +850,11 @@ class Library extends EventEmitter {
    * (data:) sólo va en `poster`, para no copiarla en las listas.
    */
   withCustom(it) {
-    const { poster, tags } = this.custom.data[it.id] || {};
+    const { poster, tags: own } = this.custom.data[it.id] || {};
+    // las que se le pusieron cuando aún no estaba (en una colección, por su ficha de TMDB)
+    const t = this.metadata.data[it.id]?.tmdbId;
+    const early = t ? this.custom.data[`${it.type}:${t}`]?.tags : null;
+    const tags = early?.length ? [...new Set([...(own || []), ...early])] : own;
     if (tags?.length) it = { ...it, tags };
     if (!poster) return it;
     const meta = it.meta && /^https:/.test(poster) ? { ...it.meta, poster } : it.meta;
@@ -812,14 +863,14 @@ class Library extends EventEmitter {
 
   /** Guarda lo elegido a mano de un título (carátula, etiquetas); sin nada, se borra la entrada */
   setCustom(id, patch) {
-    if (!this.library.data.items.some(i => i.id === id)) throw new Error('Elemento no encontrado');
+    if (!this.library.data.items.some(i => i.id === id) && !TMDB_KEY.test(id)) throw new Error('Elemento no encontrado');
     const c = { ...this.custom.data[id], ...patch };
     for (const k of Object.keys(c)) if (c[k] == null || (Array.isArray(c[k]) && !c[k].length)) delete c[k];
     if (c.poster || c.tags) this.custom.data[id] = { ...c, at: Date.now() };
     else delete this.custom.data[id];
     this.custom.save();
     this.emit('library');
-    return this.item(id);
+    return TMDB_KEY.test(id) ? { id, tags: this.custom.data[id]?.tags || [] } : this.item(id);
   }
 
   /** Etiquetas puestas por un administrador («VOSE», «4K», «IMAX»…): se ven en la carátula y en la ficha */
@@ -831,6 +882,11 @@ class Library extends EventEmitter {
       seen.add(k);
       return true;
     }).slice(0, 8);
+    if (TMDB_KEY.test(id)) return this.setCustom(id, { tags: list });
+    // ya en la biblioteca: las de antes de tenerlo pasan a ser suyas (y se pueden quitar)
+    const t = this.metadata.data[id]?.tmdbId, it = this.library.data.items.find(i => i.id === id);
+    const early = t && it ? `${it.type}:${t}` : null;
+    if (early && this.custom.data[early]) { delete this.custom.data[early].tags; if (!this.custom.data[early].poster) delete this.custom.data[early]; }
     return this.setCustom(id, { tags: list });
   }
 

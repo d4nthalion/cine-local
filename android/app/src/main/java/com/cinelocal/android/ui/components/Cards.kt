@@ -1,6 +1,7 @@
 package com.cinelocal.android.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -208,13 +209,32 @@ private val desaturate = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatu
 
 /** Lo que no está en la biblioteca: póster y título apagados (como la web), sin rótulo; «PEDIDA» si ya se pidió */
 @Composable
-fun MissingCard(e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boolean = true, onClick: () -> Unit) {
+fun MissingCard(
+    e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boolean = true,
+    /** en una colección: «NO LA TIENES», sus etiquetas, lo de debajo («#2 · 2003») y mantener pulsado (etiquetas) */
+    tags: List<String>? = null, sub: String? = null, onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     val title = e.localTitle ?: e.film.title
-    Column(w.tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
+    val tap = if (onLongClick == null) Modifier.tapScale(0.96f, onClick = onClick)
+        else @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
+    Column(w.then(tap).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
             Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
             if (e.film.watchlist) LbDots(5.dp, 2.dp, Modifier.align(Alignment.TopStart).padding(7.dp))
+            if (tags != null) @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(
+                Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val st = TextStyle(fontFamily = TextFont, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                Text("NO LA TIENES", Modifier.background(CL.veil(.85f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color(0xFFD4D4DE), maxLines = 1, softWrap = false)
+                tags.take(2).forEach {
+                    Text(
+                        it.uppercase(), Modifier.background(CL.veil(.78f), RoundedCornerShape(4.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White, maxLines = 1, softWrap = false
+                    )
+                }
+            }
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                 LbBadge(e, Modifier.padding(start = 6.dp, bottom = 5.dp))
                 if (requested) Box(Modifier.fillMaxWidth().height(22.dp).background(CL.veil(0.9f)), contentAlignment = Alignment.Center) {
@@ -224,7 +244,7 @@ fun MissingCard(e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boo
         }
         if (caption) Column(Modifier.graphicsLayer { alpha = .45f }) {
             Text(title, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            e.film.year?.let { Text("$it", Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
+            (sub ?: e.film.year?.toString())?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
         }
     }
 }

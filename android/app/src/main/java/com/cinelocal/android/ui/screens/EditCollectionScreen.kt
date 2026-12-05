@@ -61,6 +61,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.core.Title
+import com.cinelocal.android.data.CineServer
 import com.cinelocal.android.data.Tmdb
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.components.Artwork
@@ -73,6 +74,9 @@ import com.cinelocal.android.ui.theme.CL
 import kotlinx.coroutines.launch
 
 private val ROW = 64.dp
+
+/** Un título del editor: de la biblioteca o, si aún no está, lo que se sabe de él por TMDB */
+private data class Pick(val key: String, val name: String, val year: Int?, val poster: String?, val backdrop: String?, val missing: Boolean, val series: Boolean)
 
 /**
  * Editar una colección de los administradores (como el mockup): nombre, tipo (colección o top), el fondo, los títulos
@@ -97,13 +101,18 @@ fun EditCollectionScreen(id: String, nav: Nav) {
     var ranked by remember(c.id) { mutableStateOf(c.ranked) }
     // "" = el automático (el del primer título que lo tenga)
     var backdrop by remember(c.id) { mutableStateOf(c.backdrop.orEmpty()) }
-    var items by remember(c.id) { mutableStateOf(c.items.filter { it in byId }) }
+    // los que no están en la biblioteca, por su clave de TMDB («movie:603»): los de la colección y los que se añadan
+    var extra by remember(c.id) { mutableStateOf(c.missing.associateBy { it.key }) }
+    fun pick(k: String): Pick? = byId[k]?.let { Pick(k, it.name, it.year, it.meta?.poster, it.meta?.backdrop, false, !it.isMovie) }
+        ?: extra[k]?.let { Pick(k, it.title, it.year, it.poster, it.backdrop, true, it.type == "series") }
+    val start = remember(c, byId) { c.items.filter { it in byId || c.missing.any { m -> m.key == it } } }
+    var items by remember(c.id) { mutableStateOf(start) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var pickingBg by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val dirty = name.trim() != c.name || ranked != c.ranked || backdrop != c.backdrop.orEmpty() || items != c.items.filter { it in byId }
+    val dirty = name.trim() != c.name || ranked != c.ranked || backdrop != c.backdrop.orEmpty() || items != start
     val valid = name.isNotBlank() && items.size >= 2
 
     fun save() {
@@ -114,7 +123,8 @@ fun EditCollectionScreen(id: String, nav: Nav) {
                 repo.admin {
                     updateCollection(
                         c.id, name.trim().takeIf { it != c.name }, items.takeIf { it != c.items }, null,
-                        ranked.takeIf { it != c.ranked }, backdrop.takeIf { it != c.backdrop.orEmpty() }
+                        ranked.takeIf { it != c.ranked }, backdrop.takeIf { it != c.backdrop.orEmpty() },
+                        extra = items.filter { byId[it] == null }.mapNotNull { extra[it] }
                     )
                 }
             }
@@ -137,7 +147,7 @@ fun EditCollectionScreen(id: String, nav: Nav) {
             )
             Spacer(Modifier.height(16.dp))
             FieldLabel("Fondo")
-            val autoBg = items.firstNotNullOfOrNull { byId[it]?.meta?.backdrop }
+            val autoBg = items.firstNotNullOfOrNull { pick(it)?.backdrop }
             Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp)).background(CL.bg3)) {
                 Artwork(backdrop.ifEmpty { autoBg }, name, null, Modifier.fillMaxSize(), placeholderSize = 12)
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x99000000)))))
@@ -158,7 +168,7 @@ fun EditCollectionScreen(id: String, nav: Nav) {
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = Color(0xFFC084FC)
                 )
             }
-            ReorderList(items, byId, ranked, onMove = { items = it }, onRemove = { rid -> items = items - rid })
+            ReorderList(items, ::pick, ranked, onMove = { items = it }, onRemove = { rid -> items = items - rid })
             if (items.size < 2) Text("Una colección necesita al menos dos títulos.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = CL.error)
             error?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
             Text(
@@ -168,8 +178,8 @@ fun EditCollectionScreen(id: String, nav: Nav) {
         }
     }
 
-    if (adding) AddTitlesSheet(titles, items, onAdd = { items = items + it }) { adding = false }
-    if (pickingBg) BackdropSheet(items.mapNotNull { byId[it] }, backdrop, onPick = { backdrop = it; pickingBg = false }) { pickingBg = false }
+    if (adding) AddTitlesSheet(titles, items, onAdd = { items = items + it }, onAddTmdb = { m -> extra = extra + (m.key to m); items = items + m.key }) { adding = false }
+    if (pickingBg) BackdropSheet(items.mapNotNull { k -> pick(k)?.let { p -> p.backdrop?.let { p.name to it } } }, backdrop, onPick = { backdrop = it; pickingBg = false }) { pickingBg = false }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         containerColor = CL.bg2,
@@ -211,7 +221,7 @@ private fun EditBar(nav: Nav, canSave: Boolean, busy: Boolean, onSave: () -> Uni
  * (cambiar la lista a mitad del gesto lo cortaría)
  */
 @Composable
-private fun ReorderList(items: List<String>, byId: Map<String, Title>, ranked: Boolean, onMove: (List<String>) -> Unit, onRemove: (String) -> Unit) {
+private fun ReorderList(items: List<String>, pick: (String) -> Pick?, ranked: Boolean, onMove: (List<String>) -> Unit, onRemove: (String) -> Unit) {
     val step = with(LocalDensity.current) { (ROW + 1.dp).toPx() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
@@ -221,7 +231,7 @@ private fun ReorderList(items: List<String>, byId: Map<String, Title>, ranked: B
     val to = if (from < 0) -1 else (from + kotlin.math.round(offset / step).toInt()).coerceIn(0, items.lastIndex)
     Column {
         items.forEachIndexed { i, rid ->
-            val t = byId[rid]
+            val t = pick(rid)
             if (t != null) key(rid) {
                 val on = dragging == rid
                 // las demás se apartan para dejarle sitio
@@ -261,11 +271,12 @@ private fun ReorderList(items: List<String>, byId: Map<String, Title>, ranked: B
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = Color(0xFFC084FC)
                         )
                         Box(Modifier.size(width = 34.dp, height = 51.dp).clip(RoundedCornerShape(4.dp)).background(CL.bg3)) {
-                            Artwork(t.meta?.poster, t.name, null, Modifier.fillMaxSize(), placeholderSize = 8)
+                            Artwork(t.poster, t.name, null, Modifier.fillMaxSize(), placeholderSize = 8)
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(t.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            t.year?.let { Text("$it", style = MaterialTheme.typography.bodySmall, color = CL.text3) }
+                            val sub = listOfNotNull(t.year?.toString(), if (t.missing) "No la tienes" else null).joinToString(" · ")
+                            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (t.missing) Color(0xFFC084FC) else CL.text3)
                         }
                         Box(Modifier.size(40.dp).tapFade { onRemove(rid) }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Remove, "Quitar ${t.name}", Modifier.size(20.dp), tint = CL.text2)
@@ -278,15 +289,42 @@ private fun ReorderList(items: List<String>, byId: Map<String, Title>, ranked: B
     }
 }
 
-/** Añadir títulos: buscar en la biblioteca; cada uno se añade al tocarlo (la hoja sigue abierta para añadir más) */
+/**
+ * Añadir títulos: buscar en la biblioteca y, debajo, en TMDB lo que no tienes (sale como «No la tienes» hasta que llegue).
+ * Cada uno se añade al tocarlo (la hoja sigue abierta para añadir más).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddTitlesSheet(titles: List<Title>, inList: List<String>, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+private fun AddTitlesSheet(
+    titles: List<Title>, inList: List<String>, onAdd: (String) -> Unit, onAddTmdb: (CineServer.Missing) -> Unit, onDismiss: () -> Unit
+) {
+    val repo = LocalContext.current.repo
     var q by remember { mutableStateOf("") }
     val shown = remember(q, titles, inList) {
         val n = Tmdb.norm(q)
         titles.filter { it.id !in inList && (n.isEmpty() || Tmdb.norm(it.name).contains(n)) }.sortedBy { it.name }.take(60)
     }
+    val owned = remember(titles) { titles.mapNotNull { t -> t.meta?.tmdbId?.let { (if (t.isMovie) "movie:" else "series:") + it } }.toSet() }
+    // en TMDB (películas y series, con la clave del servidor), al dejar de escribir
+    var online by remember { mutableStateOf<List<CineServer.Missing>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(q) {
+        online = emptyList(); failed = null
+        val query = q.trim()
+        if (query.length < 2) { searching = false; return@LaunchedEffect }
+        searching = true
+        kotlinx.coroutines.delay(400)
+        val found = mutableListOf<Pair<CineServer.Missing, Int>>()
+        for (type in listOf("movie", "series")) {
+            runCatching { repo.searchServer(type, query, null) }
+                .onSuccess { list -> list.forEach { r -> found += CineServer.Missing("$type:${r.id}", type, r.id, r.title, r.year, r.poster, r.backdrop, r.overview.orEmpty().take(600)) to r.votes } }
+                .onFailure { failed = it.message }
+        }
+        online = found.sortedByDescending { it.second }.map { it.first }
+        searching = false
+    }
+    val tmdb = online.filter { it.key !in owned && it.key !in inList }.take(30)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -296,18 +334,23 @@ private fun AddTitlesSheet(titles: List<Title>, inList: List<String>, onAdd: (St
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
             Text("Añadir títulos", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = CL.text)
-            SearchField(q, { q = it }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(), placeholder = "Buscar en la biblioteca")
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            SearchField(q, { q = it }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(), placeholder = "Buscar en la biblioteca y en TMDB")
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 items(shown, key = { it.id }) { t ->
-                    Row(Modifier.fillMaxWidth().tapRow { onAdd(t.id) }.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(width = 34.dp, height = 51.dp).clip(RoundedCornerShape(4.dp)).background(CL.bg3)) {
-                            Artwork(t.meta?.poster, t.name, null, Modifier.fillMaxSize(), placeholderSize = 8)
+                    AddRow(t.meta?.poster, t.name, listOfNotNull(t.year?.toString(), if (t.isMovie) "Película" else "Serie").joinToString(" · ")) { onAdd(t.id) }
+                }
+                if (q.trim().length >= 2) {
+                    item(key = "h-tmdb") {
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("En TMDB · no las tienes", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text2)
+                            if (searching) androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = CL.accent, trackColor = Color.Transparent)
                         }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(t.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(t.year?.toString(), if (t.isMovie) "Película" else "Serie").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = CL.text3)
-                        }
-                        Icon(Icons.Rounded.Add, "Añadir", Modifier.size(22.dp), tint = Color(0xFFC084FC))
+                    }
+                    if (!searching && tmdb.isEmpty()) item(key = "none") {
+                        Text(failed ?: "Nada más en TMDB con ese nombre.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                    }
+                    items(tmdb, key = { it.key }) { m ->
+                        AddRow(m.poster, m.title, listOfNotNull(m.year?.toString(), if (m.type == "movie") "Película" else "Serie", "No la tienes").joinToString(" · ")) { onAddTmdb(m) }
                     }
                 }
             }
@@ -315,11 +358,25 @@ private fun AddTitlesSheet(titles: List<Title>, inList: List<String>, onAdd: (St
     }
 }
 
+@Composable
+private fun AddRow(poster: String?, name: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().tapRow(onClick = onClick).padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 34.dp, height = 51.dp).clip(RoundedCornerShape(4.dp)).background(CL.bg3)) {
+            Artwork(poster, name, null, Modifier.fillMaxSize(), placeholderSize = 8)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = CL.text3)
+        }
+        Icon(Icons.Rounded.Add, "Añadir", Modifier.size(22.dp), tint = Color(0xFFC084FC))
+    }
+}
+
 /** El fondo: el automático o el de uno de sus títulos */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackdropSheet(films: List<Title>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val opts = films.mapNotNull { t -> t.meta?.backdrop?.let { t.name to it } }.distinctBy { it.second }
+private fun BackdropSheet(all: List<Pair<String, String>>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val opts = all.distinctBy { it.second }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

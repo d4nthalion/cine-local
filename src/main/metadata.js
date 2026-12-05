@@ -63,6 +63,7 @@ class TMDB {
       year: (x.release_date || x.first_air_date || '').slice(0, 4) || null,
       votes: x.vote_count || 0,
       poster: img(x.poster_path, 'w342'),
+      backdrop: img(x.backdrop_path, 'w1280'),
       overview: x.overview
     }));
   }
@@ -151,7 +152,9 @@ class TMDB {
   pickLogo(images) {
     const logos = images?.logos || [];
     const lang = this.language.split('-')[0];
-    const pick = logos.find(l => l.iso_639_1 === lang) || logos.find(l => l.iso_639_1 === 'en') || logos[0];
+    // el del país primero: en español TMDB suele tener el de España y el de México (MobLand: «Tierra de mafiosos» y «Tierra de mafia»)
+    const pick = logos.find(l => l.iso_639_1 === lang && l.iso_3166_1 === this.region) || logos.find(l => l.iso_639_1 === lang)
+      || logos.find(l => l.iso_639_1 === 'en') || logos[0];
     return pick ? img(pick.file_path, 'w500') : null;
   }
 

@@ -934,23 +934,35 @@ function allSagas() {
 }
 /** Colecciones de los administradores, las más nuevas primero */
 function customCollections() {
-  return (S.lib.collections || []).map(c => ({ ...c, kind: 'custom', films: c.items.map(byId).filter(Boolean) })).filter(c => c.films.length);
+  return (S.lib.collections || []).map(c => ({ ...c, kind: 'custom', films: c.items.map(byId).filter(Boolean), missing: c.missing || [] }))
+    .filter(c => c.films.length || c.missing.length);
 }
+/** Título de una colección que aún no está en la biblioteca: su ficha de TMDB, pedirlo… y sus etiquetas */
+const collMissingCard = m => missingCard({ id: m.type === 'movie' ? m.tmdb : null, title: m.title || 'Sin título', year: m.year, poster: m.poster }, {
+  entry: { key: m.key, tmdb: m.tmdb, type: m.type, title: m.title, year: m.year || null, poster: m.poster || null },
+  tag: `<div class="tags"><span class="tag">No la tienes</span>${(m.tags || []).map(t => `<span class="tag own">${esc(t)}</span>`).join('')}</div>`,
+  sub: [m.year, m.type === 'series' ? 'Serie' : ''].filter(Boolean).join(' · ')
+});
+/** Lo que se sabe de un título que falta en alguna colección (para sus etiquetas) */
+const missingOf = key => (S.lib.collections || []).flatMap(c => c.missing || []).find(m => m.key === key);
 const allCollections = () => [...customCollections(), ...allSagas()];
 const collById = id => allCollections().find(c => String(c.id) === String(id));
 const sagaName = s => s.kind === 'custom' ? s.name : s.name.replace(/\s*[-–:]?\s*(Colecci[oó]n|Collection|Saga)$/i, '').replace(/^(Colecci[oó]n|Saga)\s*:?\s*/i, '') || s.name;
-const collBackdrop = s => imgSrc(s.backdrop) || s.films.find(f => f.meta?.backdrop)?.meta.backdrop?.replace('/original/', '/w1280/') || null;
+const collBackdrop = s => imgSrc(s.backdrop) || s.films.find(f => f.meta?.backdrop)?.meta.backdrop?.replace('/original/', '/w1280/') || s.missing?.find(m => m.backdrop)?.backdrop || null;
 const filmsLabel2 = (s) => {
-  const movies = s.films.filter(f => f.type === 'movie').length, series = s.films.length - movies;
-  return [movies && (movies === 1 ? '1 película' : `${movies} películas`), series && (series === 1 ? '1 serie' : `${series} series`)].filter(Boolean).join(' · ');
+  // con los que aún no están en la biblioteca (colecciones de los administradores)
+  const miss = s.missing || [];
+  const movies = s.films.filter(f => f.type === 'movie').length + miss.filter(m => m.type === 'movie').length, series = s.films.length + miss.length - movies;
+  return [movies && (movies === 1 ? '1 película' : `${movies} películas`), series && (series === 1 ? '1 serie' : `${series} series`),
+    miss.length && `${miss.length} que no tienes`].filter(Boolean).join(' · ');
 };
 function sagaCard(s, note) {
-  const poster = s.poster || posterOf(s.films.find(posterOf) || {});
+  const poster = s.poster || posterOf(s.films.find(posterOf) || {}) || s.missing?.find(m => m.poster)?.poster;
   const seen = s.films.filter(isSeen).length;
   return `<div class="card coll-card ${s.kind === 'custom' ? 'custom' : ''}" tabindex="0" data-coll="${esc(String(s.id))}">
     <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: sagaName(s), type: 'movie' }, true)}
       ${s.kind === 'custom' ? `<span class="coll-tag">${s.ranked ? 'Top' : 'Colección'}</span>` : ''}
-      ${seen === s.films.length ? `<span class="watched-mark" title="Todo visto">${I.check}</span>` : ''}</div>
+      ${s.films.length && seen === s.films.length ? `<span class="watched-mark" title="Todo visto">${I.check}</span>` : ''}</div>
     <div class="cap"><div class="t">${esc(sagaName(s))}</div><div class="s">${esc(note || filmsLabel2(s) + (seen && seen < s.films.length ? ` · ${seen} ${seen === 1 ? 'vista' : 'vistas'}` : ''))}</div></div>
   </div>`;
 }
@@ -978,7 +990,9 @@ function viewCollection(id) {
   const seen = s.films.filter(isSeen).length;
   let info;
   if (s.kind === 'custom') {
-    info = [s.ranked ? `Top ${s.films.length}` : '', filmsLabel2(s), `${seen} de ${s.films.length} vistos`, s.createdBy ? `por ${s.createdBy}` : ''].filter(Boolean).join(' · ');
+    const n = s.films.length + s.missing.length;
+    info = [s.ranked ? `Top ${n}` : '', filmsLabel2(s),
+      s.films.length ? `${seen} de ${s.films.length} vistos` : '', s.createdBy ? `por ${s.createdBy}` : ''].filter(Boolean).join(' · ');
   } else {
     const years = [Y(s.films[0]), Y(s.films[s.films.length - 1])].filter(Boolean);
     info = `${years.length ? (years[0] === years[1] ? years[0] : `${years[0]} – ${years[1]}`) + ' · ' : ''}${seen} de ${s.films.length} vistas · en orden de estreno`;
@@ -989,12 +1003,18 @@ function viewCollection(id) {
   return `<div class="page saga-page">
     ${bg ? `<div class="saga-bg" style="background-image:url('${esc(bg)}')"></div>` : ''}
     <button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Volver</button>
-    <div class="coll-head"><h1 class="page-title">${esc(sagaName(s))}<span class="count">${s.films.length}</span></h1>${admin}</div>
+    <div class="coll-head"><h1 class="page-title">${esc(sagaName(s))}<span class="count">${s.films.length + (s.missing?.length || 0)}</span></h1>${admin}</div>
     ${s.kind === 'custom' && s.description ? `<p class="coll-desc">${esc(s.description)}</p>` : ''}
     <p class="req-intro">${esc(info)}</p>
-    <div class="grid ${s.ranked ? 'ranked' : ''}">${s.ranked
-      ? s.films.map((f, i) => card(f).replace('<div class="art">', `<div class="art"><span class="rank-num ${i < 3 ? 'podium' : ''}">${i + 1}</span>`)).join('')
-      : s.films.map(card).join('')}</div>
+    ${(() => {
+      // en su orden, con los que aún no hay en su sitio
+      const cells = s.kind === 'custom'
+        ? s.items.map(x => byId(x) ? card(byId(x)) : (m => m ? collMissingCard(m) : '')(s.missing.find(m => m.key === x))).filter(Boolean)
+        : s.films.map(card);
+      return `<div class="grid ${s.ranked ? 'ranked' : ''}">${s.ranked
+        ? cells.map((c, i) => c.replace('<div class="cap">', `<div class="cap"><span class="rank-num ${i < 3 ? 'podium' : ''}">${i + 1}</span>`)).join('')
+        : cells.join('')}</div>`;
+    })()}
   </div>`;
 }
 
@@ -1041,20 +1061,27 @@ function viewCollectionEdit() {
   const found = q.length >= 2
     ? S.lib.items.filter(i => !chosen.has(i.id) && (normName(T(i)).includes(q) || normName(i.title).includes(q))).slice(0, 40)
     : [];
+  // en TMDB, lo que no está en la biblioteca (para añadirlo igualmente: sale como «No la tienes» hasta que llegue)
+  const owned = new Set(S.lib.items.filter(i => i.meta?.tmdbId).map(i => `${i.type}:${i.meta.tmdbId}`));
+  const tmdbFound = (e.tmdb?.q === e.q ? e.tmdb.results : []).filter(r => !owned.has(r.key) && !chosen.has(r.key)).slice(0, 18);
+  const pT = it => it.missing ? it.title : T(it), pY = it => it.missing ? it.year : Y(it);
+  const pPoster = it => it.missing ? it.poster : posterOf(it);
+  const pArt = it => pPoster(it) ? `<img loading="lazy" src="${esc(pPoster(it))}" alt="">` : placeholder(it.missing ? { title: it.title, type: it.type } : it);
+  const pNote = it => it.missing ? ' <em class="coll-missing">No la tienes</em>' : '';
   // en un Top, lo elegido es una lista numerada que se ordena arrastrando (o con las flechas)
   const row = (it, i) => `<div class="rank-row" draggable="true" data-rank-idx="${i}">
       <span class="rank-grip" title="Arrastra para cambiar el puesto">${I.grip}</span>
       <span class="rank-pos">${i + 1}</span>
-      <div class="art">${posterOf(it) ? `<img loading="lazy" src="${esc(posterOf(it))}" alt="">` : placeholder(it)}</div>
-      <div class="t">${esc(T(it))}${Y(it) ? ` <span>${Y(it)}</span>` : ''}</div>
+      <div class="art">${pArt(it)}</div>
+      <div class="t">${esc(pT(it))}${pY(it) ? ` <span>${pY(it)}</span>` : ''}${pNote(it)}</div>
       <div class="coll-pick-btns"><button class="icon-btn sm" title="Subir" data-coll-move="${i}:-1" ${i === 0 ? 'disabled' : ''}>${I.up}</button>
         <button class="icon-btn sm" title="Bajar" data-coll-move="${i}:1" ${i === e.items.length - 1 ? 'disabled' : ''}>${I.down}</button>
         <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>
     </div>`;
   const mini = (it, i) => `<div class="coll-pick">
-      <div class="art">${posterOf(it) ? `<img loading="lazy" src="${esc(posterOf(it))}" alt="">` : placeholder(it)}</div>
-      <div class="t">${esc(T(it))}${Y(it) ? ` <span>${Y(it)}</span>` : ''}</div>
-      ${i === undefined ? `<button class="btn btn-ghost btn-sm" data-coll-add="${esc(it.id)}">${I.plus}Añadir</button>`
+      <div class="art">${pArt(it)}</div>
+      <div class="t">${esc(pT(it))}${pY(it) ? ` <span>${pY(it)}</span>` : ''}${pNote(it)}</div>
+      ${i === undefined ? `<button class="btn btn-ghost btn-sm" ${it.missing ? `data-coll-add-tmdb="${esc(it.id)}"` : `data-coll-add="${esc(it.id)}"`}>${I.plus}Añadir</button>`
         : `<div class="coll-pick-btns"><button class="icon-btn sm" title="Antes" data-coll-move="${i}:-1" ${i === 0 ? 'disabled' : ''}>${I.left}</button>
           <button class="icon-btn sm" title="Después" data-coll-move="${i}:1" ${i === e.items.length - 1 ? 'disabled' : ''}>${I.right}</button>
           <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>`}
@@ -1070,15 +1097,41 @@ function viewCollectionEdit() {
     </div>
     ${collImagePicker(e)}
     <h2 class="coll-sec">En la colección <span class="count">${e.items.length}</span></h2>
-    ${e.items.length ? (e.ranked ? `<div class="rank-list">${e.items.map(byId).filter(Boolean).map((it, i) => row(it, i)).join('')}</div>`
-      : `<div class="coll-picks">${e.items.map(byId).filter(Boolean).map((it, i) => mini(it, i)).join('')}</div>`) : '<p class="req-intro">Busca abajo y añade al menos dos títulos. Saldrán en este orden.</p>'}
+    ${e.items.length ? (e.ranked ? `<div class="rank-list">${e.items.map(editItem).filter(Boolean).map((it, i) => row(it, i)).join('')}</div>`
+      : `<div class="coll-picks">${e.items.map(editItem).filter(Boolean).map((it, i) => mini(it, i)).join('')}</div>`) : '<p class="req-intro">Busca abajo y añade al menos dos títulos. Saldrán en este orden.</p>'}
     <h2 class="coll-sec">Añadir títulos</h2>
-    <input class="input coll-search" id="collSearch" placeholder="Busca películas o series de la biblioteca" value="${esc(e.q || '')}">
+    <input class="input coll-search" id="collSearch" placeholder="Busca películas o series, de la biblioteca o de TMDB" value="${esc(e.q || '')}">
     ${found.length ? `<div class="coll-picks">${found.map(it => mini(it)).join('')}</div>` : q.length >= 2 ? '<p class="coll-hint">Nada en la biblioteca con ese nombre.</p>' : ''}
+    ${q.length >= 2 ? `<h3 class="coll-sub">En TMDB <span>· los que no tienes: saldrán como «No la tienes» hasta que estén en la biblioteca</span></h3>
+      ${tmdbFound.length ? `<div class="coll-picks">${tmdbFound.map(r => mini({ ...r, id: r.key, missing: true })).join('')}</div>`
+        : `<p class="coll-hint">${e.tmdb?.q === e.q ? (e.tmdb.error ? esc(e.tmdb.error) : 'Nada más en TMDB con ese nombre.') : 'Buscando…'}</p>`}` : ''}
     <div class="coll-save"><button class="btn btn-ghost" data-action="back">Cancelar</button>
       <button class="btn btn-accent" data-action="coll-save" ${e.items.length < 2 || !e.name.trim() ? 'disabled' : ''}>${e.id ? 'Guardar cambios' : e.ranked ? 'Crear top' : 'Crear colección'}</button></div>
   </div>`;
 }
+/** Un título del editor de colecciones: el de la biblioteca o, si aún no está, lo que se sabe de él por TMDB */
+function editItem(x) {
+  const it = byId(x);
+  if (it) return it;
+  const m = S.collEdit?.extra?.[x];
+  return m ? { ...m, id: x, missing: true } : null;
+}
+/** Busca en TMDB (películas y series) lo escrito en el editor de colecciones */
+async function searchCollTmdb() {
+  const e = S.collEdit, q = e?.q?.trim();
+  if (!e || !q || q.length < 2) return;
+  const asked = e.q;
+  let results = [], error = null;
+  try {
+    const [mv, tv] = await Promise.all(['movie', 'series'].map(type => window.api.searchMeta({ type, query: q }).catch(err => { error = errText(err); return []; })));
+    const tag = type => r => ({ key: `${type}:${r.id}`, tmdb: r.id, type, title: r.title, year: r.year ? +r.year : null, poster: r.poster || null, backdrop: r.backdrop || null, overview: (r.overview || '').slice(0, 600), votes: r.votes || 0 });
+    results = [...mv.map(tag('movie')), ...tv.map(tag('series'))].sort((a, b) => b.votes - a.votes);
+  } catch (err) { error = errText(err); }
+  if (S.collEdit !== e || e.q !== asked) return;
+  e.tmdb = { q: asked, results, error: results.length ? null : error };
+  if (S.route.name === 'collection-edit') paintCollectionEdit();
+}
+
 /** Imagen subida al servidor (/api/collection-image/…): en el escritorio hace falta la dirección del servidor */
 const imgSrc = u => u && u.startsWith('/api/') && !WEB ? (S.settings.remoteUrl || '').replace(/\/+$/, '') + u : u;
 
@@ -1087,9 +1140,9 @@ const imgSrc = u => u && u.startsWith('/api/') && !WEB ? (S.settings.remoteUrl |
  * de entre las carátulas e imágenes de sus títulos, una subida (que se encuadra antes) o «Automática»
  */
 function collImagePicker(e) {
-  const films = e.items.map(byId).filter(Boolean);
-  const posters = [...new Set(films.map(posterOf).filter(Boolean))];
-  const backs = [...new Set(films.map(f => f.meta?.backdrop?.replace('/original/', '/w1280/')).filter(Boolean))];
+  const films = e.items.map(editItem).filter(Boolean);
+  const posters = [...new Set(films.map(f => f.missing ? f.poster : posterOf(f)).filter(Boolean))];
+  const backs = [...new Set(films.map(f => f.missing ? f.backdrop : f.meta?.backdrop?.replace('/original/', '/w1280/')).filter(Boolean))];
   const opt = (kind, url, wide) => `<button class="coll-img ${wide ? 'wide' : ''} ${(e[kind] || '') === url ? 'on' : ''}" data-coll-img="${kind}" data-img="${esc(url)}" title="${url ? '' : 'La del primer título que la tenga'}">
       ${url ? `<img loading="lazy" src="${esc(url === 'upload' ? e[kind + 'Data'] : imgSrc(wide ? url.replace('/w1280/', '/w300/') : url))}" alt="">` : '<span>Automática</span>'}</button>`;
   // la subida (pendiente de guardar, o la que ya tiene la colección) va la primera tras «Automática»
@@ -1184,13 +1237,16 @@ function cropImage(file, kind) {
 
 function openCollectionEditor(id) {
   const c = id ? customCollections().find(x => x.id === id) : null;
-  S.collEdit = { id: c?.id || null, name: c?.name || '', description: c?.description || '', ranked: !!c?.ranked, items: c ? c.films.map(f => f.id) : [], poster: c?.poster || '', backdrop: c?.backdrop || '', posterSaved: c?.poster || '', backdropSaved: c?.backdrop || '', q: '' };
+  S.collEdit = { id: c?.id || null, name: c?.name || '', description: c?.description || '', ranked: !!c?.ranked,
+    // en su orden, también los que aún no están en la biblioteca (por su clave de TMDB)
+    items: c ? c.items.filter(x => byId(x) || c.missing.some(m => m.key === x)) : [], extra: Object.fromEntries((c?.missing || []).map(m => [m.key, m])), poster: c?.poster || '', backdrop: c?.backdrop || '', posterSaved: c?.poster || '', backdropSaved: c?.backdrop || '', q: '' };
   go('collection-edit');
 }
 async function saveCollection() {
   const e = S.collEdit;
   try {
     const c = await window.api.collections.op({ op: e.id ? 'update' : 'create', id: e.id, name: e.name, description: e.description, items: e.items, ranked: !!e.ranked,
+      extra: e.items.filter(x => !byId(x) && e.extra?.[x]).map(x => { const m = e.extra[x]; return { key: x, title: m.title, year: m.year, poster: m.poster, backdrop: m.backdrop, overview: m.overview }; }),
       // la subida pendiente va después, cuando ya hay colección (undefined: se queda la que tenga)
       poster: e.poster === 'upload' ? undefined : e.poster || null, backdrop: e.backdrop === 'upload' ? undefined : e.backdrop || null });
     for (const kind of ['poster', 'backdrop']) {
@@ -2371,6 +2427,11 @@ function viewTitle(type, id) {
         ${m.logo ? `<img class="title-logo" src="${esc(m.logo)}" alt="${esc(m.title)}">` : `<h1 class="title-text">${esc(m.title)}</h1>`}
         ${line.length ? `<div class="meta-line">${line.join('<i class="dot"></i>')}</div>` : ''}
         ${m.genres?.length ? `<div class="genres">${m.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
+        ${(() => {
+          // en una colección aunque no la tengas: sus etiquetas (las pone un administrador y pasan a ella cuando llegue)
+          const miss = missingOf(e.key);
+          return miss && (miss.tags?.length || canManage()) ? `<div class="detail-tags">${(miss.tags || []).map(t => `<span>${esc(t)}</span>`).join('')}${canManage() ? `<button data-action="tags" data-id="${esc(e.key)}">${miss.tags?.length ? 'Editar' : '+ Etiquetas'}</button>` : ''}</div>` : '';
+        })()}
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
@@ -3724,14 +3785,16 @@ async function identify(id) {
 
 /** Etiquetas propias de un título («VOSE», «4K», «IMAX»…): las ponen los administradores y se ven sobre la carátula */
 function editTags(id) {
-  const it = byId(id);
+  // también las de un título que aún no está (en una colección, por su clave de TMDB): pasan a él cuando llegue
+  const miss = byId(id) ? null : missingOf(id);
+  const it = byId(id) || (miss && { title: miss.title, tags: miss.tags, meta: null });
   if (!it) return;
   let tags = [...(it.tags || [])];
   // las que ya hay en otros títulos, las más usadas primero
   const used = new Map();
   for (const x of S.lib.items) for (const t of x.tags || []) used.set(t, (used.get(t) || 0) + 1);
   const known = [...new Set([...[...used].sort((a, b) => b[1] - a[1]).map(([t]) => t), 'VOSE', '4K', 'HDR', 'IMAX', 'Dolby Vision', 'Atmos', 'Castellano', 'Extendida'])];
-  const m = modal(`<div class="modal-head"><h2>Etiquetas</h2><p>${esc(T(it))}</p></div>
+  const m = modal(`<div class="modal-head"><h2>Etiquetas</h2><p>${esc(miss ? miss.title : T(it))}</p></div>
     <div class="tg-edit">
       <div class="tg-chips" id="tgChips"></div>
       <form id="tgForm" style="display:flex;gap:8px"><input class="input" name="t" maxlength="20" placeholder="Nueva etiqueta (p. ej. VOSE)" autocomplete="off" style="flex:1">
@@ -3757,7 +3820,9 @@ function editTags(id) {
     try {
       await window.api.setTags(id, tags);
       fullMeta.delete(id);
+      if (miss) setLib(await window.api.getLibrary());
       closeModal();
+      if (miss) render(true);
       toast('Etiquetas guardadas', 'ok');
     } catch (e) { toast(errText(e), 'error'); }
   });
@@ -4351,10 +4416,14 @@ document.addEventListener('click', async (e) => {
   }
   const cr = t.closest('[data-coll-ranked]');
   if (cr && S.collEdit) { S.collEdit.ranked = cr.dataset.collRanked === '1'; paintCollectionEdit(); return; }
-  const ca = t.closest('[data-coll-add], [data-coll-remove], [data-coll-move]');
+  const ca = t.closest('[data-coll-add], [data-coll-add-tmdb], [data-coll-remove], [data-coll-move]');
   if (ca && S.collEdit) {
     const e = S.collEdit;
     if (ca.dataset.collAdd) e.items.push(ca.dataset.collAdd);
+    else if (ca.dataset.collAddTmdb) {
+      const r = e.tmdb?.results.find(x => x.key === ca.dataset.collAddTmdb);
+      if (r) { e.extra = { ...(e.extra || {}), [r.key]: r }; e.items.push(r.key); }
+    }
     else if (ca.dataset.collRemove) e.items = e.items.filter(id => id !== ca.dataset.collRemove);
     else { const [i, d] = ca.dataset.collMove.split(':').map(Number); const j = i + d; if (j >= 0 && j < e.items.length) [e.items[i], e.items[j]] = [e.items[j], e.items[i]]; }
     paintCollectionEdit();
@@ -4470,7 +4539,7 @@ document.addEventListener('input', (e) => {
     const k = { collName: 'name', collDesc: 'description', collSearch: 'q' }[e.target.id];
     S.collEdit[k] = e.target.value;
     // el nombre y la descripción no cambian nada más que el botón; la búsqueda, los resultados
-    if (k === 'q') { clearTimeout(collTimer); collTimer = setTimeout(paintCollectionEdit, 150); }
+    if (k === 'q') { clearTimeout(collTimer); collTimer = setTimeout(() => { paintCollectionEdit(); searchCollTmdb(); }, 350); }
     else { const b = $('[data-action="coll-save"]'); if (b) b.disabled = S.collEdit.items.length < 2 || !S.collEdit.name.trim(); }
     return;
   }

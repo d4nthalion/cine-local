@@ -18,6 +18,10 @@ import com.cinelocal.android.ui.fraction
 import com.cinelocal.android.ui.fmtLeft
 import com.cinelocal.android.ui.lbOf
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.graphics.graphicsLayer
+import com.cinelocal.android.ui.components.RequestSheet
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,7 +101,9 @@ data class Coll(
     val id: String, val name: String, val description: String, val poster: String?, val backdrop: String?,
     val films: List<Title>, val custom: Boolean, val createdBy: String? = null, val createdAt: Long = 0,
     /** «Top»: un ranking, en su orden */
-    val ranked: Boolean = false
+    val ranked: Boolean = false,
+    /** los que aún no están en la biblioteca (sólo las de los administradores) y el orden de todos (ids y claves de TMDB) */
+    val missing: List<CineServer.Missing> = emptyList(), val order: List<String> = emptyList()
 )
 
 /** Saga de TMDB con las películas que tienes de ella (2 o más), por año */
@@ -122,22 +128,28 @@ fun customCollectionsOf(colls: List<CineServer.Coll>, titles: List<Title>): List
     val byId = titles.associateBy { it.id }
     return colls.mapNotNull { c ->
         val films = c.items.mapNotNull { byId[it] }
-        if (films.isEmpty()) null
+        // los que faltan, si el servidor no los ha cambiado ya por el de la biblioteca
+        val missing = c.missing.filter { m -> m.key in c.items && byId[m.key] == null }
+        if (films.isEmpty() && missing.isEmpty()) null
         else Coll(
-            c.id, c.name, c.description, c.poster ?: films.firstNotNullOfOrNull { it.meta?.poster }, c.backdrop ?: films.firstNotNullOfOrNull { it.meta?.backdrop },
-            films, custom = true, createdBy = c.createdBy, createdAt = c.createdAt, ranked = c.ranked
+            c.id, c.name, c.description,
+            c.poster ?: films.firstNotNullOfOrNull { it.meta?.poster } ?: missing.firstNotNullOfOrNull { it.poster },
+            c.backdrop ?: films.firstNotNullOfOrNull { it.meta?.backdrop } ?: missing.firstNotNullOfOrNull { it.backdrop },
+            films, custom = true, createdBy = c.createdBy, createdAt = c.createdAt, ranked = c.ranked,
+            missing = missing, order = c.items.filter { it in byId || missing.any { m -> m.key == it } }
         )
     }
 }
 
 private fun Saga.asColl() = Coll(id.toString(), name, "", poster, films.firstNotNullOfOrNull { it.meta?.backdrop }, films, custom = false)
 
-private fun filmsLabel(films: List<Title>): String {
-    val movies = films.count { it.isMovie }
-    val series = films.size - movies
+private fun filmsLabel(films: List<Title>, missing: List<CineServer.Missing> = emptyList()): String {
+    val movies = films.count { it.isMovie } + missing.count { it.type == "movie" }
+    val series = films.size + missing.size - movies
     return listOfNotNull(
         movies.takeIf { it > 0 }?.let { if (it == 1) "1 película" else "$it películas" },
-        series.takeIf { it > 0 }?.let { if (it == 1) "1 serie" else "$it series" }
+        series.takeIf { it > 0 }?.let { if (it == 1) "1 serie" else "$it series" },
+        missing.size.takeIf { it > 0 }?.let { "$it que no tienes" }
     ).joinToString(" · ")
 }
 
@@ -184,14 +196,14 @@ fun CollCard(c: Coll, progress: Map<String, Progress>, width: Dp?, note: String?
                 "COLECCIÓN", Modifier.padding(6.dp).background(BrandGradientH, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp
             )
-            if (seen == c.films.size) Box(
+            if (c.films.isNotEmpty() && seen == c.films.size) Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).background(CL.accent, CircleShape),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Rounded.Check, "Todo visto", Modifier.size(14.dp), tint = CL.onAccent) }
         }
         Text(c.name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
-            note ?: (filmsLabel(c.films) + if (seen in 1 until c.films.size) " · $seen ${if (seen == 1) "vista" else "vistas"}" else ""),
+            note ?: (filmsLabel(c.films, c.missing) + if (seen in 1 until c.films.size) " · $seen ${if (seen == 1) "vista" else "vistas"}" else ""),
             style = MaterialTheme.typography.labelMedium, color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -239,7 +251,7 @@ fun CollWideCard(c: Coll, onClick: () -> Unit) {
         Artwork(c.backdrop ?: c.films.firstNotNullOfOrNull { it.meta?.backdrop }, c.name, null, Modifier.fillMaxSize(), placeholderSize = 14)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to CL.bg.copy(alpha = .88f), 0.55f to CL.bg.copy(alpha = .55f), 1f to CL.bg.copy(alpha = .25f))))
         Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)) {
-            val posters = c.films.mapNotNull { it.meta?.poster }.take(3)
+            val posters = (c.films.mapNotNull { it.meta?.poster } + c.missing.mapNotNull { it.poster }).take(3)
             Box(Modifier.size(width = (46 + 28 * (posters.size - 1).coerceAtLeast(0)).dp, height = 69.dp)) {
                 posters.forEachIndexed { i, p ->
                     Box(
@@ -252,7 +264,7 @@ fun CollWideCard(c: Coll, onClick: () -> Unit) {
         Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 120.dp, bottom = 14.dp)) {
             Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(filmsLabel(c.films), c.description).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 2.dp),
+                listOf(filmsLabel(c.films, c.missing), c.description).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFFD4D4DE), maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
@@ -318,6 +330,10 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
     val progress by repo.progress.flow.collectAsStateWithLifecycle()
     val lbById by repo.lbById.collectAsStateWithLifecycle()
     val dla = rememberDlActions()
+    val me by repo.me.collectAsStateWithLifecycle()
+    // por su clave: al cambiar las etiquetas llega la colección nueva y se ven ya
+    var opened by remember { mutableStateOf<String?>(null) }
+    var tagging by remember { mutableStateOf<String?>(null) }
     val films = c.films
     val seen = films.count { isWatched(it, progress) }
     fun started(t: Title) = if (t.isMovie) progress[t.item.path]?.let { !it.watched && it.pos > 0 } == true
@@ -325,10 +341,10 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
     val next = films.firstOrNull(::started) ?: films.firstOrNull { !isWatched(it, progress) }
     val years = films.mapNotNull { it.year }
     val meta = listOfNotNull(
-        if (c.ranked) "Top ${films.size}" else null,
+        if (c.ranked) "Top ${films.size + c.missing.size}" else null,
         years.takeIf { it.isNotEmpty() }?.let { if (it.min() == it.max()) "${it.min()}" else "${it.min()}–${it.max()}" },
-        filmsLabel(films),
-        if (seen == films.size) "Las has visto todas" else if (seen > 0) "Has visto $seen" else null,
+        filmsLabel(films, c.missing),
+        if (films.isNotEmpty() && seen == films.size) (if (c.missing.isEmpty()) "Las has visto todas" else "Has visto todas las que tienes") else if (seen > 0) "Has visto $seen" else null,
         c.createdBy?.let { "por $it" }
     ).joinToString(" · ")
     LazyVerticalGrid(
@@ -362,7 +378,7 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
                     Text(c.name, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 34.sp), color = CL.text)
                     Text(meta, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = Color(0xFFB4B4C3))
                     if (c.description.isNotBlank()) Text(c.description, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp), color = Color(0xFFD4D4DE))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (films.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val t = next ?: films.first()
                         val label = when {
                             next == null -> "Volver a ver: ${t.name}"
@@ -379,7 +395,18 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
                 }
             }
         }
-        itemsIndexed(films, key = { _, t -> t.id }) { i, t ->
+        // en su orden, con los que aún no hay en su sitio («No la tienes»: tocarlos abre su ficha de TMDB para pedirlos)
+        val cells: List<Any> = if (c.order.isEmpty()) films else c.order.mapNotNull { k -> films.firstOrNull { it.id == k } ?: c.missing.firstOrNull { it.key == k } }
+        itemsIndexed(cells, key = { _, x -> if (x is Title) x.id else (x as CineServer.Missing).key }) { i, x ->
+            if (x is CineServer.Missing) {
+                com.cinelocal.android.ui.components.MissingCard(
+                    com.cinelocal.android.core.LbEntry("tmdb:${x.tmdb}", com.cinelocal.android.core.LbFilm(x.title, x.year), x.tmdb, x.poster, x.title), null,
+                    tags = x.tags, sub = listOfNotNull(if (c.ranked) "#${i + 1}" else null, x.year?.toString(), if (x.type == "series") "Serie" else null).joinToString(" · "),
+                    onLongClick = if (me?.admin == true) ({ tagging = x.key }) else null
+                ) { opened = x.key }
+                return@itemsIndexed
+            }
+            val t = x as Title
             val p = progress[t.item.path]
             val sub = listOfNotNull(
                 if (c.ranked) "#${i + 1}" else null,
@@ -396,6 +423,18 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
             ) { nav.detail(t.id) }
         }
     }
+    opened?.let { k -> c.missing.firstOrNull { it.key == k } }?.let { m ->
+        val canTag = me?.admin == true
+        if (m.type == "movie") RequestSheet(
+            com.cinelocal.android.core.OnlineSearch.entryFor(m.tmdb, m.title, null, m.year, m.poster, lbById[m.tmdb]), nav,
+            tags = m.tags, onEditTags = if (canTag) ({ tagging = m.key }) else null
+        ) { opened = null }
+        else SeriesRequestDialog(
+            com.cinelocal.android.data.Tmdb.SearchResult(m.tmdb, m.title, null, m.year, m.poster, m.overview), false,
+            tags = m.tags, onEditTags = if (canTag) ({ tagging = m.key }) else null
+        ) { opened = null }
+    }
+    tagging?.let { k -> c.missing.firstOrNull { it.key == k } }?.let { m -> TagsDialog(m.key, m.tags) { tagging = null } }
 }
 
 /** Ocupa también el margen lateral de la cuadrícula (para el fondo de la cabecera) */

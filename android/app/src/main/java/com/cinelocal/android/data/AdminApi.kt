@@ -147,9 +147,19 @@ class AdminApi(private val sv: CineServer) {
     // ---------------------------------------------------------------- colecciones
 
     /** [backdrop]: "" para el automático (el del primer título), null para no cambiarlo */
-    fun updateCollection(id: String, name: String?, items: List<String>?, description: String? = null, ranked: Boolean? = null, backdrop: String? = null) {
+    /** extra: lo que se enseña de los que no están en la biblioteca (por su clave de TMDB en items) */
+    fun updateCollection(
+        id: String, name: String?, items: List<String>?, description: String? = null, ranked: Boolean? = null, backdrop: String? = null,
+        extra: List<CineServer.Missing> = emptyList()
+    ) {
         sv.rawPost("/api/collections", buildJsonObject {
             put("op", "update"); put("id", id)
+            if (extra.isNotEmpty()) put("extra", JsonArray(extra.map { m ->
+                buildJsonObject {
+                    put("key", m.key); put("title", m.title); m.year?.let { put("year", it) }
+                    m.poster?.let { put("poster", it) }; m.backdrop?.let { put("backdrop", it) }; put("overview", m.overview.take(600))
+                }
+            }))
             name?.let { put("name", it) }; description?.let { put("description", it) }
             ranked?.let { put("ranked", it) }
             backdrop?.let { if (it.isEmpty()) put("backdrop", kotlinx.serialization.json.JsonNull) else put("backdrop", it) }
