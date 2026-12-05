@@ -65,7 +65,7 @@ import com.cinelocal.android.ui.theme.Display
 import com.cinelocal.android.ui.theme.TNUM
 import com.cinelocal.android.ui.theme.TextFont
 
-val cardShape = RoundedCornerShape(4.dp)
+val cardShape = RoundedCornerShape(8.dp)
 
 fun hue(s: String): Float {
     var h = 0L
@@ -195,12 +195,13 @@ fun MissingCard(e: LbEntry, width: Dp?, requested: Boolean = false, onClick: () 
             .semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }
             .posterHairline()
     ) {
-        Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.6f)
+        // como en la web: lo que no tienes, más oscuro y apagado, sin rótulo; sólo se avisa si ya la has pedido
+        Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
         if (e.film.watchlist) LbDots(5.dp, 2.dp, Modifier.align(Alignment.TopStart).padding(7.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
             LbBadge(e, Modifier.padding(start = 6.dp, bottom = 5.dp))
-            Box(Modifier.fillMaxWidth().height(22.dp).background(CL.veil(0.9f)), contentAlignment = Alignment.Center) {
-                Text(if (requested) "PEDIDA" else "NO LA TIENES", style = MaterialTheme.typography.labelSmall, color = if (requested) CL.accentText else CL.text2)
+            if (requested) Box(Modifier.fillMaxWidth().height(22.dp).background(CL.veil(0.9f)), contentAlignment = Alignment.Center) {
+                Text("PEDIDA", style = MaterialTheme.typography.labelSmall, color = CL.accentText)
             }
         }
     }
@@ -286,13 +287,3 @@ fun LazyListScope.section(
     }
 }
 
-/** Logotipo "CINELOCAL": CINE en blanco y LOCAL con el degradado de la marca, como en el escritorio */
-@Composable
-fun BrandLogo(modifier: Modifier = Modifier, small: Boolean = false) {
-    Row(modifier.semantics(mergeDescendants = true) { contentDescription = "CineLocal" }) {
-        val st = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.headlineSmall
-        Text("CINE", style = st, color = if (small) CL.text3 else CL.text)
-        if (small) Text("LOCAL", style = st, color = CL.text3)
-        else Text("LOCAL", style = st.copy(brush = BrandGradient))
-    }
-}

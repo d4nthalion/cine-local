@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.cinelocal.android.ui.theme.BrandGradientStrong
 import com.cinelocal.android.ui.theme.CL
 
-private val btnShape = RoundedCornerShape(4.dp)
+private val btnShape = RoundedCornerShape(8.dp)
+/** .btn-ghost de la web: gris translúcido, sin borde */
+private val ghost = Color(0x6B6E6E82)
+private val ghostPressed = Color(0x8C6E6E82)
 
 /** Botón principal: blanco con texto tinta (el .btn-primary del escritorio), 46 dp, sin ripple */
 @Composable
@@ -48,7 +51,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(46.dp)
+            .height(48.dp)
             .background(bg, btnShape)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
@@ -75,9 +78,9 @@ fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector?
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(46.dp)
+            .height(48.dp)
             .graphicsLayer { alpha = dim }
-            .background(BrandGradientStrong, btnShape)
+            .background(com.cinelocal.android.ui.theme.BrandGradient, btnShape)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
@@ -91,7 +94,7 @@ fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector?
     }
 }
 
-/** Botón secundario: bg3 con borde de 1 dp; overImage para usarlo encima de una imagen */
+/** Botón secundario: el .btn-ghost de la web (gris translúcido); vale igual encima de una imagen */
 @Composable
 fun SecondaryButton(
     text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true,
@@ -99,15 +102,13 @@ fun SecondaryButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val base = if (overImage) CL.bg3.copy(alpha = .55f) else CL.bg3.copy(alpha = .92f)
-    val bg by animateColorAsState(if (pressed) CL.bg4 else base, tween(90), label = "bg")
+    val bg by animateColorAsState(if (pressed) ghostPressed else ghost, tween(90), label = "bg")
     val fg = if (enabled) CL.text else CL.text4
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(46.dp)
+            .height(48.dp)
             .background(bg, btnShape)
-            .border(1.dp, if (enabled) CL.lineStrong else CL.line, btnShape)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center,
@@ -130,15 +131,25 @@ fun TextAction(text: String, color: Color = CL.text2, modifier: Modifier = Modif
     ) { Text(text, style = MaterialTheme.typography.labelLarge, color = color) }
 }
 
-/** Icono con etiqueta debajo (patrón "Watchlist / Vista") */
+/**
+ * Botón redondo con su nombre debajo (los .round-btn de la ficha en la web): círculo de 46 dp con borde blanco
+ * translúcido; [on] (en la watchlist, vista…) lo rellena con el degradado de la marca.
+ */
 @Composable
-fun ActionIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ActionIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) {
     Column(
-        modifier.width(64.dp).heightIn(min = 52.dp).tapFade(onClick = onClick).padding(vertical = 4.dp),
+        modifier.width(72.dp).heightIn(min = 52.dp).tapFade(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = CL.text)
+        val shape = androidx.compose.foundation.shape.CircleShape
+        Box(
+            Modifier.size(46.dp).then(
+                if (on) Modifier.background(com.cinelocal.android.ui.theme.BrandGradient, shape)
+                else Modifier.background(Color(0x8014141C), shape).border(2.dp, Color(0x73FFFFFF), shape)
+            ),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, Modifier.size(22.dp), tint = Color.White) }
         Spacer(Modifier.height(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = CL.text2, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }

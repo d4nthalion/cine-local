@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import com.cinelocal.android.ui.components.MenuButton
 import com.cinelocal.android.ui.components.ScanRefreshBox
 import com.cinelocal.android.ui.components.TextTabs
+import com.cinelocal.android.ui.components.PillChips
 import com.cinelocal.android.ui.theme.TNUM
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,7 +101,7 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
             } else EmptyState("Nada por aquí", "No hay ${kind.title.lowercase()} en la biblioteca.")
             return
         }
-        TextTabs(
+        PillChips(
             seenTabs.map { it.label }, seenTabs.indexOf(seen).coerceAtLeast(0), { seen = seenTabs[it] },
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         )

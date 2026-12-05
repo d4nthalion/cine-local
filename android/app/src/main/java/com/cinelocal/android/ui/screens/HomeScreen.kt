@@ -334,7 +334,7 @@ private fun Hero(t: Title, inWatchlist: Boolean, listState: LazyListState, nav: 
                 style = MaterialTheme.typography.bodyMedium, color = CL.text, textAlign = TextAlign.Center
             )
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionIcon(if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", onClick = onToggleWatchlist)
+                ActionIcon(if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWatchlist, onClick = onToggleWatchlist)
                 PrimaryButton("Reproducir", Modifier.widthIn(min = 132.dp), Icons.Rounded.PlayArrow) { nav.play(t.id) }
                 ActionIcon(Icons.Outlined.Info, "Info") { nav.detail(t.id) }
             }

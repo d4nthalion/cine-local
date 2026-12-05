@@ -30,39 +30,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.cinelocal.android.ui.theme.BrandGradientH
+import com.cinelocal.android.ui.theme.BrandGradient
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.cinelocal.android.ui.theme.CL
 import com.cinelocal.android.ui.theme.Dur
 import com.cinelocal.android.ui.theme.EaseEmphasized
 
-data class NavTab(val route: String, val label: String, val icon: ImageVector, val iconSelected: ImageVector)
+data class NavTab(val route: String, val label: String, val icon: ImageVector, val iconSelected: ImageVector, val badge: Int = 0)
 
-/** Barra inferior propia: iconos contorneados/rellenos y una barra de 16×2 dp con el degradado de la marca que se desliza */
+/**
+ * Barra inferior: las secciones de la barra de arriba de la web (Inicio, Películas, Series, Listas) y "Más".
+ * La pestaña marcada va en blanco con su icono relleno; las demás en gris. [badge]: un número con el degradado.
+ */
 @Composable
 fun BottomNav(tabs: List<NavTab>, selected: String?, onSelect: (NavTab) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(CL.bg.copy(alpha = .96f)).windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(Modifier.fillMaxWidth().background(CL.bg.copy(alpha = .97f)).windowInsetsPadding(WindowInsets.navigationBars)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(CL.line))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp)) {
-            val idx = tabs.indexOfFirst { it.route == selected }.coerceAtLeast(0)
-            val cell = maxWidth / tabs.size
-            val x by animateDpAsState(cell * idx + (cell - 16.dp) / 2, tween(Dur.base, easing = EaseEmphasized), label = "navX")
-            Row(Modifier.fillMaxWidth().fillMaxHeight().selectableGroup()) {
-                for (t in tabs) {
-                    val sel = t.route == selected
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(t) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        val c = if (sel) CL.text else CL.text3
+        Row(Modifier.fillMaxWidth().height(62.dp).selectableGroup()) {
+            for (t in tabs) {
+                val sel = t.route == selected
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(t) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    val c = if (sel) CL.text else CL.text3
+                    Box {
                         Icon(if (sel) t.iconSelected else t.icon, null, Modifier.size(24.dp), tint = c)
-                        Spacer(Modifier.height(4.dp))
-                        Text(t.label, style = MaterialTheme.typography.labelMedium, color = c, maxLines = 1)
+                        if (t.badge > 0) Box(
+                            Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp)
+                                .defaultMinSize(minWidth = 17.dp).height(17.dp)
+                                .background(BrandGradient, RoundedCornerShape(9.dp)).padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(if (t.badge > 9) "9+" else "${t.badge}", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp), color = CL.onAccent) }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium), color = c, maxLines = 1)
                 }
             }
-            Box(Modifier.offset(x = x).width(16.dp).height(2.dp).background(BrandGradientH))
         }
     }
 }

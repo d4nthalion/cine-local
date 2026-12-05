@@ -238,6 +238,27 @@ class CineServer(url: String, private val token: String = "", private val http: 
             .map { Tmdb.SearchResult(it.id, it.title, it.originalTitle, it.year?.toIntOrNull(), it.poster, null) }
     }
 
+    /** Una película o serie en la que ha trabajado una persona (TMDB, a través del servidor) */
+    @Serializable data class Credit(
+        val id: Int, val title: String = "", val year: Int? = null, val poster: String? = null,
+        val character: String? = null, val popularity: Double = 0.0, val votes: Int = 0
+    )
+    /** Ficha de una persona: biografía y lo que ha dirigido (films), interpretado (acted) y los ids de sus series (shows) */
+    @Serializable data class PersonInfo(
+        val id: Int, val name: String = "", val bio: String? = null, val photo: String? = null,
+        val birthday: String? = null, val deathday: String? = null, val place: String? = null, val department: String? = null, val gender: Int = 0,
+        val films: List<Credit> = emptyList(), val acted: List<Credit> = emptyList(), val shows: List<Int> = emptyList()
+    )
+    @Serializable private data class FoundId(val id: Int? = null)
+
+    /** Busca a la persona por su nombre (los repartos no llevan el id) y trae su ficha; null si TMDB no la conoce */
+    fun person(name: String, id: Int? = null): PersonInfo? {
+        val pid = id ?: json.decodeFromString<FoundId>(get("/api/person-find?name=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))).id ?: return null
+        val body = get("/api/person/$pid")
+        if (body.trim() == "null") return null
+        return json.decodeFromString<PersonInfo>(body)
+    }
+
     private fun get(path: String) = request(Request.Builder().url(base + path).get().auth().build())
 
     fun identify(itemId: String, tmdbId: Int) {

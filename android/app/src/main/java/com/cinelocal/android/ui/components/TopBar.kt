@@ -21,10 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,20 +58,18 @@ fun MainTopBar(nav: Nav, bgAlpha: Float = 1f, compactLogo: Boolean = false) {
             .background(CL.bg.copy(alpha = bgAlpha))
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BrandLogo(small = compactLogo)
             Spacer(Modifier.weight(1f))
+            // como la cabecera de la web: buscar y avisos; escanear es deslizar hacia abajo y Ajustes está en "Más"
             if (status.scanning) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CL.text2, trackColor = Color.Transparent)
                 }
-            } else {
-                BarIcon(Icons.Rounded.Refresh, "Volver a escanear") { repo.scan() }
             }
-            BarIcon(Icons.Rounded.Search, "Buscar", onClick = nav::search)
             DownloadsIcon(nav)
+            BarIcon(Icons.Rounded.Search, "Buscar", onClick = nav::search)
             BellIcon(nav)
-            BarIcon(Icons.Rounded.Settings, "Ajustes", onClick = nav::settings)
         }
         OfflineBanner()
         if (status.metaTotal > 0) {
@@ -96,7 +92,7 @@ private fun BellIcon(nav: Nav) {
     val unread = notifs?.let { n -> n.items.count { it.at > n.seenAt } } ?: 0
     Box {
         BarIcon(Icons.Rounded.Notifications, if (unread > 0) "Notificaciones, $unread sin ver" else "Notificaciones", onClick = nav::notifications)
-        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp).size(8.dp).background(CL.accent, CircleShape))
+        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp).size(8.dp).background(com.cinelocal.android.ui.theme.BrandGradient, CircleShape))
     }
 }
 

@@ -8,13 +8,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
@@ -84,25 +82,25 @@ val BrandGradientV: Brush = Brush.verticalGradient(listOf(CL.gradStart, CL.gradE
 /** Degradado hondo para botones con texto blanco */
 val BrandGradientStrong: Brush = Brush.linearGradient(listOf(CL.gradStrongStart, CL.gradStrongEnd))
 
-// Archivo es una fuente variable (ejes wght y wdth): cada familia fija la anchura
-// ExtraCondensed = 62, SemiCondensed = 87.5, normal = 100
-@OptIn(ExperimentalTextApi::class)
-private fun archivo(weight: Int, width: Float) = Font(
-    R.font.archivo_vf, FontWeight(weight),
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width))
+// Selawik: la letra libre de Microsoft con las mismas medidas que Segoe UI, la de la web y el escritorio
+// (Segoe UI Variable Display). No tiene 800: los titulares van en Bold, como Segoe en Windows.
+private val selawik = FontFamily(
+    Font(R.font.selawik_semilight, FontWeight.Light),
+    Font(R.font.selawik_regular, FontWeight.Normal),
+    Font(R.font.selawik_semibold, FontWeight.Medium),
+    Font(R.font.selawik_semibold, FontWeight.SemiBold),
+    Font(R.font.selawik_bold, FontWeight.Bold),
+    Font(R.font.selawik_bold, FontWeight.ExtraBold)
 )
 
-/** Cartel: títulos, cabeceras, logotipo, números del Top */
-val Display = FontFamily(archivo(600, 62f), archivo(700, 62f), archivo(800, 62f))
-/** Subtítulos: cabeceras de fila, nombres en tarjetas */
-val Semi = FontFamily(archivo(500, 87.5f), archivo(600, 87.5f), archivo(700, 87.5f))
+/** Títulos, cabeceras, logotipo, números del Top */
+val Display = selawik
+/** Cabeceras de fila, nombres en tarjetas */
+val Semi = selawik
 /** Texto corrido */
-val TextFont = FontFamily(archivo(400, 100f), archivo(500, 100f), archivo(600, 100f))
-/** Voz editorial */
-val Serif = FontFamily(
-    Font(R.font.instrument_serif_regular),
-    Font(R.font.instrument_serif_italic, style = FontStyle.Italic)
-)
+val TextFont = selawik
+/** Antes la voz editorial en serif; ahora la misma letra que el resto, como en la web */
+val Serif = selawik
 
 private fun style(
     family: FontFamily, weight: FontWeight, size: TextUnit, line: TextUnit, tracking: TextUnit = 0.sp,
@@ -114,22 +112,23 @@ private fun style(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 )
 
+// Tamaños de la web (styles.css) pasados a sp: h1 28/700, títulos de ficha 32, filas 17/700, texto 14, botones 16/650
 private val type = Typography(
-    displayLarge = style(Display, FontWeight.ExtraBold, 44.sp, 44.sp, (-0.5).sp),
-    displayMedium = style(Display, FontWeight.ExtraBold, 36.sp, 38.sp, (-0.25).sp),
+    displayLarge = style(Display, FontWeight.Bold, 40.sp, 44.sp, (-0.6).sp),
+    displayMedium = style(Display, FontWeight.Bold, 32.sp, 36.sp, (-0.5).sp),
     displaySmall = style(Display, FontWeight.Bold, 96.sp, 96.sp, (-2).sp),
-    headlineLarge = style(Display, FontWeight.Bold, 32.sp, 34.sp),
-    headlineMedium = style(Serif, FontWeight.Normal, 28.sp, 32.sp, italic = true),
-    headlineSmall = style(Display, FontWeight.SemiBold, 24.sp, 28.sp, 0.2.sp),
-    titleLarge = style(Semi, FontWeight.Bold, 19.sp, 24.sp, (-0.1).sp),
-    titleMedium = style(Semi, FontWeight.SemiBold, 16.sp, 21.sp),
-    titleSmall = style(Serif, FontWeight.Normal, 20.sp, 26.sp, italic = true),
-    bodyLarge = style(TextFont, FontWeight.Normal, 15.sp, 23.sp, 0.1.sp),
-    bodyMedium = style(TextFont, FontWeight.Normal, 14.sp, 20.sp, 0.1.sp),
-    bodySmall = style(TextFont, FontWeight.Normal, 12.5.sp, 17.sp, 0.15.sp),
-    labelLarge = style(TextFont, FontWeight.SemiBold, 15.sp, 18.sp, 0.2.sp),
-    labelMedium = style(TextFont, FontWeight.Medium, 12.sp, 16.sp, 0.3.sp),
-    labelSmall = style(TextFont, FontWeight.SemiBold, 11.sp, 14.sp, 1.4.sp)
+    headlineLarge = style(Display, FontWeight.Bold, 28.sp, 32.sp, (-0.5).sp),
+    headlineMedium = style(Display, FontWeight.Bold, 24.sp, 29.sp, (-0.3).sp),
+    headlineSmall = style(Display, FontWeight.Bold, 20.sp, 25.sp),
+    titleLarge = style(Semi, FontWeight.Bold, 17.sp, 22.sp),
+    titleMedium = style(Semi, FontWeight.SemiBold, 15.sp, 20.sp),
+    titleSmall = style(Serif, FontWeight.SemiBold, 17.sp, 23.sp),
+    bodyLarge = style(TextFont, FontWeight.Normal, 15.sp, 22.sp),
+    bodyMedium = style(TextFont, FontWeight.Normal, 14.sp, 20.sp),
+    bodySmall = style(TextFont, FontWeight.Normal, 12.5.sp, 17.sp),
+    labelLarge = style(TextFont, FontWeight.SemiBold, 16.sp, 20.sp),
+    labelMedium = style(TextFont, FontWeight.SemiBold, 12.sp, 16.sp),
+    labelSmall = style(TextFont, FontWeight.Bold, 11.sp, 14.sp, 0.9.sp)
 )
 
 /** Cifras tabulares: tiempos, contadores y notas que no bailan */
@@ -159,10 +158,10 @@ private val scheme = darkColorScheme(
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
     medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(12.dp)
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 @Composable

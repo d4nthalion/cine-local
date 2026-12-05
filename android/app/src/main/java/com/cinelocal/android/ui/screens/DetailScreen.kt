@@ -79,6 +79,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -221,13 +223,13 @@ fun DetailScreen(id: String, nav: Nav) {
                     DownloadButton(t, dlIndex, dla, Modifier.padding(top = 10.dp))
 
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist") { repo.toggleWatchlist(t) }
-                        ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Listas") { showLists = true }
+                        ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWl) { repo.toggleWatchlist(t) }
+                        ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Listas", on = inLists) { showLists = true }
                         val paths = if (t.isMovie) listOf(t.item.path) else t.item.episodes.map { it.path }
-                        ActionIcon(if (watched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircleOutline, "Vista") {
+                        ActionIcon(Icons.Rounded.Check, "Vista", on = watched) {
                             repo.markWatched(paths, !watched)
                         }
-                        if (canPlayFromStart) ActionIcon(Icons.Rounded.Replay, "Desde el principio", Modifier.width(112.dp)) { playFromStart() }
+                        if (canPlayFromStart) ActionIcon(Icons.Rounded.Replay, "Desde 0") { playFromStart() }
                     }
 
                     m?.tagline?.takeIf { it.isNotBlank() }?.let {
@@ -236,7 +238,7 @@ fun DetailScreen(id: String, nav: Nav) {
                     Overview(m?.overview ?: "Sin sinopsis.", Modifier.padding(top = if (m?.tagline.isNullOrBlank()) 20.dp else 10.dp))
                     if (m?.director != null || m?.creators != null) {
                         Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            m.director?.let { Credit("DIRECCIÓN", it) }
+                            m.director?.let { Credit("DIRECCIÓN", it) { name -> nav.director(name) } }
                             m.creators?.let { Credit("CREADA POR", it) }
                         }
                     }
@@ -251,7 +253,7 @@ fun DetailScreen(id: String, nav: Nav) {
                 item(key = "castH") { BlockTitle("Reparto") }
                 item(key = "cast") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(m.cast) { c -> CastCard(c.name, c.character, c.photo) }
+                        items(m.cast) { c -> CastCard(c.name, c.character, c.photo) { nav.person(c.name) } }
                     }
                 }
             }
@@ -535,10 +537,21 @@ private fun Overview(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Credit(label: String, value: String) {
+private fun Credit(label: String, value: String, onName: ((String) -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = CL.text3)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = CL.text)
+        if (onName == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = CL.text)
+        // cada nombre se puede tocar: lleva a su página (como en la web)
+        else Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val names = value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            names.forEachIndexed { i, n ->
+                Text(
+                    n, Modifier.tapFade { onName(n) }.padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = CL.text
+                )
+                if (i < names.lastIndex) Text(",  ", Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = CL.text3)
+            }
+        }
     }
 }
 
@@ -548,20 +561,23 @@ private fun BlockTitle(text: String) = Text(
     style = MaterialTheme.typography.titleLarge, color = CL.text
 )
 
-/** Retrato 2:3 de reparto; sin foto, las iniciales */
+/** Reparto: foto redonda (o las iniciales), nombre y personaje; al tocarlo, su página con lo que ha hecho */
 @Composable
-private fun CastCard(name: String, character: String?, photo: String?) {
-    Column(Modifier.width(76.dp)) {
-        val box = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()
+private fun CastCard(name: String, character: String?, photo: String?, onClick: () -> Unit) {
+    Column(
+        Modifier.width(80.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { role = Role.Button },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val box = Modifier.size(72.dp).clip(CircleShape)
         if (photo != null) Artwork(photo, name, null, box, placeholderSize = 14)
         else Box(box.background(CL.bg3), contentAlignment = Alignment.Center) {
             Text(
                 name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase(),
-                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp), color = CL.text3
+                style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp), color = CL.text2
             )
         }
-        Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        character?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        character?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
     }
 }
 

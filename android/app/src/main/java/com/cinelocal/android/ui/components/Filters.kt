@@ -40,51 +40,90 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cinelocal.android.ui.theme.BrandGradientH
 import com.cinelocal.android.ui.theme.CL
 import com.cinelocal.android.ui.theme.Dur
 import com.cinelocal.android.ui.theme.EaseEmphasized
 import com.cinelocal.android.ui.theme.TNUM
 
-/** Pestañas de texto con una barra de 2 dp con el degradado de la marca que se desliza bajo la elegida */
+/**
+ * Pestañas como los .gchip de la web: texto gris y la elegida en blanco sobre una píldora rgba(255,255,255,.12).
+ * Si no caben, quien la usa la mete en una fila que se desliza.
+ */
 @Composable
 fun TextTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, counts: List<Int>? = null) {
-    val density = LocalDensity.current
-    // posición y ancho del texto de cada pestaña, en dp, relativos a la fila
-    val pos = remember { mutableStateMapOf<Int, Pair<Dp, Dp>>() }
-    val target = pos[selected]
-    val x by animateDpAsState(target?.first ?: 0.dp, tween(Dur.base, easing = EaseEmphasized), label = "tabX")
-    val w by animateDpAsState(target?.second ?: 0.dp, tween(Dur.base, easing = EaseEmphasized), label = "tabW")
-    Box(modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            options.forEachIndexed { i, label ->
-                val sel = i == selected
+    Row(
+        modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { i, label ->
+            val sel = i == selected
+            val bg by animateColorAsState(if (sel) GchipOn else Color.Transparent, tween(Dur.fast), label = "gchip")
+            Row(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(i) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(i) }
-                        .onGloballyPositioned { c ->
-                            with(density) { pos[i] = c.positionInParent().x.toDp() to c.size.width.toDp() }
-                        },
+                    Modifier.background(bg, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) CL.text else CL.text3, maxLines = 1)
+                    Text(
+                        label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal),
+                        color = if (sel) CL.text else CL.text2, maxLines = 1
+                    )
                     counts?.getOrNull(i)?.let {
                         Text(
-                            " $it", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM),
-                            color = CL.text3, modifier = Modifier.padding(start = 2.dp)
+                            " · $it", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TNUM),
+                            color = if (sel) CL.text2 else CL.text3
                         )
                     }
                 }
             }
         }
-        if (target != null) Box(
-            Modifier.align(Alignment.BottomStart).padding(bottom = 6.dp).offset(x = x).width(w).height(2.dp).background(BrandGradientH)
-        )
     }
 }
+
+/** Píldoras de filtro (.chip de la web): 34 dp, borde fino, la elegida blanca con texto negro */
+@Composable
+fun PillChips(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        options.forEachIndexed { i, label -> PillChip(label, i == selected) { onSelect(i) } }
+    }
+}
+
+@Composable
+fun PillChip(label: String, on: Boolean, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (on) Color.White else ChipBg, tween(Dur.fast), label = "chipBg")
+    Box(
+        Modifier.heightIn(min = 48.dp).selectable(on, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.height(34.dp).background(bg, RoundedCornerShape(50)).border(1.dp, if (on) Color.White else CL.line, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), color = if (on) Color.Black else CL.text2, maxLines = 1)
+        }
+    }
+}
+
+private val ChipBg = Color(0x0AFFFFFF)
+
+/** Fondo de la pestaña elegida (.gchip.on de la web) */
+val GchipOn = Color(0x1FFFFFFF)
 
 private val menuShape = RoundedCornerShape(8.dp)
 
@@ -120,10 +159,11 @@ fun MenuButton(label: String, value: String, options: List<String>, selected: In
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.height(36.dp)
-                .border(1.dp, CL.lineStrong, RoundedCornerShape(4.dp))
+            Modifier.height(34.dp)
+                .background(ChipBg, RoundedCornerShape(50))
+                .border(1.dp, CL.line, RoundedCornerShape(50))
                 .tapFade { open = true }
-                .padding(start = 12.dp, end = 6.dp),
+                .padding(start = 14.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = CL.text3)

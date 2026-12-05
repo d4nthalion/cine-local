@@ -616,6 +616,8 @@ class Repository(private val context: Context) {
         server().requestOp(op, id, status, reply)
         loadServerExtras()
     }
+    /** Ficha de una persona (actor o director) con su filmografía; sólo con el servidor (él tiene la clave de TMDB) */
+    suspend fun person(name: String, id: Int? = null) = withContext(Dispatchers.IO) { server().person(name, id) }
     suspend fun access(days: Int, user: String, type: String) = withContext(Dispatchers.IO) { server().access(days, user, type) }
     /** Búsqueda en TMDB a través del servidor (no hace falta clave en el móvil) */
     suspend fun searchServer(type: String, query: String, year: Int?) = withContext(Dispatchers.IO) { server().searchMeta(type, query, year) }

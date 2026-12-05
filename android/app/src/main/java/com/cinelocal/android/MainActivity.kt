@@ -71,11 +71,14 @@ import com.cinelocal.android.ui.screens.ListsScreen
 import com.cinelocal.android.ui.screens.DetailScreen
 import com.cinelocal.android.ui.screens.DownloadsScreen
 import com.cinelocal.android.ui.screens.HomeScreen
+import com.cinelocal.android.ui.screens.MoreScreen
+import com.cinelocal.android.ui.screens.PersonScreen
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Menu
 import com.cinelocal.android.ui.screens.SearchScreen
 import com.cinelocal.android.ui.screens.SettingsScreen
 import com.cinelocal.android.ui.screens.WatchlistScreen
 import com.cinelocal.android.ui.screens.AccessScreen
-import com.cinelocal.android.ui.screens.DirectorScreen
 import com.cinelocal.android.ui.screens.DirectorsScreen
 import com.cinelocal.android.ui.screens.MovieTabs
 import com.cinelocal.android.ui.screens.NotificationsScreen
@@ -149,6 +152,8 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun collection(id: String) = nav.navigate("collection/" + android.net.Uri.encode(id))
     fun directors() = nav.navigate("directors") { launchSingleTop = true }
     fun director(name: String) = nav.navigate("director/" + android.net.Uri.encode(name))
+    /** Actor o actriz: su filmografía (como en la web) */
+    fun person(name: String) = nav.navigate("person/" + android.net.Uri.encode(name))
     fun notifications() = nav.navigate("notifications") { launchSingleTop = true }
     fun requests() = nav.navigate("requests") { launchSingleTop = true }
     fun access() = nav.navigate("access") { launchSingleTop = true }
@@ -164,15 +169,19 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
         ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit))
 }
 
-private val tabs = listOf(
+private fun tabsFor(more: Int) = listOf(
     NavTab("home", "Inicio", Icons.Outlined.Home, Icons.Filled.Home),
     NavTab("movies", "Películas", Icons.Outlined.Movie, Icons.Filled.Movie),
     NavTab("series", "Series", Icons.Outlined.Tv, Icons.Filled.Tv),
-    NavTab("collections", "Colecciones", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
-    NavTab("list", "Listas", Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark)
+    NavTab("list", "Listas", Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark),
+    NavTab("more", "Más", Icons.Outlined.Menu, Icons.Filled.Menu, badge = more)
 )
-// Directores es una pestaña de Películas y Sagas, de Colecciones: con la barra de abajo y la sección marcada
-private val tabRoutes = tabs.map { it.route }.toSet() + "directors" + "sagas"
+// Las secciones de la barra de abajo y las pestañas que cuelgan de ellas (con la barra y la sección marcada)
+private val tabOf = mapOf(
+    "home" to "home", "movies" to "movies", "directors" to "movies", "series" to "series",
+    "list" to "list", "collections" to "list", "sagas" to "list", "more" to "more"
+)
+private val tabRoutes = tabOf.keys
 private fun isTab(e: NavBackStackEntry) = e.destination.route in tabRoutes
 
 @Composable
@@ -185,6 +194,8 @@ private fun App() {
     val snackbar = remember { SnackbarHostState() }
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    // número en "Más": peticiones pendientes (sólo los administradores las tienen)
+    val pendingReqs by repo.pendingRequests.collectAsStateWithLifecycle()
 
     // abrir una pantalla pedida desde fuera (notificación de descargas)
     val pending by MainActivity.pendingRoute.collectAsStateWithLifecycle()
@@ -225,7 +236,7 @@ private fun App() {
             }
         },
         bottomBar = {
-            if (route in tabRoutes) BottomNav(tabs, when (route) { "directors" -> "movies"; "sagas" -> "collections"; else -> route }) { nav.tab(it.route) }
+            if (route in tabRoutes) BottomNav(tabsFor(pendingReqs), tabOf[route]) { nav.tab(it.route) }
         }
     ) { pad ->
         NavHost(
@@ -250,9 +261,11 @@ private fun App() {
             }
         ) {
             composable("home") { HomeScreen(nav) }
+            composable("more") { MoreScreen(nav) }
             composable("movies") { BrowseScreen(BrowseKind.MOVIES, nav, tabs = { MovieTabs(0, nav) }) }
             composable("directors") { DirectorsScreen(nav) }
-            composable("director/{name}") { entry -> DirectorScreen(entry.arguments?.getString("name").orEmpty(), nav) }
+            composable("director/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = true, nav) }
+            composable("person/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = false, nav) }
             composable("collections") { CollectionsScreen(nav) }
             composable("collection/{id}") { entry -> CollectionScreen(entry.arguments?.getString("id").orEmpty(), nav) }
             composable("sagas") { SagasScreen(nav) }
