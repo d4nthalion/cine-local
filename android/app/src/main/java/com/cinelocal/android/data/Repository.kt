@@ -631,6 +631,12 @@ class Repository(private val context: Context) {
     suspend fun person(name: String, id: Int? = null) = withContext(Dispatchers.IO) { server().person(name, id) }
     suspend fun access(days: Int, user: String, type: String) = withContext(Dispatchers.IO) { server().access(days, user, type) }
     /** Búsqueda en TMDB a través del servidor (no hace falta clave en el móvil) */
+    /** Ficha de TMDB de algo que no tienes (con CineLocal Server); null sin servidor o si falla */
+    suspend fun tmdbTitle(type: String, id: Int): com.cinelocal.android.core.Meta? = if (!settings.value.server) null else withContext(Dispatchers.IO) {
+        runCatching { titleJson.decodeFromString<com.cinelocal.android.core.Meta>(server().rawGet("/api/title/$type/$id")) }.getOrNull()
+    }
+    private val titleJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+
     suspend fun searchServer(type: String, query: String, year: Int?) = withContext(Dispatchers.IO) { server().searchMeta(type, query, year) }
 
     suspend fun testNtfy(s: Settings) = withContext(Dispatchers.IO) {
