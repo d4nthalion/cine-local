@@ -96,7 +96,9 @@ fun ago(ts: Long): String {
 /** Pestañas Películas · Directores, arriba de las dos pantallas */
 @Composable
 fun MovieTabs(selected: Int, nav: Nav) {
-    TextTabs(listOf("Películas", "Directores"), selected, { i -> if (i != selected) { if (i == 1) nav.directors() else nav.back() } }, Modifier.padding(horizontal = 16.dp))
+    TextTabs(listOf("Todas", "Estrenos", "Por año", "Directores", "Sagas"), selected, { i ->
+        if (i != selected) when (i) { 3 -> nav.directors(); 4 -> nav.sagas(); else -> nav.back() }
+    }, Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp))
 }
 
 data class Director(val name: String, val photo: String?, val films: List<Title>)
@@ -126,7 +128,7 @@ fun DirectorsScreen(nav: Nav) {
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
         ScreenTitle("Películas", null)
-        MovieTabs(1, nav)
+        MovieTabs(3, nav)
         if (list.isEmpty()) {
             EmptyState("Todavía no hay directores", "Se obtienen de las fichas de TMDB.")
             return

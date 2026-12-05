@@ -141,7 +141,7 @@ fun TextAction(text: String, color: Color = CL.text2, modifier: Modifier = Modif
 @Composable
 fun ActionIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) {
     Column(
-        modifier.width(72.dp).heightIn(min = 52.dp).tapFade(onClick = onClick).padding(vertical = 4.dp),
+        modifier.width(64.dp).heightIn(min = 52.dp).tapFade(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -154,7 +154,7 @@ fun ActionIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, 
             contentAlignment = Alignment.Center
         ) { Icon(icon, null, Modifier.size(22.dp), tint = Color.White) }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = CL.text2, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp), color = CL.text2, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }
 }
 

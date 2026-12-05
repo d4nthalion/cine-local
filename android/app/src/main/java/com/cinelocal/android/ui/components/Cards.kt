@@ -144,7 +144,7 @@ private val lbVeil = Brush.verticalGradient(0.55f to Color.Transparent, 0.8f to 
 @Composable
 private fun WatchedBadge(modifier: Modifier) {
     Box(modifier.size(20.dp).clip(CircleShape).background(CL.veil(0.72f)), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = CL.text)
+        Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = Color(0xFF22C55E))
     }
 }
 
@@ -152,13 +152,14 @@ private fun WatchedBadge(modifier: Modifier) {
 @Composable
 fun PosterTags(new: Boolean, tags: List<String>, modifier: Modifier = Modifier) {
     if (!new && tags.isEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val st = TextStyle(fontFamily = TextFont, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp, letterSpacing = 0.7.sp)
-        if (new) Text("NUEVO", Modifier.background(BrandGradient, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White)
+        if (new) Text("NUEVO", Modifier.background(BrandGradient, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White, maxLines = 1, softWrap = false)
         tags.take(2).forEach {
             Text(
                 it.uppercase(), Modifier.background(CL.veil(.78f), RoundedCornerShape(4.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White
+                    .padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White, maxLines = 1, softWrap = false
             )
         }
     }
@@ -185,7 +186,7 @@ fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEn
         }
         if (caption) {
             Text(t.name, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            t.year?.let { Text("$it", Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
+            (if (t.isMovie) t.year?.toString() else t.item.seasons.size.let { if (it == 1) "1 temporada" else "$it temporadas" }.takeIf { t.item.seasons.isNotEmpty() })?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
         }
     }
 }

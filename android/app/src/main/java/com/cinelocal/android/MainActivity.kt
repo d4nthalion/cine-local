@@ -280,7 +280,7 @@ private fun App() {
         ) {
             composable("home") { HomeScreen(nav) }
             composable("more") { MoreScreen(nav) }
-            composable("movies") { BrowseScreen(BrowseKind.MOVIES, nav, tabs = { MovieTabs(0, nav) }) }
+            composable("movies") { BrowseScreen(BrowseKind.MOVIES, nav) }
             composable("directors") { DirectorsScreen(nav) }
             composable("director/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = true, nav) }
             composable("person/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = false, nav) }

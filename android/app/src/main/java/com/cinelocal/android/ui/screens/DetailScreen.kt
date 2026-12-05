@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.cinelocal.android.ui.screens
 
 import androidx.compose.animation.animateContentSize
@@ -151,8 +152,15 @@ import com.cinelocal.android.ui.theme.rememberMotionEnabled
 import kotlinx.coroutines.launch
 import com.cinelocal.android.ui.title
 import com.cinelocal.android.ui.seasonLabel
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.FlowRow
 
-private const val HEADER_RATIO = 16f / 12f
+private const val HEADER_RATIO = 1.3f     // 390 × 300 del mockup
+private const val SERIES_RATIO = 1.7f     // 390 × 230
 
 @Composable
 fun DetailScreen(id: String, nav: Nav) {
@@ -211,67 +219,61 @@ fun DetailScreen(id: String, nav: Nav) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "header") { Header(t, listState, bar) }
             item(key = "info") {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    MetaRow(t, Modifier.padding(top = 12.dp))
-                    if (m?.genres?.isNotEmpty() == true) Text(
-                        m.genres.joinToString("  /  ") { it.uppercase() }, Modifier.padding(top = 8.dp),
-                        style = MaterialTheme.typography.labelSmall, color = CL.text3
-                    )
-                    if (t.item.tags.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // etiquetas propias y, para quien corrige, «+ Etiqueta» (como el mockup)
+                    if (t.item.tags.isNotEmpty() || (server && canFix)) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         t.item.tags.forEach { TagPill(it) }
+                        if (server && canFix) AddTagPill { tagging = true }
                     }
-                    lbOf(t, lbById)?.let { LbLine(it, nav, Modifier.padding(top = 16.dp)) }
+                    MetaLine(t)
+                    lbOf(t, lbById)?.let { LbLine(it, nav) }
 
-                    Spacer(Modifier.height(16.dp))
-                    PlayButtons(t, progress, st, nav)
-                    DownloadButton(t, dlIndex, dla, Modifier.padding(top = 10.dp))
-
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWl) { repo.toggleWatchlist(t) }
-                        ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Listas", on = inLists) { showLists = true }
-                        val paths = if (t.isMovie) listOf(t.item.path) else t.item.episodes.map { it.path }
-                        ActionIcon(Icons.Rounded.Check, "Vista", on = watched) {
-                            repo.markWatched(paths, !watched)
+                    if (t.isMovie) {
+                        PlayButtons(t, progress, st, nav)
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWl) { repo.toggleWatchlist(t) }
+                            ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Lista", on = inLists) { showLists = true }
+                            ActionIcon(Icons.Rounded.Check, "Vista", on = watched) { repo.markWatched(listOf(t.item.path), !watched) }
+                            ActionIcon(Icons.Rounded.Replay, "Desde 0") { playFromStart() }
+                            DownloadAction(t, dlIndex, dla)
                         }
-                        if (canPlayFromStart) ActionIcon(Icons.Rounded.Replay, "Desde 0") { playFromStart() }
+                    } else {
+                        // serie: el botón y, al lado, watchlist y lista (sin rótulo)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1f)) { PlayButtons(t, progress, st, nav, bar = false) }
+                            RoundIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", inWl) { repo.toggleWatchlist(t) }
+                            RoundIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Guardar en lista", inLists) { showLists = true }
+                        }
+                        if (st?.mode == SeriesMode.RESUME && st.p != null) ProgressLine(fraction(st.p))
                     }
 
-                    m?.tagline?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleSmall, color = CL.text)
-                    }
-                    Overview(m?.overview ?: "Sin sinopsis.", Modifier.padding(top = if (m?.tagline.isNullOrBlank()) 20.dp else 10.dp))
-                    if (m?.director != null || m?.creators != null) {
-                        Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            m.director?.let { Credit("DIRECCIÓN", it) { name -> nav.director(name) } }
-                            m.creators?.let { Credit("CREADA POR", it) }
-                        }
-                    }
+                    if (t.isMovie) About(t, nav)
                     if (m == null) Text(
                         if (repo.settings.value.tmdbKey.isBlank()) "Pon una API key de TMDB en Ajustes para ver carátulas y sinopsis."
                         else "Sin datos de TMDB para «${t.item.title}». Usa ··· → Corregir coincidencia.",
-                        Modifier.padding(top = 12.dp), color = CL.text3, style = MaterialTheme.typography.bodyMedium
+                        color = CL.text3, style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }
+            if (t.isMovie) {
             if (m?.cast?.isNotEmpty() == true) {
-                item(key = "castH") { BlockTitle("Reparto") }
-                item(key = "cast") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(m.cast) { c -> CastCard(c.name, c.character, c.photo) { nav.person(c.name) } }
+                    item(key = "castH") { BlockTitle("Reparto") }
+                    item(key = "cast") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(m.cast) { c -> CastCard(c.name, c.character, c.photo) { nav.person(c.name) } }
+                        }
                     }
                 }
             }
             if (!t.isMovie) {
                 item(key = "epsH") {
-                    BlockTitle("Episodios")
-                    SeasonPicker(t, season) { season = it }
+                    Spacer(Modifier.height(14.dp))
+                    SeasonTabs(t, season, progress, { season = it }) { paths, w -> repo.markWatched(paths, w) }
                     SeasonDownloadRow(t, season, dlIndex, dla)
-                    SeasonWatchedRow(t, season, progress) { paths, w -> repo.markWatched(paths, w) }
                 }
                 val eps = t.item.episodes.filter { it.season == season }
                 val seen = seenEpisodes(t, progress)
                 itemsIndexed(eps, key = { _, e -> e.id }) { i, e ->
-                    if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(CL.line))
                     // visto si se ha visto cualquiera de sus versiones
                     val p = progress[e.path]
                     val shown = if ((e.season to e.episode) in seen && p?.watched != true) Progress(0.0, p?.dur ?: 0.0, true, p?.at ?: 0) else p
@@ -282,6 +284,15 @@ fun DetailScreen(id: String, nav: Nav) {
                     ) {
                         val target = remember(t, e) { DlTarget(t, listOf(e), "${e.label} de «${t.name}»") }
                         EpisodeDownloadIcon(target, DlSummary.of(target.paths, dlIndex), dla)
+                    }
+                }
+                item(key = "about") { About(t, nav, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) }
+                if (m?.cast?.isNotEmpty() == true) {
+                    item(key = "castH") { BlockTitle("Reparto") }
+                    item(key = "cast") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(m.cast) { c -> CastCard(c.name, c.character, c.photo) { nav.person(c.name) } }
+                        }
                     }
                 }
             }
@@ -311,6 +322,12 @@ fun DetailScreen(id: String, nav: Nav) {
                         AppMenuItem("Etiquetas") { menu = false; tagging = true }
                     }
                     if (canPlayFromStart) AppMenuItem("Reproducir desde el principio") { menu = false; playFromStart() }
+                    if (!t.isMovie) {
+                        AppMenuItem(if (watched) "Marcar la serie como no vista" else "Marcar la serie como vista") { menu = false; repo.markWatched(t.item.episodes.map { it.path }, !watched) }
+                        if (t.item.episodes.isNotEmpty()) AppMenuItem("Descargar la serie completa") {
+                            menu = false; dla.start(DlTarget(t, t.item.episodes, "«${t.name}» completa"))
+                        }
+                    }
                 }
             }
         }
@@ -339,107 +356,156 @@ private fun Header(t: Title, listState: LazyListState, bar: Float) {
     val motion = rememberMotionEnabled()
     var h by remember { mutableFloatStateOf(1f) }
     fun off() = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else h
-    Box(Modifier.fillMaxWidth().aspectRatio(HEADER_RATIO).clipToBounds().onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f) }) {
+    Box(Modifier.fillMaxWidth().aspectRatio(if (t.isMovie) HEADER_RATIO else SERIES_RATIO).clipToBounds().onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f) }) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             val o = off()
             if (motion) translationY = o * 0.45f
             alpha = 1f - (o / h).coerceIn(0f, 1f) * 0.6f
         }) { Artwork(m?.backdrop ?: m?.poster, t.name, null, Modifier.fillMaxSize(), placeholderSize = 28) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to CL.veil(0.55f), 0.25f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to CL.bg)))
-        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - bar }) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.75f to CL.bg.copy(alpha = .55f), 0.98f to CL.bg)))
+        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).graphicsLayer { alpha = 1f - bar }) {
             if (m?.logo != null) AsyncImage(
                 m.logo, t.name, Modifier.widthIn(max = 260.dp).heightIn(max = 96.dp),
                 contentScale = ContentScale.Fit, alignment = Alignment.BottomStart
             )
-            else Text(t.name.uppercase(), style = MaterialTheme.typography.displayMedium, color = CL.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            else Text(t.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = if (t.isMovie) 30.sp else 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp), color = CL.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** "2001  2 h 27 min  [18]  ★ 7.8" con la edad en caja y la estrella en amarillo, como el escritorio (mismas partes que metaLine) */
+/** Sinopsis y créditos («Dirección: …», «Reparto: …») */
 @Composable
-private fun MetaRow(t: Title, modifier: Modifier = Modifier) {
+private fun About(t: Title, nav: Nav, modifier: Modifier = Modifier) {
+    val m = t.meta
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Overview(m?.overview ?: "Sin sinopsis.", Modifier.padding(top = 4.dp))
+        val cast = m?.cast.orEmpty().take(3).map { it.name }
+        if (m?.director != null || m?.creators != null || cast.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            m?.director?.let { Credit("Dirección", it.split(",").map(String::trim)) { name -> nav.director(name) } }
+            m?.creators?.let { Credit("Creada por", it.split(",").map(String::trim), null) }
+            if (cast.isNotEmpty()) Credit("Reparto", cast) { name -> nav.person(name) }
+        }
+    }
+}
+
+/** «2001 · 2 h 59 min · Aventura, Fantasía · ★ 8,5» (la nota en blanco), como el mockup */
+@Composable
+private fun MetaLine(t: Title) {
     val m = t.meta
     val parts = mutableListOf<String>()
     t.year?.let { y -> parts += if (m?.endYear != null && m.endYear != y) "$y–${m.endYear}" else "$y" }
     if (t.isMovie) fmtRuntime(m?.runtime).takeIf { it.isNotEmpty() }?.let { parts += it }
-    else {
-        val n = t.item.seasons.size
-        parts += if (n == 1) "1 temporada" else "$n temporadas"
-    }
-    val body = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TNUM)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (p in parts) Text(p, style = body, color = CL.text2)
-        m?.certification?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                it, Modifier.border(1.dp, CL.lineStrong, RoundedCornerShape(2.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-                style = MaterialTheme.typography.labelMedium, color = CL.text2
-            )
-        }
-        m?.rating?.let {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("★ ", style = body, color = CL.star)
-                Text("$it", style = body, color = CL.text2)
+    else t.item.seasons.size.let { n -> parts += if (n == 1) "1 temporada" else "$n temporadas" }
+    m?.genres.orEmpty().take(2).joinToString(", ").takeIf { it.isNotEmpty() }?.let { parts += it }
+    m?.certification?.takeIf { it.isNotBlank() }?.let { parts += "+$it".replace("++", "+") }
+    Text(
+        buildAnnotatedString {
+            append(parts.joinToString(" · "))
+            m?.rating?.let {
+                if (parts.isNotEmpty()) append(" · ")
+                withStyle(SpanStyle(color = CL.text, fontWeight = FontWeight.SemiBold)) { append("★ " + String.format(java.util.Locale("es", "ES"), "%.1f", it)) }
             }
-        }
+        },
+        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontFeatureSettings = TNUM), color = CL.text2
+    )
+}
+
+/** «+ Etiqueta» con borde discontinuo */
+@Composable
+private fun AddTagPill(onClick: () -> Unit) {
+    val c = Color(0x4DFFFFFF)
+    Text(
+        "+ Etiqueta",
+        Modifier.tapFade(onClick = onClick).drawBehind {
+            drawRoundRect(c, cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+            ))
+        }.padding(horizontal = 9.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = CL.text2
+    )
+}
+
+/** Barra de 3 dp con el degradado y esquinas redondas, debajo del botón de continuar */
+@Composable
+private fun ProgressLine(f: Float) {
+    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x26FFFFFF))) {
+        Box(Modifier.fillMaxWidth(f).height(3.dp).background(com.cinelocal.android.ui.theme.BrandGradientH))
     }
 }
 
+/** Botón redondo sin rótulo (los de al lado de «Continuar» en las series) */
 @Composable
-private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav) {
+private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).then(
+            if (on) Modifier.background(com.cinelocal.android.ui.theme.BrandGradient)
+            else Modifier.background(Color(0x8014141C)).border(2.dp, Color(0x73FFFFFF), CircleShape)
+        ).tapFade(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, desc, Modifier.size(22.dp), tint = Color.White) }
+}
+
+@Composable
+private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav, bar: Boolean = true) {
     if (t.isMovie) {
         val p = progress[t.item.path]
         val resume = p != null && !p.watched && p.pos > 30
-        PrimaryButton(if (resume) "Continuar" else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id) }
-        if (resume) ResumeBar(fraction(p), fmtLeft(p.dur - p.pos))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PrimaryButton(if (resume) "Continuar · " + fmtLeft(p!!.dur - p.pos).replaceFirstChar { it.lowercase() } else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id) }
+            if (resume && bar) ProgressLine(fraction(p))
+        }
     } else if (st != null) {
         val label = when (st.mode) {
             SeriesMode.START -> "Reproducir ${st.ep.label}"
             SeriesMode.RESUME -> "Continuar ${st.ep.label}"
-            SeriesMode.NEXT -> "Siguiente: ${st.ep.label}"
-            SeriesMode.DONE -> "Volver a ver ${st.ep.label}"
+            SeriesMode.NEXT -> "Siguiente ${st.ep.label}"
+            SeriesMode.DONE -> "Volver a ver"
         }
         PrimaryButton(label, Modifier.fillMaxWidth(), if (st.mode == SeriesMode.DONE) Icons.Rounded.Replay else Icons.Rounded.PlayArrow) {
             nav.play(t.id, st.ep.id, fromStart = st.mode == SeriesMode.DONE)
         }
-        if (st.mode == SeriesMode.RESUME && st.p != null) ResumeBar(fraction(st.p), fmtLeft(st.p.dur - st.p.pos))
     }
 }
 
-/** Descargar la película o la serie entera para verla sin conexión; con algo descargado, abre un menú */
+/** Descargar la película al móvil: un botón redondo más (el anillo con el progreso mientras baja; con algo descargado, menú) */
 @Composable
-private fun DownloadButton(t: Title, index: DownloadIndex, a: DlActions, modifier: Modifier = Modifier) {
-    if (!t.isMovie && t.item.episodes.isEmpty()) return
-    val target = remember(t) { if (t.isMovie) DlTarget(t, null, "«${t.name}»") else DlTarget(t, t.item.episodes, "«${t.name}» completa") }
+private fun DownloadAction(t: Title, index: DownloadIndex, a: DlActions) {
+    val target = remember(t) { DlTarget(t, null, "«${t.name}»") }
     val s = DlSummary.of(target.paths, index)
-    val size = if (t.isMovie) t.item.size else t.item.episodes.sumOf { it.size }
     var menu by remember { mutableStateOf(false) }
-    val label = when {
-        s.none -> (if (t.isMovie) "Descargar" else "Descargar serie") + " · " + Space.fmt(size)
-        else -> dlStatusText(s, if (t.isMovie) "Descargada" else "Serie descargada").ifEmpty {
-            "${s.done} de ${s.total} episodios descargados"
+    Box {
+        Column(
+            Modifier.width(64.dp).heightIn(min = 52.dp).tapFade { if (s.none) a.start(target) else menu = true }.padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val on = s.complete
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).then(
+                    if (on) Modifier.background(com.cinelocal.android.ui.theme.BrandGradient)
+                    else Modifier.background(Color(0x8014141C)).border(2.dp, Color(0x73FFFFFF), CircleShape)
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    s.failed > 0 && s.active == 0 -> Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(22.dp), tint = CL.error)
+                    s.downloading || s.paused > 0 -> DownloadRing(s.fraction, 26.dp, dim = !s.downloading)
+                    s.complete -> Icon(Icons.Rounded.DownloadDone, null, Modifier.size(22.dp), tint = Color.White)
+                    else -> Icon(Icons.Rounded.Download, null, Modifier.size(22.dp), tint = Color.White)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                when {
+                    s.downloading -> "${s.percent} %"
+                    s.paused > 0 -> "En pausa"
+                    s.complete -> "Descargada"
+                    else -> "Descargar"
+                },
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontFeatureSettings = TNUM), color = CL.text2, maxLines = 1
+            )
         }
-    }
-    val icon = when {
-        s.failed > 0 && s.active == 0 -> Icons.Rounded.ErrorOutline
-        s.downloading -> Icons.Rounded.Downloading
-        s.paused > 0 -> Icons.Rounded.Pause
-        s.done > 0 -> Icons.Rounded.DownloadDone
-        else -> Icons.Rounded.Download
-    }
-    Column(modifier.fillMaxWidth()) {
-        Box {
-            SecondaryButton(label, Modifier.fillMaxWidth(), icon = icon) { if (s.none) a.start(target) else menu = true }
-            AppMenu(menu, { menu = false }) { DlMenuItems(target, s, a) { menu = false } }
-        }
-        if (s.downloading || s.paused > 0) ProgressBar(s.fraction, Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(2.dp)))
-        val err = target.paths.firstNotNullOfOrNull { index.get(it)?.error }
-        if (err != null && s.active == 0) Text(err, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.error)
-        // "Esperando Wi-Fi", "Sin conexión con el PC · reintento 1 de 3"…
-        val activity by LocalContext.current.repo.downloads.activity.collectAsStateWithLifecycle()
-        val waiting = activity.waiting?.takeIf { s.active > 0 && activity.file?.path in target.paths }
-        if (waiting != null) Text(waiting, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
+        AppMenu(menu, { menu = false }) { DlMenuItems(target, s, a) { menu = false } }
     }
 }
 
@@ -452,7 +518,7 @@ private fun SeasonDownloadRow(t: Title, season: Int, index: DownloadIndex, a: Dl
     val target = remember(t, season) { DlTarget(t, eps, "$sname de «${t.name}»") }
     val s = DlSummary.of(target.paths, index)
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             (if (eps.size == 1) "1 episodio" else "${eps.size} episodios") + " · " + Space.fmt(eps.sumOf { it.size }),
             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TNUM), color = CL.text3
@@ -473,21 +539,13 @@ private fun SeasonDownloadRow(t: Title, season: Int, index: DownloadIndex, a: Dl
                         s.complete -> "Temporada descargada"
                         else -> dlStatusText(s).ifEmpty { "${s.done} de ${s.total} descargados" }
                     },
-                    Modifier.padding(start = 8.dp),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TNUM),
+                    Modifier.padding(start = 6.dp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontFeatureSettings = TNUM),
                     color = if (s.complete) CL.text2 else CL.accentText
                 )
             }
             AppMenu(menu, { menu = false }) { DlMenuItems(target, s, a) { menu = false } }
         }
-    }
-}
-
-@Composable
-private fun ResumeBar(f: Float, left: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProgressBar(f, Modifier.weight(1f).clip(RoundedCornerShape(2.dp)))
-        Text(left, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM), color = CL.text3)
     }
 }
 
@@ -534,7 +592,7 @@ private fun Overview(text: String, modifier: Modifier = Modifier) {
     var overflows by remember { mutableStateOf(false) }
     Column(modifier.animateContentSize()) {
         Text(
-            text, style = MaterialTheme.typography.bodyLarge, color = CL.text2,
+            text, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp), color = Color(0xFFD4D4DE),
             maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow }
         )
@@ -545,39 +603,33 @@ private fun Overview(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** «Dirección: John Ford» / «Reparto: …»: rótulo gris y los nombres en blanco (cada uno lleva a su página) */
 @Composable
-private fun Credit(label: String, value: String, onName: ((String) -> Unit)? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = CL.text3)
-        if (onName == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = CL.text)
-        // cada nombre se puede tocar: lleva a su página (como en la web)
-        else Row(Modifier.horizontalScroll(rememberScrollState())) {
-            val names = value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            names.forEachIndexed { i, n ->
-                Text(
-                    n, Modifier.tapFade { onName(n) }.padding(vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = CL.text
-                )
-                if (i < names.lastIndex) Text(",  ", Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = CL.text3)
-            }
+private fun Credit(label: String, names: List<String>, onName: ((String) -> Unit)?) {
+    val st = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp)
+    FlowRow(verticalArrangement = Arrangement.Center) {
+        Text("$label: ", style = st, color = Color(0xFF9A9AAC))
+        names.filter { it.isNotEmpty() }.forEachIndexed { i, n ->
+            Text(n, if (onName != null) Modifier.tapFade { onName(n) } else Modifier, style = st, color = CL.text)
+            if (i < names.size - 1) Text(", ", style = st, color = Color(0xFF9A9AAC))
         }
     }
 }
 
 @Composable
 private fun BlockTitle(text: String) = Text(
-    text, Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
-    style = MaterialTheme.typography.titleLarge, color = CL.text
+    text, Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp),
+    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text
 )
 
 /** Reparto: foto redonda (o las iniciales), nombre y personaje; al tocarlo, su página con lo que ha hecho */
 @Composable
 private fun CastCard(name: String, character: String?, photo: String?, onClick: () -> Unit) {
     Column(
-        Modifier.width(80.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { role = Role.Button },
+        Modifier.width(76.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { role = Role.Button },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val box = Modifier.size(72.dp).clip(CircleShape)
+        val box = Modifier.size(68.dp).clip(CircleShape)
         if (photo != null) Artwork(photo, name, null, box, placeholderSize = 14)
         else Box(box.background(CL.bg3), contentAlignment = Alignment.Center) {
             Text(
@@ -585,94 +637,70 @@ private fun CastCard(name: String, character: String?, photo: String?, onClick: 
                 style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp), color = CL.text2
             )
         }
-        Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        character?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+        Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        character?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = Color(0xFF8A8A9C), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
     }
 }
 
-/** Temporadas: pestañas de texto o, con más de 6, un botón con menú */
-/** Marcar (o desmarcar) toda la temporada: todos sus archivos, también las versiones repetidas */
+/** Temporadas como pestañas «T1 T2 T3» y, a la derecha, «Marcar temporada» (o «Desmarcar» si ya está vista) */
 @Composable
-private fun SeasonWatchedRow(t: Title, season: Int, progress: Map<String, Progress>, onMark: (List<String>, Boolean) -> Unit) {
-    val eps = t.item.episodes.filter { it.season == season }
-    if (eps.isEmpty()) return
-    val seen = seenEpisodes(t, progress)
-    val all = eps.all { (it.season to it.episode) in seen }
-    val n = eps.map { it.episode }.distinct().count { (season to it) in seen }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "$n de ${eps.map { it.episode }.distinct().size} vistos",
-            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TNUM), color = CL.text3
-        )
-        Row(
-            Modifier.heightIn(min = 48.dp).tapFade { onMark(eps.map { it.path }, !all) }.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(if (all) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircleOutline, null, Modifier.size(18.dp), tint = CL.accentText)
-            Text(
-                if (all) "Marcar temporada como no vista" else "Marcar temporada como vista", Modifier.padding(start = 8.dp),
-                style = MaterialTheme.typography.labelLarge, color = CL.accentText
-            )
-        }
-    }
-}
-
-@Composable
-private fun SeasonPicker(t: Title, season: Int, onPick: (Int) -> Unit) {
+private fun SeasonTabs(t: Title, season: Int, progress: Map<String, Progress>, onPick: (Int) -> Unit, onMark: (List<String>, Boolean) -> Unit) {
     val seasons = t.item.seasons
-    fun name(s: Int) = seasonLabel(t, s)
-    if (seasons.size <= 6) {
+    val eps = t.item.episodes.filter { it.season == season }
+    val seen = seenEpisodes(t, progress)
+    val all = eps.isNotEmpty() && eps.all { (it.season to it.episode) in seen }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         TextTabs(
-            seasons.map(::name), seasons.indexOf(season).coerceAtLeast(0), { onPick(seasons[it]) },
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+            seasons.map { if (it == 0) "Especiales" else "T$it" }, seasons.indexOf(season).coerceAtLeast(0), { onPick(seasons[it]) },
+            Modifier.weight(1f).horizontalScroll(rememberScrollState())
         )
-    } else {
-        var open by remember { mutableStateOf(false) }
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            SecondaryButton(name(season), icon = Icons.Rounded.ArrowDropDown) { open = true }
-            AppMenu(open, { open = false }) {
-                for (s in seasons) AppMenuItem(name(s), s == season) { open = false; onPick(s) }
-            }
-        }
+        if (eps.isNotEmpty()) Text(
+            if (all) "Desmarcar temporada" else "Marcar temporada",
+            Modifier.heightIn(min = 40.dp).tapFade { onMark(eps.map { it.path }, !all) }.padding(start = 8.dp, top = 10.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp), color = Color(0xFFC084FC)
+        )
     }
 }
 
+/**
+ * Episodio: miniatura de 120 × 68 (✓ verde si está visto, barra si está a medias), «4  Título» y «58 min · quedan 21 min»,
+ * y la descarga. Tocar reproduce; mantener pulsado marca o desmarca como visto.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeRow(
     t: Title, e: Episode, p: Progress?, onPlay: () -> Unit, onToggleWatched: () -> Unit,
     download: @Composable () -> Unit
 ) {
     val em = epMeta(t, e)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(128.dp).aspectRatio(16f / 9f).tapScale(0.96f, onClick = onPlay).clip(cardShape).posterHairline()) {
-                Artwork(em?.still ?: t.meta?.backdrop, e.label, null, Modifier.fillMaxSize(), placeholderSize = 14)
-                PlayRing(28.dp, 16.dp, Modifier.align(Alignment.Center))
-                if (p != null && !p.watched && p.pos > 0) ProgressBar(fraction(p), Modifier.align(Alignment.BottomStart).fillMaxWidth())
+    val w = p?.watched == true
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(interactionSource = null, indication = null, onLongClick = onToggleWatched, onClick = onPlay)
+            .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(width = 120.dp, height = 68.dp).clip(RoundedCornerShape(6.dp)).posterHairline()) {
+            Artwork(em?.still ?: t.meta?.backdrop, e.label, null, Modifier.fillMaxSize(), placeholderSize = 12)
+            if (w) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, "Visto", Modifier.size(14.dp), tint = Color(0xFF22C55E))
             }
-            Column(Modifier.weight(1f).padding(start = 12.dp).tapFade(onClick = onPlay)) {
-                Text(
-                    "${e.episode}. " + (em.title ?: e.fileName),
-                    style = MaterialTheme.typography.titleMedium, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    listOfNotNull(e.label, fmtRuntime(em?.runtime).ifEmpty { null }).joinToString(" · "),
-                    Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3
-                )
-            }
-            download()
-            val w = p?.watched == true
-            Box(
-                Modifier.size(48.dp).tapFade(role = Role.Checkbox, onClick = onToggleWatched),
-                contentAlignment = Alignment.Center
-            ) {
-                if (w) Icon(Icons.Rounded.CheckCircle, "Vista", Modifier.size(24.dp), tint = CL.text)
-                else Icon(Icons.Outlined.CheckCircleOutline, "Marcar como vista", Modifier.size(24.dp), tint = CL.text3)
-            }
+            if (p != null && !p.watched && p.pos > 0) ProgressBar(fraction(p), Modifier.align(Alignment.BottomStart).fillMaxWidth())
         }
-        em?.overview?.takeIf { it.isNotBlank() }?.let {
-            Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = CL.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color(0xFF8A8A9C))) { append("${e.episode}  ") }
+                    append(em?.title ?: e.fileName)
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            val left = if (p != null && !p.watched && p.pos > 30) fmtLeft(p.dur - p.pos).replaceFirstChar { it.lowercase() } else null
+            Text(
+                listOfNotNull(fmtRuntime(em?.runtime).ifEmpty { null }, left).joinToString(" · ").ifEmpty { e.label },
+                Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C)
+            )
         }
+        download()
     }
 }
 

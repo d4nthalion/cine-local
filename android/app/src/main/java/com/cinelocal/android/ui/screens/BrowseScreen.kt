@@ -50,13 +50,35 @@ import com.cinelocal.android.ui.components.rememberDlIndex
 import com.cinelocal.android.ui.components.MainTopBar
 import com.cinelocal.android.ui.components.PosterCard
 import com.cinelocal.android.ui.theme.CL
+import com.cinelocal.android.ui.components.PillChip
+import com.cinelocal.android.ui.components.AppMenu
+import com.cinelocal.android.ui.components.AppMenuItem
+import com.cinelocal.android.ui.components.TextTabs
+import com.cinelocal.android.ui.components.tapFade
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 enum class BrowseKind(val title: String) { MOVIES("Películas"), SERIES("Series") }
 
-private enum class Seen(val label: String) { ALL("Todas"), UNSEEN("Sin ver"), SEEN("Vistas"), DOWNLOADED("Descargadas") }
-
+/**
+ * Películas y Series como el mockup: título con el número pequeño, pestañas (Todas, Estrenos, Por año y, en películas,
+ * Directores y Sagas; en series, Animación), píldoras (Géneros con su menú, el orden y lo que te queda por ver) y
+ * la cuadrícula de 3 con el título y el año (o las temporadas) debajo.
+ */
 @Composable
-fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? = null, tabs: (@Composable () -> Unit)? = null) {
+fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? = null) {
     val repo = LocalContext.current.repo
     val titles by repo.titles.collectAsStateWithLifecycle()
     val progress by repo.progress.flow.collectAsStateWithLifecycle()
@@ -64,100 +86,146 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
     val onlyDownloaded by repo.onlyDownloaded.collectAsStateWithLifecycle()
     val dlIndex by rememberDlIndex()
     fun downloaded(t: Title) = DlSummary.of(videoPaths(t.item), dlIndex).done > 0
+    val movies = kind == BrowseKind.MOVIES
 
+    var view by rememberSaveable { mutableIntStateOf(0) }        // Todas · Estrenos · Por año · (Animación)
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
-    var seen by rememberSaveable { mutableStateOf(Seen.ALL) }
+    var status by rememberSaveable { mutableIntStateOf(0) }      // 0 todo · 1 no vistas / viéndolas · 2 sin empezar · 3 descargadas
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val base = when (kind) {
-        BrowseKind.MOVIES -> titles.filter { it.isMovie }
-        BrowseKind.SERIES -> titles.filter { !it.isMovie }
-    }.let { l -> if (onlyDownloaded) l.filter(::downloaded) else l }
-    // "Descargadas" solo aparece si hay algo descargado (o si ya está elegida)
-    val seenTabs = Seen.entries.filter { it != Seen.DOWNLOADED || seen == it || base.any(::downloaded) }
+    val base = titles.filter { it.isMovie == movies }.let { l -> if (onlyDownloaded) l.filter(::downloaded) else l }
     val genres = allGenres(base).map { it.first }
+    val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    fun started(t: Title) = t.item.episodes.any { progress[it.path] != null }
     val shown = base
         .filter { genre == null || genre in it.meta?.genres.orEmpty() }
         .filter {
-            when (seen) {
-                Seen.ALL -> true
-                Seen.SEEN -> isWatched(it, progress)
-                Seen.UNSEEN -> !isWatched(it, progress)
-                Seen.DOWNLOADED -> downloaded(it)
+            when (view) {
+                1 -> (it.year ?: 0) >= year - 1
+                3 -> !movies && "Animación" in it.meta?.genres.orEmpty()
+                else -> true
             }
         }
-        .let { sortTitles(it, sort, lbById) }
-    // "Mi nota" sólo en Películas y con datos de Letterboxd
-    val sorts = Sort.entries.filter { it != Sort.MINE || (kind == BrowseKind.MOVIES && lbById.isNotEmpty()) }
+        .filter {
+            when (status) {
+                1 -> if (movies) !isWatched(it, progress) else started(it) && !isWatched(it, progress)
+                2 -> !started(it)
+                3 -> downloaded(it)
+                else -> true
+            }
+        }
+        .let { l -> if (view == 2) l.sortedWith(compareByDescending<Title> { it.year ?: 0 }.thenBy { it.name }) else sortTitles(l, sort, lbById) }
 
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
         ScreenTitle(kind.title, if (header != null) null else base.size)
-        tabs?.invoke()
-        header?.invoke()
+        if (header != null) header()
+        else {
+            val tabs = if (movies) listOf("Todas", "Estrenos", "Por año", "Directores", "Sagas") else listOf("Todas", "Estrenos", "Por año", "Animación")
+            TextTabs(tabs, view, { i ->
+                when {
+                    movies && i == 3 -> nav.directors()
+                    movies && i == 4 -> nav.sagas()
+                    else -> view = i
+                }
+            }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))
+        }
         if (base.isEmpty()) {
             if (onlyDownloaded) EmptyState("Nada descargado", "No tienes ${kind.title.lowercase()} descargadas para ver sin conexión.", "Ver todo") {
                 repo.onlyDownloaded.value = false
             } else EmptyState("Nada por aquí", "No hay ${kind.title.lowercase()} en la biblioteca.")
             return
         }
-        PillChips(
-            seenTabs.map { it.label }, seenTabs.indexOf(seen).coerceAtLeast(0), { seen = seenTabs[it] },
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-        )
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (genres.isNotEmpty()) GenrePill(genre, genres) { genre = it }
+            if (view != 2) {
+                val sorts = listOfNotNull(Sort.ADDED, Sort.TITLE, Sort.YEAR.takeIf { movies }, Sort.RATING.takeIf { movies }, Sort.MINE.takeIf { movies && lbById.isNotEmpty() })
+                sorts.forEach { so -> PillChip(so.chip, sort == so) { sort = so } }
+            }
+            val st = if (movies) listOf(1 to "No vistas") else listOf(1 to "Viéndolas", 2 to "Sin empezar")
+            st.forEach { (k, l) -> PillChip(l, status == k) { status = if (status == k) 0 else k } }
+            if (status == 3 || base.any(::downloaded)) PillChip("Descargadas", status == 3) { status = if (status == 3) 0 else 3 }
+        }
+        ScanRefreshBox { androidx.compose.runtime.key(view) { TitleGrid(shown, progress, nav, byYear = view == 2) } }
+    }
+}
+
+/** Píldora «Géneros» con su icono; abre la lista y, con uno elegido, lo muestra (y se ve marcada) */
+@Composable
+private fun GenrePill(genre: String?, genres: List<String>, onPick: (String?) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box {
+        val on = genre != null
+        Row(
+            Modifier.heightIn(min = 48.dp).tapFade { open = true },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MenuButton("Orden", sort.short, sorts.map { it.label }, sorts.indexOf(sort)) { i -> sort = sorts[i] }
-            if (genres.isNotEmpty()) {
-                MenuButton("Género", genre ?: "Todos", listOf("Todos los géneros") + genres, genre?.let { genres.indexOf(it) + 1 } ?: 0) { i ->
-                    genre = if (i == 0) null else genres[i - 1]
-                }
+            Row(
+                Modifier.height(34.dp).background(if (on) Color.White else Color(0x0AFFFFFF), RoundedCornerShape(50))
+                    .border(1.dp, if (on) Color.White else CL.line, RoundedCornerShape(50)).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.FilterList, null, Modifier.size(16.dp), tint = if (on) Color.Black else CL.text)
+                Text(
+                    genre ?: "Géneros", Modifier.padding(start = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), color = if (on) Color.Black else CL.text
+                )
             }
         }
-        ScanRefreshBox { TitleGrid(shown, progress, nav) }
+        AppMenu(open, { open = false }) {
+            AppMenuItem("Todos los géneros", genre == null) { open = false; onPick(null) }
+            genres.forEach { g -> AppMenuItem(g, g == genre) { open = false; onPick(g) } }
+        }
     }
 }
 
-/** Título de pantalla editorial: "Películas 128" */
+/** Título de pantalla: «Películas» en 28 y el número pequeño en gris al lado (como el mockup) */
 @Composable
 fun ScreenTitle(title: String, count: Int?) {
-    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-        Text(title, style = MaterialTheme.typography.headlineLarge, color = CL.text)
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+        Text(title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp), color = CL.text)
         if (count != null && count > 0) Text(
-            " $count", style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = TNUM), color = CL.text4
+            String.format(java.util.Locale("es", "ES"), "%,d", count).replace(',', '.'), Modifier.padding(start = 10.dp, bottom = 5.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontFeatureSettings = TNUM), color = Color(0xFF8A8A9C)
         )
     }
 }
 
-/** Etiqueta corta del orden para el botón */
-private val Sort.short get() = when (this) {
-    Sort.ADDED -> "Añadido"
-    Sort.TITLE -> "Título"
+/** Nombre del orden en su píldora */
+private val Sort.chip get() = when (this) {
+    Sort.ADDED -> "Recientes"
+    Sort.TITLE -> "A-Z"
     Sort.YEAR -> "Año"
-    Sort.RATING -> "Valoración"
+    Sort.RATING -> "Nota"
     Sort.MINE -> "Mi nota"
 }
 
 @Composable
-fun TitleGrid(list: List<Title>, progress: Map<String, Progress>, nav: Nav, top: Dp = 8.dp) {
+fun TitleGrid(list: List<Title>, progress: Map<String, Progress>, nav: Nav, top: Dp = 8.dp, byYear: Boolean = false) {
     val lbById by LocalContext.current.repo.lbById.collectAsStateWithLifecycle()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(100.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(list, key = { it.id }) { t ->
-            Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = Spring.StiffnessMediumLow), fadeOutSpec = tween(120))) {
-                PosterCard(
-                    t, isWatched(t, progress),
-                    if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f,
-                    null, lbOf(t, lbById)
-                ) { nav.detail(t.id) }
+        // «Por año»: un rótulo con el año antes de las suyas
+        list.forEachIndexed { i, t ->
+            if (byYear && (i == 0 || list[i - 1].year != t.year)) item(key = "y-${t.year}", span = { GridItemSpan(maxLineSpan) }) {
+                Text(t.year?.toString() ?: "Sin año", Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 8.dp), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = CL.text)
+            }
+            item(key = t.id) {
+                Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = Spring.StiffnessMediumLow), fadeOutSpec = tween(120))) {
+                    PosterCard(
+                        t, isWatched(t, progress),
+                        if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f,
+                        null, lbOf(t, lbById)
+                    ) { nav.detail(t.id) }
+                }
             }
         }
     }
