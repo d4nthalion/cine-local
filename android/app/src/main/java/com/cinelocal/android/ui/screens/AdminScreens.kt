@@ -224,9 +224,10 @@ fun AdminDownloadsScreen(nav: Nav) {
         error ?: attempt { data = repo.admin { downloads() } }.also { tick++ }
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Descargas", onBack = { nav.back() }, kicker = "ADMINISTRACIÓN") {
+        BackTopBar("Administración", onBack = { nav.back() }) {
             BarIcon(Icons.Rounded.Search, "Buscar en aMule") { nav.amuleSearch() }
         }
+        AdminTabs("amule", nav)
         val d = data
         if (d == null) {
             if (error != null) EmptyState("No se puede leer aMule", error!!, "Reintentar", error = true) { tick++ }
@@ -386,7 +387,7 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run() }
 
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Buscar en aMule", onBack = { nav.back() }, kicker = target?.let { "PARA «${it.title.uppercase()}»" })
+        BackTopBar("Buscar en aMule", onBack = { nav.back() })
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FormField(query, { query = it }, "Título, año, idioma…", Modifier.weight(1f), onDone = ::run)
@@ -544,7 +545,7 @@ fun PlaceScreen(hash: String, nav: Nav) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Colocar", onBack = { nav.back() }, kicker = "ADMINISTRACIÓN")
+        BackTopBar("Colocar", onBack = { nav.back() })
         val p = pending
         if (p == null) {
             if (error != null) EmptyState("No se encuentra", error!!) else Text("Cargando…", Modifier.padding(16.dp), color = CL.text3)
@@ -627,7 +628,8 @@ fun UsersScreen(nav: Nav) {
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { error = attempt { data = repo.admin { users() } } }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Usuarios", onBack = { nav.back() }, kicker = "ADMINISTRACIÓN")
+        BackTopBar("Administración", onBack = { nav.back() })
+        AdminTabs("users", nav)
         val d = data
         if (d == null) { error?.let { EmptyState("No se pueden leer los usuarios", it, error = true) }; return@Column }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
@@ -690,7 +692,7 @@ fun UserScreen(name: String, nav: Nav) {
         error = attempt { u = repo.admin { block(cur) } }
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar(name, onBack = { nav.back() }, kicker = "USUARIO")
+        BackTopBar(name, onBack = { nav.back() })
         val user = u
         val d = data
         if (user == null || d == null) { error?.let { EmptyState("No se puede leer", it, error = true) }; return@Column }
@@ -785,7 +787,8 @@ fun AnnounceScreen(nav: Nav) {
         reload()
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Avisos", onBack = { nav.back() }, kicker = "ADMINISTRACIÓN")
+        BackTopBar("Administración", onBack = { nav.back() })
+        AdminTabs("announce", nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column { FieldLabel("Tipo"); Segmented(listOf("Recomendación", "Colección", "Mensaje"), kind) { kind = it } }
             when (kind) {
@@ -884,7 +887,7 @@ fun PostersScreen(itemId: String, nav: Nav) {
         if (error == null) { repo.scan(); nav.back() }
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Cambiar carátula", onBack = { nav.back() }, kicker = "ADMINISTRACIÓN") {
+        BackTopBar("Cambiar carátula", onBack = { nav.back() }) {
             if (data?.custom == true) TextAction("La de la ficha", CL.accentText) { pick(null) }
         }
         error?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }

@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.core.LbEntry
 import com.cinelocal.android.repo
+import com.cinelocal.android.ui.components.SmallButton
 import com.cinelocal.android.ui.components.Artwork
 import com.cinelocal.android.ui.components.BackTopBar
 import com.cinelocal.android.ui.components.EmptyState
@@ -56,7 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun WatchlistScreen(nav: Nav) {
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Watchlist", onBack = { nav.back() }, kicker = "LETTERBOXD", kickerDots = true)
+        BackTopBar("Watchlist", onBack = { nav.back() })
         WatchlistBody(nav)
     }
 }
@@ -140,15 +141,3 @@ fun WatchlistBody(nav: Nav) {
     sheet?.let { RequestSheet(it, nav) { sheet = null } }
 }
 
-/** El botón pequeño (.sm del mockup): 32 de alto, blanco, gris o verde */
-@Composable
-private fun SmallButton(text: String, ghost: Boolean = false, done: Boolean = false, onClick: () -> Unit) {
-    val (bg, fg) = when {
-        done -> Color(0x2422C55E) to Color(0xFF4ADE80)
-        ghost -> Color(0x6B6E6E82) to Color.White
-        else -> Color.White to Color(0xFF0A0A0F)
-    }
-    Box(Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(bg).tapFade(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = fg, maxLines = 1)
-    }
-}

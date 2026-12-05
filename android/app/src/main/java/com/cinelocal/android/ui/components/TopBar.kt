@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.repo
@@ -117,19 +119,17 @@ private fun DownloadsIcon(nav: Nav) {
 /** Barra de "Volver": flecha, antetítulo opcional y título; con divider, línea inferior de 1 dp */
 @Composable
 fun BackTopBar(
-    title: String, onBack: () -> Unit, kicker: String? = null, kickerDots: Boolean = false,
-    divider: Boolean = false, actions: @Composable () -> Unit = {}
+    title: String, onBack: () -> Unit, divider: Boolean = false, actions: @Composable () -> Unit = {}
 ) {
+    // el .hd de los mockups: 60 de alto, volver de 44 y el título a 20 en negrita
     Column(Modifier.fillMaxWidth().background(CL.bg).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", onClick = onBack)
-            Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                if (kicker != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (kickerDots) LbDots(5.dp, 2.dp, Modifier.padding(end = 6.dp))
-                    Text(kicker, style = MaterialTheme.typography.labelSmall, color = CL.text3)
-                }
-                Text(title, style = MaterialTheme.typography.titleLarge, color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text(
+                title, Modifier.weight(1f).padding(start = 4.dp),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
             actions()
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(if (divider) CL.line else Color.Transparent))

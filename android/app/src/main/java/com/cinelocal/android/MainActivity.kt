@@ -163,6 +163,12 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun person(name: String) = nav.navigate("person/" + android.net.Uri.encode(name))
     fun notifications() = nav.navigate("notifications") { launchSingleTop = true }
     fun requests() = nav.navigate("requests") { launchSingleTop = true }
+    fun myRequests() = nav.navigate("myrequests") { launchSingleTop = true }
+    /** Otra pestaña de Administración: sustituye a la actual (volver lleva a «Más») */
+    fun swap(route: String) = nav.navigate(route) {
+        nav.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
+        launchSingleTop = true
+    }
     fun access() = nav.navigate("access") { launchSingleTop = true }
     fun adminDownloads() = nav.navigate("amule") { launchSingleTop = true }
     /** Buscar en aMule; con [target] la descarga lleva su ficha y se coloca sola */
@@ -182,6 +188,8 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
         restoreState = true
     }
     fun back() = nav.popBackStack()
+    /** Toque en la barra de abajo: vuelve a la sección si está debajo en la pila; si no, cambia de pestaña */
+    fun section(route: String) { if (nav.currentDestination?.route == route || !nav.popBackStack(route, false)) tab(route) }
     /** [explicit]: se tocó ese episodio en concreto (ver [PlayerActivity.intent]) */
     fun play(itemId: String, episodeId: String? = null, fromStart: Boolean = false, explicit: Boolean = false) =
         ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit))
@@ -200,6 +208,16 @@ private val tabOf = mapOf(
     "list" to "list", "collections" to "list", "sagas" to "movies", "more" to "more"
 )
 private val tabRoutes = tabOf.keys
+/** Pantallas que cuelgan de una sección y la llevan marcada en la barra de abajo (como los mockups) */
+private fun sectionOf(route: String?): String? = route?.let { r ->
+    tabOf[r] ?: when (r.substringBefore('/').substringBefore('?')) {
+        "collection", "watchlist" -> "list"
+        "saga", "person", "director" -> "movies"
+        "search" -> "home"
+        "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "settings", "downloads" -> "more"
+        else -> null
+    }
+}
 private fun isTab(e: NavBackStackEntry) = e.destination.route in tabRoutes
 
 @Composable
@@ -254,7 +272,7 @@ private fun App() {
             }
         },
         bottomBar = {
-            if (route in tabRoutes) BottomNav(tabsFor(pendingReqs), tabOf[route]) { nav.tab(it.route) }
+            sectionOf(route)?.let { sec -> BottomNav(tabsFor(pendingReqs), sec) { nav.section(it.route) } }
         }
     ) { pad ->
         NavHost(
@@ -290,6 +308,7 @@ private fun App() {
             composable("saga/{id}") { entry -> SagaScreen(entry.arguments?.getString("id")?.toIntOrNull() ?: 0, nav) }
             composable("notifications") { NotificationsScreen(nav) }
             composable("requests") { RequestsScreen(nav) }
+            composable("myrequests") { RequestsScreen(nav, mine = true) }
             composable("access") { AccessScreen(nav) }
             composable("amule") { AdminDownloadsScreen(nav) }
             composable(

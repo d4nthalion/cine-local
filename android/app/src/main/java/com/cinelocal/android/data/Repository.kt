@@ -580,6 +580,8 @@ class Repository(private val context: Context) {
     }
     /** Peticiones pendientes (para los administradores) */
     val pendingRequests = MutableStateFlow(0)
+    /** Tus peticiones aún sin atender (la línea de «Mis peticiones») */
+    val myPendingRequests = MutableStateFlow(0)
 
     /** Tras cargar la biblioteca del servidor (en segundo plano: un fallo aquí no estropea la biblioteca) */
     private fun loadServerExtras() {
@@ -588,7 +590,9 @@ class Repository(private val context: Context) {
         runCatching { me.value = sv.me() }
         runCatching { serverLang.value = sv.userSettings() }
         runCatching { notifs.value = sv.notifications() }
-        pendingRequests.value = if (me.value?.admin == true) runCatching { sv.requestsView().pending }.getOrDefault(0) else 0
+        val reqs = runCatching { sv.requestsView() }.getOrNull()
+        pendingRequests.value = if (me.value?.admin == true) reqs?.pending ?: 0 else 0
+        myPendingRequests.value = reqs?.items?.count { it.mine && it.status == "pending" } ?: 0
     }
 
     suspend fun refreshServerExtras() = withContext(Dispatchers.IO) { loadServerExtras() }

@@ -60,7 +60,7 @@ import com.cinelocal.android.ui.theme.TNUM
  * Si no caben, quien la usa la mete en una fila que se desliza.
  */
 @Composable
-fun TextTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, counts: List<Int>? = null) {
+fun TextTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, counts: List<Int?>? = null) {
     Row(
         modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),

@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -163,5 +165,27 @@ fun ActionIcon(icon: ImageVector, label: String, modifier: Modifier = Modifier, 
 fun BarIcon(icon: ImageVector, desc: String, modifier: Modifier = Modifier, tint: Color = CL.text, onClick: () -> Unit) {
     Box(modifier.size(48.dp).tapFade(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, Modifier.size(24.dp), tint = tint)
+    }
+}
+
+/** El botón pequeño (.sm del mockup): 34 de alto; blanco, gris, verde o con el degradado */
+@Composable
+fun SmallButton(
+    text: String, modifier: Modifier = Modifier, ghost: Boolean = false, done: Boolean = false, grad: Boolean = false,
+    icon: ImageVector? = null, onClick: () -> Unit
+) {
+    val (bg, fg) = when {
+        done -> Color(0x2422C55E) to Color(0xFF4ADE80)
+        ghost -> Color(0x6B6E6E82) to Color.White
+        grad -> Color.Transparent to Color.White
+        else -> Color.White to Color(0xFF0A0A0F)
+    }
+    Row(
+        modifier.height(34.dp).clip(RoundedCornerShape(8.dp)).then(if (grad) Modifier.background(com.cinelocal.android.ui.theme.BrandGradient) else Modifier.background(bg))
+            .tapFade(onClick = onClick).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.padding(end = 6.dp).size(16.dp), tint = fg)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = fg, maxLines = 1)
     }
 }

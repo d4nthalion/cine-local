@@ -3,6 +3,16 @@ package com.cinelocal.android.ui.screens
 import com.cinelocal.android.data.AdminApi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.cinelocal.android.ui.components.AppMenu
+import com.cinelocal.android.ui.components.AppMenuItem
+import com.cinelocal.android.ui.components.PillChip
+import com.cinelocal.android.ui.components.SmallButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,19 +161,6 @@ fun DirectorsScreen(nav: Nav) {
     }
 }
 
-@Composable
-fun DirectorScreen(name: String, nav: Nav) {
-    val repo = LocalContext.current.repo
-    val titles by repo.titles.collectAsStateWithLifecycle()
-    val progress by repo.progress.flow.collectAsStateWithLifecycle()
-    val d = remember(titles, name) { directorsOf(titles).firstOrNull { it.name.equals(name, ignoreCase = true) } }
-    Column(Modifier.fillMaxSize()) {
-        BackTopBar(name, onBack = { nav.back() }, kicker = d?.let { "DIRECTOR · ${it.films.size} EN TU BIBLIOTECA" })
-        if (d == null) EmptyState("Sin películas", "No hay películas de $name en la biblioteca.")
-        else TitleGrid(d.films, progress, nav)
-    }
-}
-
 // ---------------------------------------------------------------- Campana
 
 /** Peticiones propias resueltas, novedades y lo que llega de tu watchlist; al abrirla queda todo visto */
@@ -250,89 +247,223 @@ private fun notifText(n: CineServer.Notif): String {
 
 // ---------------------------------------------------------------- Peticiones
 
-/** Las suyas (cancelarlas) o, si es administrador, las de todos: conseguida, rechazada (con respuesta) o borrarla */
+/** «Peticiones»: un administrador ve las de todos (Administración); los demás, las suyas */
 @Composable
-fun RequestsScreen(nav: Nav) {
-    val repo = LocalContext.current.repo
-    val me by repo.me.collectAsStateWithLifecycle()
-    val admin = me?.admin == true
-    val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<CineServer.Reqs?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var reject by remember { mutableStateOf<CineServer.Req?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
-        data = try { repo.requestsView().also { error = null } } catch (e: Exception) { error = e.message; data }
-    }
-    fun op(op: String, r: CineServer.Req, status: String? = null, reply: String? = null) = scope.launch {
-        try { repo.requestOp(op, r.id, status, reply); reload++ } catch (e: Exception) { error = e.message }
-    }
+fun RequestsScreen(nav: Nav, mine: Boolean = false) {
+    val me by LocalContext.current.repo.me.collectAsStateWithLifecycle()
+    if (!mine && me?.admin == true) AdminRequests(nav) else MyRequests(nav)
+}
 
+/** Carga las peticiones y las vuelve a pedir tras cada cambio */
+private class ReqState {
+    var data by mutableStateOf<CineServer.Reqs?>(null)
+    var error by mutableStateOf<String?>(null)
+    var reload by mutableIntStateOf(0)
+}
+
+@Composable
+private fun rememberReqs(): Pair<ReqState, (String, CineServer.Req, String?, String?) -> Unit> {
+    val repo = LocalContext.current.repo
+    val scope = rememberCoroutineScope()
+    val st = remember { ReqState() }
+    LaunchedEffect(st.reload) {
+        st.data = try { repo.requestsView().also { st.error = null } } catch (e: Exception) { st.error = e.message; st.data }
+    }
+    return st to { op, r, status, reply ->
+        scope.launch { try { repo.requestOp(op, r.id, status, reply); st.reload++; repo.refreshServerExtras() } catch (e: Exception) { st.error = e.message } }
+    }
+}
+
+private fun reqSub(r: CineServer.Req) = listOfNotNull(r.year?.toString(), if (r.type == "series") "Serie" else "Película").joinToString(" · ")
+
+/** Pedida hoy / ayer / hace 3 días */
+private fun whenAsked(ts: Long): String {
+    val d = ((System.currentTimeMillis() - ts) / 86_400_000L)
+    return when { d < 1 -> "hoy"; d < 2 -> "ayer"; else -> "hace $d días" }
+}
+
+@Composable
+private fun ReqLoading() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = CL.accent, trackColor = Color.Transparent)
+}
+
+/** Píldora de estado: verde (conseguida), amarilla, gris */
+@Composable
+private fun StatePill(text: String, kind: Int) {
+    val (bg, fg) = when (kind) {
+        1 -> Color(0x2422C55E) to Color(0xFF4ADE80)
+        2 -> Color(0x24EAB308) to Color(0xFFFACC15)
+        3 -> Color(0x24EF4444) to Color(0xFFF87171)
+        else -> Color(0x1AFFFFFF) to Color(0xFFD4D4DE)
+    }
+    Text(
+        text, Modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold), color = fg, maxLines = 1
+    )
+}
+
+private val reqCard = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF101018))
+    .border(1.dp, Color(0x12FFFFFF), RoundedCornerShape(10.dp))
+
+/** «Mis peticiones» como el mockup: Abiertas · Cumplidas · Rechazadas y tarjetas con su estado */
+@Composable
+private fun MyRequests(nav: Nav) {
+    val (st, op) = rememberReqs()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val all = st.data?.items.orEmpty().filter { it.mine }
+    val groups = listOf(all.filter { it.status == "pending" }, all.filter { it.status == "done" }, all.filter { it.status == "rejected" })
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Peticiones", onBack = { nav.back() }, kicker = if (admin) "DE TODOS LOS USUARIOS" else "LO QUE HAS PEDIDO")
-        val all = data?.items.orEmpty()
-        val pending = all.filter { it.status == "pending" }
-        TextTabs(listOf("Pendientes", "Resueltas"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp), counts = listOf(pending.size, all.size - pending.size))
-        error?.let { Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
-        val list = if (tab == 0) pending else all.filter { it.status != "pending" }
-        when {
-            data == null && error == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = CL.accent, trackColor = Color.Transparent)
+        BackTopBar("Mis peticiones", onBack = { nav.back() })
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Abiertas", "Cumplidas", "Rechazadas").forEachIndexed { i, l -> PillChip("$l · ${groups[i].size}", tab == i) { tab = i } }
+        }
+        st.error?.let { Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
+        if (st.data == null && st.error == null) { ReqLoading(); return }
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val list = groups[tab]
+            if (list.isEmpty()) item {
+                Text(
+                    when (tab) { 0 -> "No tienes nada pedido."; 1 -> "Aún no se ha cumplido ninguna."; else -> "Ninguna rechazada." },
+                    Modifier.padding(vertical = 18.dp).fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = CL.text3, textAlign = TextAlign.Center
+                )
             }
-            list.isEmpty() -> EmptyState(
-                if (tab == 0) "Nada pendiente" else "Nada resuelto",
-                if (tab == 0) "Pide películas o series desde la búsqueda (cuando no las tienes) o desde la watchlist." else "Aquí quedan las peticiones conseguidas o rechazadas de los últimos 60 días."
-            )
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(list, key = { it.id }) { r ->
-                    RequestRow(r, admin, ::op, onAmule = if (me?.downloads == true && r.status == "pending" && (r.tmdb ?: 0) > 0) {
-                        { nav.amuleSearch(r.title + (r.year?.let { " $it" } ?: ""), AdminApi.Target(r.tmdb!!, r.type, r.title, r.year)) }
-                    } else null) { reject = r }
+            items(list, key = { it.id }) { r -> MyRequestCard(r) { op("cancel", r, null, null) } }
+            item {
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                    TextAction("Buscar algo para pedir", Color(0xFFC084FC)) { nav.search() }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MyRequestCard(r: CineServer.Req, onCancel: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(reqCard.tapRow { if (r.status == "pending") menu = true }.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp, 78.dp).clip(RoundedCornerShape(6.dp))) { Artwork(r.poster, r.title, null, Modifier.fillMaxSize(), placeholderSize = 9) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(r.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = CL.text)
+                    when (r.status) {
+                        "done" -> StatePill("Conseguida", 1)
+                        "rejected" -> StatePill("Rechazada", 3)
+                        else -> StatePill("Pendiente", 0)
+                    }
+                }
+                Text(reqSub(r), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C))
+                Text(
+                    when (r.status) {
+                        "done" -> "Ya está en la biblioteca" + (r.resolvedAt?.let { " · " + ago(it) } ?: "")
+                        "rejected" -> r.reply?.takeIf { it.isNotBlank() } ?: ("Rechazada" + (r.resolvedAt?.let { " " + ago(it) } ?: ""))
+                        else -> "Pedida " + whenAsked(r.at)
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFFB4B4C3)
+                )
+            }
+        }
+        AppMenu(menu, { menu = false }) { AppMenuItem("Cancelar la petición") { menu = false; onCancel() } }
+    }
+}
+
+/** Las pestañas de Administración (los .gchip del mockup): cambian de pantalla sin apilarlas */
+@Composable
+fun AdminTabs(selected: String, nav: Nav) {
+    val repo = LocalContext.current.repo
+    val me by repo.me.collectAsStateWithLifecycle()
+    val pending by repo.pendingRequests.collectAsStateWithLifecycle()
+    val tabs = buildList {
+        add("requests" to "Peticiones")
+        if (me?.downloads == true) add("amule" to "Descargas")
+        add("users" to "Usuarios"); add("announce" to "Avisos"); add("access" to "Registro")
+    }
+    TextTabs(
+        tabs.map { it.second }, tabs.indexOfFirst { it.first == selected }, { i -> if (tabs[i].first != selected) nav.swap(tabs[i].first) },
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        counts = tabs.map { if (it.first == "requests" && pending > 0) pending else null }
+    )
+}
+
+/** Peticiones de todos (Administración): «Buscar en aMule», «Ya está» y «Rechazar»; debajo, las resueltas */
+@Composable
+private fun AdminRequests(nav: Nav) {
+    val me by LocalContext.current.repo.me.collectAsStateWithLifecycle()
+    val (st, op) = rememberReqs()
+    var reject by remember { mutableStateOf<CineServer.Req?>(null) }
+    var showDone by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        BackTopBar("Administración", onBack = { nav.back() })
+        AdminTabs("requests", nav)
+        st.error?.let { Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
+        if (st.data == null && st.error == null) { ReqLoading(); return@Column }
+        val all = st.data?.items.orEmpty()
+        val pending = all.filter { it.status == "pending" }
+        val done = all.filter { it.status != "pending" }
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (pending.isEmpty()) item {
+                Text("No hay peticiones pendientes.", Modifier.padding(vertical = 18.dp).fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = CL.text3, textAlign = TextAlign.Center)
+            }
+            items(pending, key = { it.id }) { r ->
+                AdminRequestCard(r, op, onAmule = if (me?.downloads == true && (r.tmdb ?: 0) > 0) {
+                    { nav.amuleSearch(r.title + (r.year?.let { " $it" } ?: ""), AdminApi.Target(r.tmdb!!, r.type, r.title, r.year)) }
+                } else null) { reject = r }
+            }
+            if (done.isNotEmpty()) item(key = "done") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextAction((if (showDone) "Ocultar" else "Ver") + " las resueltas · ${done.size}", Color(0xFFC084FC)) { showDone = !showDone }
+                }
+            }
+            if (showDone) items(done, key = { it.id }) { r -> AdminRequestCard(r, op, null) {} }
         }
     }
     reject?.let { r -> RejectDialog(r, onDismiss = { reject = null }) { reply -> reject = null; op("resolve", r, "rejected", reply) } }
 }
 
 @Composable
-private fun RequestRow(r: CineServer.Req, admin: Boolean, op: (String, CineServer.Req, String?, String?) -> Unit, onAmule: (() -> Unit)? = null, onReject: () -> Unit) {
-    val day = SimpleDateFormat("d MMM yyyy", ES)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) { Artwork(r.poster, r.title, null, Modifier.fillMaxSize(), placeholderSize = 10) }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(r.title + (r.year?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall, color = CL.text)
-            Text(
-                (if (r.type == "series") "Serie" else "Película") + " · " + r.users.joinToString(", ") { it.user } + " · " + day.format(Date(r.at)),
-                style = MaterialTheme.typography.labelMedium, color = CL.text3
-            )
-            r.users.mapNotNull { u -> u.note?.takeIf { it.isNotBlank() }?.let { "«$it»" + if (r.users.size > 1) " (${u.user})" else "" } }.forEach {
-                Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text2)
-            }
-            if (r.status != "pending") Text(
-                (if (r.status == "done") "Conseguida" else "Rechazada") + (r.resolvedAt?.let { " el " + day.format(Date(it)) } ?: "") +
-                    (r.resolvedBy?.let { " por $it" } ?: if (r.status == "done") " (al llegar a la biblioteca)" else "") + (r.reply?.let { " · «$it»" } ?: ""),
-                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = if (r.status == "done") CL.ok else CL.text2
-            )
-            onAmule?.let { go ->
-                Row(
-                    Modifier.padding(top = 8.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
-                        .background(com.cinelocal.android.ui.theme.BrandGradient).tapFade(onClick = go).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Search, null, Modifier.size(16.dp), tint = Color.White)
-                    Text("Buscar en aMule", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = Color.White)
+private fun AdminRequestCard(r: CineServer.Req, op: (String, CineServer.Req, String?, String?) -> Unit, onAmule: (() -> Unit)?, onReject: () -> Unit) {
+    Column(reqCard.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(48.dp, 72.dp).clip(RoundedCornerShape(6.dp))) { Artwork(r.poster, r.title, null, Modifier.fillMaxSize(), placeholderSize = 9) }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(r.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = CL.text)
+                    if (r.status == "done") StatePill("Conseguida", 1) else if (r.status == "rejected") StatePill("Rechazada", 3)
                 }
-            }
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (admin && r.status == "pending") {
-                    TextAction("Conseguida", CL.accentText) { op("resolve", r, "done", null) }
-                    TextAction("Rechazar") { onReject() }
+                Text(reqSub(r), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C))
+                val who = r.users.map { it.user }.let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " y " + it.last() else it.firstOrNull().orEmpty() }
+                Text(
+                    buildAnnotatedString {
+                        append("Pedida por "); withStyle(SpanStyle(color = CL.text, fontWeight = FontWeight.Bold)) { append(who) }; append(" · " + ago(r.at))
+                    },
+                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFFB4B4C3)
+                )
+                r.users.mapNotNull { u -> u.note?.takeIf { it.isNotBlank() }?.let { "«$it»" + if (r.users.size > 1) " (${u.user})" else "" } }.forEach {
+                    Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = CL.text2)
                 }
-                if (admin && r.status != "pending") TextAction("Volver a pendiente") { op("resolve", r, "pending", null) }
-                if (admin) TextAction("Borrar", CL.error) { op("remove", r, null, null) }
-                else if (r.mine && r.status == "pending") TextAction("Cancelar", CL.error) { op("cancel", r, null, null) }
+                if (r.status != "pending") Text(
+                    (if (r.status == "done") "Conseguida" else "Rechazada") + (r.resolvedAt?.let { " " + ago(it) } ?: "") +
+                        (r.resolvedBy?.let { " por $it" } ?: "") + (r.reply?.let { " · «$it»" } ?: ""),
+                    Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = CL.text3
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (r.status == "pending") {
+                if (onAmule != null) SmallButton("Buscar en aMule", Modifier.weight(1f), grad = true, onClick = onAmule)
+                else Spacer(Modifier.weight(1f))
+                SmallButton("Ya está", ghost = true) { op("resolve", r, "done", null) }
+                SmallButton("Rechazar", ghost = true, onClick = onReject)
+            } else {
+                Spacer(Modifier.weight(1f))
+                SmallButton("Volver a pendiente", ghost = true) { op("resolve", r, "pending", null) }
+                SmallButton("Borrar", ghost = true) { op("remove", r, null, null) }
             }
         }
     }
@@ -385,7 +516,8 @@ fun AccessScreen(nav: Nav) {
         page = try { repo.access(ACCESS_DAYS[days].first, user, ACCESS_TYPES[type].first).also { error = null } } catch (e: Exception) { error = e.message; null }
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Registro de actividad", onBack = { nav.back() })
+        BackTopBar("Administración", onBack = { nav.back() })
+        AdminTabs("access", nav)
         TextTabs(ACCESS_TYPES.map { it.second }, type, { type = it }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MenuButton("Periodo", ACCESS_DAYS[days].second, ACCESS_DAYS.map { it.second }, days) { days = it }

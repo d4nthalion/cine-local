@@ -36,6 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,12 @@ fun MoreScreen(nav: Nav) {
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
     val me by repo.me.collectAsStateWithLifecycle()
     val pending by repo.pendingRequests.collectAsStateWithLifecycle()
+    val mine by repo.myPendingRequests.collectAsStateWithLifecycle()
+    // descargas de aMule en curso o por colocar (el número de «Descargas (aMule)»)
+    var amule by remember { mutableIntStateOf(0) }
+    LaunchedEffect(me?.admin, me?.downloads) {
+        if (me?.admin == true && me?.downloads == true) amule = runCatching { repo.admin { downloads().let { it.downloads.size + it.pending.size } } }.getOrDefault(0)
+    }
     val dl by rememberDlIndex()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { repo.refreshServerExtras() }
@@ -105,8 +114,10 @@ fun MoreScreen(nav: Nav) {
 
             GroupLabel("Tu cuenta")
             MoreGroup {
-                // los administradores las ven todas en Administración
-                if (server && !admin) MoreRow(Icons.Outlined.PlaylistAdd, "Mis peticiones", onClick = nav::requests)
+                if (server) MoreRow(
+                    Icons.Outlined.PlaylistAdd, "Mis peticiones",
+                    extra = when (mine) { 0 -> null; 1 -> "1 pendiente"; else -> "$mine pendientes" }, onClick = nav::myRequests
+                )
                 val n = dl.files.size
                 MoreRow(
                     Icons.Outlined.DownloadForOffline, "Descargas en el móvil",
@@ -119,7 +130,7 @@ fun MoreScreen(nav: Nav) {
                 GroupLabel("Administración")
                 MoreGroup {
                     MoreRow(Icons.Outlined.Inbox, "Peticiones", count = pending, onClick = nav::requests)
-                    if (me?.downloads == true) MoreRow(Icons.Outlined.CloudDownload, "Descargas (aMule)", onClick = nav::adminDownloads)
+                    if (me?.downloads == true) MoreRow(Icons.Outlined.CloudDownload, "Descargas (aMule)", count = amule, onClick = nav::adminDownloads)
                     MoreRow(Icons.Outlined.Group, "Usuarios", onClick = nav::users)
                     MoreRow(Icons.Outlined.Campaign, "Avisos", onClick = nav::announce)
                     MoreRow(Icons.Outlined.History, "Registro de accesos", onClick = nav::access)
@@ -176,12 +187,14 @@ fun MoreRow(icon: ImageVector, text: String, extra: String? = null, count: Int =
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(icon, null, Modifier.size(22.dp), tint = CL.text2)
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = CL.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = CL.text, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (count > 0) Box(
+                Modifier.padding(start = 8.dp).heightIn(min = 20.dp).background(BrandGradient, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("$count", style = MaterialTheme.typography.labelMedium, color = Color.White) }
+        }
         if (extra != null) Text(extra, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = CL.text3)
-        if (count > 0) Box(
-            Modifier.heightIn(min = 20.dp).background(BrandGradient, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp),
-            contentAlignment = Alignment.Center
-        ) { Text("$count", style = MaterialTheme.typography.labelMedium, color = Color.White) }
         Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, null, Modifier.size(13.dp), tint = CL.text4)
     }
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0FFFFFFF)))
