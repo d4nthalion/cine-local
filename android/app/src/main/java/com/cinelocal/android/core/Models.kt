@@ -35,7 +35,8 @@ data class LibraryItem(
     val added: Long = 0,
     val seasons: List<Int> = emptyList(),
     val episodes: List<Episode> = emptyList(),
-    val subs: List<SubFile> = emptyList()
+    val subs: List<SubFile> = emptyList(),
+    val tags: List<String> = emptyList()       // etiquetas propias de los administradores («VOSE», «4K»…)
 ) {
     val isMovie get() = type == "movie"
 }

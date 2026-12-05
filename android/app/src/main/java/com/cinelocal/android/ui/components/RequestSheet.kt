@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -151,6 +152,12 @@ fun RequestSheet(e: LbEntry, nav: Nav, onDismiss: () -> Unit) {
                     }
                     if (requestedAt == null) AccentButton("Pedir descarga", Modifier.fillMaxWidth(), Icons.Rounded.Download, send)
                     else SecondaryButton("Volver a pedirla", Modifier.fillMaxWidth(), Icons.Rounded.Download, onClick = send)
+                    // quien puede descargar con aMule la busca directamente (y se coloca sola al terminar)
+                    val canDl = repo.me.collectAsStateWithLifecycle().value?.downloads == true
+                    if (canDl && e.tmdbId != null) SecondaryButton("Buscar en aMule", Modifier.fillMaxWidth().padding(top = 8.dp), Icons.Rounded.Search) {
+                        onDismiss()
+                        nav.amuleSearch(e.film.title + (e.film.year?.let { " $it" } ?: ""), com.cinelocal.android.data.AdminApi.Target(e.tmdbId, "movie", e.localTitle ?: e.film.title, e.film.year))
+                    }
                 }
             }
             error?.let { Text(it, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }

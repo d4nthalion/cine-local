@@ -172,6 +172,7 @@ fun DetailScreen(id: String, nav: Nav) {
     var showLists by remember { mutableStateOf(false) }
     val watched = isWatched(t, progress)
     var identifying by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
     // con CineLocal Server, corregir es de los administradores y de los moderadores del NAS en el que está
     val me by repo.me.collectAsStateWithLifecycle()
     val server = repo.settings.flow.collectAsStateWithLifecycle().value.server
@@ -216,6 +217,9 @@ fun DetailScreen(id: String, nav: Nav) {
                         m.genres.joinToString("  /  ") { it.uppercase() }, Modifier.padding(top = 8.dp),
                         style = MaterialTheme.typography.labelSmall, color = CL.text3
                     )
+                    if (t.item.tags.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        t.item.tags.forEach { TagPill(it) }
+                    }
                     lbOf(t, lbById)?.let { LbLine(it, nav, Modifier.padding(top = 16.dp)) }
 
                     Spacer(Modifier.height(16.dp))
@@ -302,6 +306,10 @@ fun DetailScreen(id: String, nav: Nav) {
                 FloatingIcon(Icons.Rounded.MoreVert, "Más", bar) { menu = true }
                 AppMenu(menu, { menu = false }) {
                     if (canFix) AppMenuItem("Corregir coincidencia") { menu = false; identifying = true }
+                    if (server && canFix) {
+                        AppMenuItem("Cambiar carátula") { menu = false; nav.posters(t.id) }
+                        AppMenuItem("Etiquetas") { menu = false; tagging = true }
+                    }
                     if (canPlayFromStart) AppMenuItem("Reproducir desde el principio") { menu = false; playFromStart() }
                 }
             }
@@ -309,6 +317,7 @@ fun DetailScreen(id: String, nav: Nav) {
     }
 
     if (identifying) IdentifyDialog(t) { identifying = false }
+    if (tagging) TagsDialog(t.id, t.item.tags) { tagging = false }
 }
 
 /** Botón redondo de 40 dp sobre la imagen; su fondo desaparece cuando la barra ya es opaca */

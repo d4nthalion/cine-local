@@ -119,6 +119,9 @@ fun MoreScreen(nav: Nav) {
                 GroupLabel("Administración")
                 MoreGroup {
                     MoreRow(Icons.Outlined.Inbox, "Peticiones", count = pending, onClick = nav::requests)
+                    if (me?.downloads == true) MoreRow(Icons.Outlined.CloudDownload, "Descargas (aMule)", onClick = nav::adminDownloads)
+                    MoreRow(Icons.Outlined.Group, "Usuarios", onClick = nav::users)
+                    MoreRow(Icons.Outlined.Campaign, "Avisos", onClick = nav::announce)
                     MoreRow(Icons.Outlined.History, "Registro de accesos", onClick = nav::access)
                 }
             }

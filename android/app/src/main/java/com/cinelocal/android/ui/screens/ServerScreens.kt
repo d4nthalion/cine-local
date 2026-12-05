@@ -1,5 +1,7 @@
 package com.cinelocal.android.ui.screens
 
+import com.cinelocal.android.data.AdminApi
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Search
+import com.cinelocal.android.ui.components.tapFade
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -278,7 +283,11 @@ fun RequestsScreen(nav: Nav) {
                 if (tab == 0) "Pide películas o series desde la búsqueda (cuando no las tienes) o desde la watchlist." else "Aquí quedan las peticiones conseguidas o rechazadas de los últimos 60 días."
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(list, key = { it.id }) { r -> RequestRow(r, admin, ::op) { reject = r } }
+                items(list, key = { it.id }) { r ->
+                    RequestRow(r, admin, ::op, onAmule = if (me?.downloads == true && r.status == "pending" && (r.tmdb ?: 0) > 0) {
+                        { nav.amuleSearch(r.title + (r.year?.let { " $it" } ?: ""), AdminApi.Target(r.tmdb!!, r.type, r.title, r.year)) }
+                    } else null) { reject = r }
+                }
             }
         }
     }
@@ -286,7 +295,7 @@ fun RequestsScreen(nav: Nav) {
 }
 
 @Composable
-private fun RequestRow(r: CineServer.Req, admin: Boolean, op: (String, CineServer.Req, String?, String?) -> Unit, onReject: () -> Unit) {
+private fun RequestRow(r: CineServer.Req, admin: Boolean, op: (String, CineServer.Req, String?, String?) -> Unit, onAmule: (() -> Unit)? = null, onReject: () -> Unit) {
     val day = SimpleDateFormat("d MMM yyyy", ES)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) { Artwork(r.poster, r.title, null, Modifier.fillMaxSize(), placeholderSize = 10) }
@@ -304,6 +313,16 @@ private fun RequestRow(r: CineServer.Req, admin: Boolean, op: (String, CineServe
                     (r.resolvedBy?.let { " por $it" } ?: if (r.status == "done") " (al llegar a la biblioteca)" else "") + (r.reply?.let { " · «$it»" } ?: ""),
                 Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = if (r.status == "done") CL.ok else CL.text2
             )
+            onAmule?.let { go ->
+                Row(
+                    Modifier.padding(top = 8.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
+                        .background(com.cinelocal.android.ui.theme.BrandGradient).tapFade(onClick = go).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(16.dp), tint = Color.White)
+                    Text("Buscar en aMule", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = Color.White)
+                }
+            }
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (admin && r.status == "pending") {
                     TextAction("Conseguida", CL.accentText) { op("resolve", r, "done", null) }

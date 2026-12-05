@@ -50,7 +50,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val id: String, val type: String, val path: String, val title: String, val year: Int? = null,
         val fileName: String? = null, val size: Long = 0, val added: Double = 0.0,
         val seasons: List<Int> = emptyList(), val episodes: List<Ep> = emptyList(),
-        val meta: JsonObject? = null, val url: String? = null, val subs: List<Sub> = emptyList()
+        val meta: JsonObject? = null, val url: String? = null, val subs: List<Sub> = emptyList(),
+        val tags: List<String> = emptyList(), val poster: String? = null
     )
 
     @Serializable data class View(
@@ -104,7 +105,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
             it.url?.let { u -> links[it.path] = abs(u) }
             LibraryItem(
                 id = it.id, type = it.type, path = it.path, title = it.title, year = it.year, fileName = it.fileName,
-                size = it.size, added = it.added.toLong(), seasons = it.seasons, subs = subs(it.subs),
+                size = it.size, added = it.added.toLong(), seasons = it.seasons, subs = subs(it.subs), tags = it.tags,
                 episodes = it.episodes.map { e ->
                     e.url?.let { u -> links[e.path] = abs(u) }
                     Episode(e.id, e.path, e.fileName, e.size, e.added.toLong(), e.season, e.episode, e.episodeEnd, e.guessed, subs(e.subs))
@@ -112,7 +113,10 @@ class CineServer(url: String, private val token: String = "", private val http: 
             )
         }
         // cada ficha por separado: una que no encaje (un campo nulo raro) no deja sin biblioteca
-        val meta = v.items.mapNotNull { i -> i.meta?.let { m -> runCatching { json.decodeFromJsonElement(Meta.serializer(), m) }.getOrNull()?.let { i.id to it } } }.toMap()
+        // la carátula elegida por un administrador (item.poster) manda sobre la de TMDB
+        val meta = v.items.mapNotNull { i ->
+            i.meta?.let { m -> runCatching { json.decodeFromJsonElement(Meta.serializer(), m) }.getOrNull()?.let { i.id to (if (i.poster != null) it.copy(poster = abs(i.poster)) else it) } }
+        }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
         return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif))
@@ -185,7 +189,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
     // ---------------------------------------------------------------- sesión, ajustes, campana y registro
 
     /** mod: carpetas de los NAS en los que, sin ser administrador, puede corregir coincidencias (moderador) */
-    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList())
+    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false)
     fun me(): Me = json.decodeFromString(get("/api/me"))
 
     /** Sus ajustes (los del servidor con sus preferencias encima): de aquí sólo se usa el idioma de las fichas */
@@ -258,6 +262,11 @@ class CineServer(url: String, private val token: String = "", private val http: 
         if (body.trim() == "null") return null
         return json.decodeFromString<PersonInfo>(body)
     }
+
+    /** Para las llamadas de administración (AdminApi): GET y POST con la sesión, devuelven el JSON tal cual */
+    fun rawGet(path: String): String = get(path)
+    fun rawPost(path: String, body: String): String = request(post(path, body))
+    fun absUrl(path: String) = abs(path)
 
     private fun get(path: String) = request(Request.Builder().url(base + path).get().auth().build())
 

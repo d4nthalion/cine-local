@@ -42,6 +42,7 @@ import com.cinelocal.android.ui.components.PosterCard
 import com.cinelocal.android.ui.components.RequestSheet
 import com.cinelocal.android.ui.components.SecondaryButton
 import com.cinelocal.android.ui.components.TextTabs
+import com.cinelocal.android.ui.components.PillChips
 import com.cinelocal.android.ui.fraction
 import com.cinelocal.android.ui.isWatched
 import com.cinelocal.android.ui.lbOf
@@ -81,8 +82,11 @@ fun ListsScreen(nav: Nav) {
         val names = lists.map { it.name } + (if (lbOn) listOf("Watchlist de Letterboxd") else emptyList()) + "+ Nueva"
         // «+ Nueva» sin número (TextTabs no lo pone si no hay valor para esa pestaña)
         val counts = lists.map { it.items.size } + (if (lbOn) listOf(lbCount) else emptyList())
-        TextTabs(
-            names, if (onLb) lists.size else lists.indexOf(current),
+        ListsSections(0, nav)
+        // cada lista, como una píldora (la elegida en blanco); el número va en la propia píldora
+        val labels = names.mapIndexed { i, n -> counts.getOrNull(i)?.let { "$n · $it" } ?: n }
+        PillChips(
+            labels, if (onLb) lists.size else lists.indexOf(current),
             { i ->
                 when {
                     i == names.lastIndex -> creating = true
@@ -90,7 +94,7 @@ fun ListsScreen(nav: Nav) {
                     else -> selected = lists[i].id
                 }
             },
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), counts
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         )
         error?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
     }

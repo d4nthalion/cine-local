@@ -152,10 +152,14 @@ fun recommendedCollections(colls: List<Coll>, titles: List<Title>, progress: Map
     return out.sortedByDescending { it.second }.take(10).map { it.first to it.third }
 }
 
-/** Pestañas Colecciones · Sagas, arriba de las dos pantallas (como Películas · Directores) */
+/** Secciones de «Listas» (la pestaña de abajo): tus listas, las colecciones y las sagas */
 @Composable
-private fun CollTabs(selected: Int, nav: Nav) {
-    TextTabs(listOf("Colecciones", "Sagas"), selected, { i -> if (i != selected) { if (i == 1) nav.sagas() else nav.back() } }, Modifier.padding(horizontal = 16.dp))
+fun ListsSections(selected: Int, nav: Nav) {
+    TextTabs(
+        listOf("Listas", "Colecciones", "Sagas"), selected,
+        { i -> if (i != selected) when (i) { 0 -> nav.tab("list"); 1 -> nav.tab("collections"); else -> nav.sagas() } },
+        Modifier.padding(horizontal = 12.dp)
+    )
 }
 
 /** Carátula de una colección; las de los administradores llevan la etiqueta «Colección» */
@@ -163,7 +167,7 @@ private fun CollTabs(selected: Int, nav: Nav) {
 fun CollCard(c: Coll, progress: Map<String, Progress>, width: Dp?, note: String? = null, onClick: () -> Unit) {
     val seen = c.films.count { isWatched(it, progress) }
     Column((if (width != null) Modifier.width(width) else Modifier).tapRow(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))) {
             Artwork(c.poster, c.name, null, Modifier.fillMaxSize())
             if (c.custom) Text(
                 "COLECCIÓN", Modifier.padding(6.dp).background(BrandGradientH, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
@@ -204,8 +208,8 @@ fun CollectionsScreen(nav: Nav) {
     val list = remember(raw, titles) { customCollectionsOf(raw, titles) }
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
-        ScreenTitle("Colecciones", list.size.takeIf { it > 0 })
-        CollTabs(0, nav)
+        ScreenTitle("Listas", null)
+        ListsSections(1, nav)
         if (list.isEmpty()) EmptyState(
             "Sin colecciones", "Las preparan los administradores desde el escritorio o la web. Mientras tanto, mira las Sagas."
         ) else CollGrid(list, progress) { nav.collection(it.id) }
@@ -220,8 +224,8 @@ fun SagasScreen(nav: Nav) {
     val sagas = remember(titles) { sagasOf(titles).map { it.asColl() } }
     Column(Modifier.fillMaxSize()) {
         MainTopBar(nav, compactLogo = true)
-        ScreenTitle("Colecciones", null)
-        CollTabs(1, nav)
+        ScreenTitle("Listas", null)
+        ListsSections(2, nav)
         if (sagas.isEmpty()) EmptyState("Sin sagas", "Aquí aparecen las sagas de las que tienes dos películas o más (salen de las fichas de TMDB).")
         else CollGrid(sagas, progress) { nav.saga(it.id.toInt()) }
     }

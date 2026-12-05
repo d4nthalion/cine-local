@@ -79,6 +79,13 @@ import com.cinelocal.android.ui.screens.SearchScreen
 import com.cinelocal.android.ui.screens.SettingsScreen
 import com.cinelocal.android.ui.screens.WatchlistScreen
 import com.cinelocal.android.ui.screens.AccessScreen
+import com.cinelocal.android.ui.screens.AdminDownloadsScreen
+import com.cinelocal.android.ui.screens.AmuleSearchScreen
+import com.cinelocal.android.ui.screens.PlaceScreen
+import com.cinelocal.android.ui.screens.UsersScreen
+import com.cinelocal.android.ui.screens.UserScreen
+import com.cinelocal.android.ui.screens.AnnounceScreen
+import com.cinelocal.android.ui.screens.PostersScreen
 import com.cinelocal.android.ui.screens.DirectorsScreen
 import com.cinelocal.android.ui.screens.MovieTabs
 import com.cinelocal.android.ui.screens.NotificationsScreen
@@ -157,6 +164,17 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun notifications() = nav.navigate("notifications") { launchSingleTop = true }
     fun requests() = nav.navigate("requests") { launchSingleTop = true }
     fun access() = nav.navigate("access") { launchSingleTop = true }
+    fun adminDownloads() = nav.navigate("amule") { launchSingleTop = true }
+    /** Buscar en aMule; con [target] la descarga lleva su ficha y se coloca sola */
+    fun amuleSearch(query: String = "", target: com.cinelocal.android.data.AdminApi.Target? = null) {
+        fun e(v: String) = android.net.Uri.encode(v)
+        nav.navigate("amulesearch?q=${e(query)}" + (target?.let { "&tmdb=${it.tmdb}&type=${it.type}&title=${e(it.title)}&year=${it.year ?: 0}" } ?: ""))
+    }
+    fun place(hash: String) = nav.navigate("place/$hash")
+    fun users() = nav.navigate("users") { launchSingleTop = true }
+    fun user(name: String) = nav.navigate("user/" + android.net.Uri.encode(name))
+    fun announce() = nav.navigate("announce") { launchSingleTop = true }
+    fun posters(itemId: String) = nav.navigate("posters/" + android.net.Uri.encode(itemId))
     fun open(url: String) = ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
     fun tab(route: String) = nav.navigate(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -273,6 +291,25 @@ private fun App() {
             composable("notifications") { NotificationsScreen(nav) }
             composable("requests") { RequestsScreen(nav) }
             composable("access") { AccessScreen(nav) }
+            composable("amule") { AdminDownloadsScreen(nav) }
+            composable(
+                "amulesearch?q={q}&tmdb={tmdb}&type={type}&title={title}&year={year}",
+                arguments = listOf("q", "tmdb", "type", "title", "year").map { n ->
+                    androidx.navigation.navArgument(n) { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }
+                }
+            ) { entry ->
+                val a = entry.arguments
+                val tmdb = a?.getString("tmdb")?.toIntOrNull() ?: 0
+                val target = if (tmdb > 0) com.cinelocal.android.data.AdminApi.Target(
+                    tmdb, a?.getString("type") ?: "movie", a?.getString("title").orEmpty(), a?.getString("year")?.toIntOrNull()?.takeIf { it > 0 }
+                ) else null
+                AmuleSearchScreen(a?.getString("q").orEmpty(), target, nav)
+            }
+            composable("place/{hash}") { entry -> PlaceScreen(entry.arguments?.getString("hash").orEmpty(), nav) }
+            composable("users") { UsersScreen(nav) }
+            composable("user/{name}") { entry -> UserScreen(entry.arguments?.getString("name").orEmpty(), nav) }
+            composable("announce") { AnnounceScreen(nav) }
+            composable("posters/{id}") { entry -> PostersScreen(entry.arguments?.getString("id").orEmpty(), nav) }
             composable("series") { BrowseScreen(BrowseKind.SERIES, nav) }
             composable("list") { ListsScreen(nav) }
             composable("search") { SearchScreen(nav) }

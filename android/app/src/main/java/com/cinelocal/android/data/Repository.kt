@@ -616,6 +616,11 @@ class Repository(private val context: Context) {
         server().requestOp(op, id, status, reply)
         loadServerExtras()
     }
+    /** Administración del servidor (aMule, usuarios, avisos, fichas): llamar desde Dispatchers.IO */
+    fun admin() = AdminApi(server())
+    /** Ejecuta [block] con la administración en un hilo de E/S */
+    suspend fun <T> admin(block: AdminApi.() -> T): T = withContext(Dispatchers.IO) { AdminApi(server()).block() }
+
     /** Ficha de una persona (actor o director) con su filmografía; sólo con el servidor (él tiene la clave de TMDB) */
     suspend fun person(name: String, id: Int? = null) = withContext(Dispatchers.IO) { server().person(name, id) }
     suspend fun access(days: Int, user: String, type: String) = withContext(Dispatchers.IO) { server().access(days, user, type) }

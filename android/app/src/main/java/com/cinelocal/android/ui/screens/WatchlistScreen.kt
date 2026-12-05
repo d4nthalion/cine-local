@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import com.cinelocal.android.ui.components.TextTabs
+import com.cinelocal.android.ui.components.PillChips
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,10 +86,9 @@ fun WatchlistBody(nav: Nav, grid: LazyGridState = rememberLazyGridState()) {
             return
         }
         val modes = listOf(WlFilter.ALL, WlFilter.OWNED, WlFilter.MISSING)
-        TextTabs(
-            listOf("Todas", "En tu biblioteca", "No las tienes"), modes.indexOf(mode), { mode = modes[it] },
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            counts = listOf(all.size, have, all.size - have)
+        PillChips(
+            listOf("Todas · ${all.size}", "En tu biblioteca · $have", "Te faltan · ${all.size - have}"), modes.indexOf(mode), { mode = modes[it] },
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         )
         LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp),
