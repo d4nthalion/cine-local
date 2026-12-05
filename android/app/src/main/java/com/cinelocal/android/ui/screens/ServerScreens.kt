@@ -47,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -199,50 +201,107 @@ fun NotificationsScreen(nav: Nav) {
     var showing by remember { mutableStateOf<NewsCard?>(null) }
     showing?.let { c -> NewsDialog(listOf(c), nav) { showing = null } }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Notificaciones", onBack = { nav.back() }, divider = true, actions = {
-            if (!notifs?.items.isNullOrEmpty()) TextAction("Borrar todas", CL.text2) { scope.launch { repo.notifsDismiss(null) } }
-            TextAction("Peticiones", CL.accentText, Modifier.padding(end = 8.dp)) { nav.requests() }
+        BackTopBar("Notificaciones", onBack = { nav.back() }, actions = {
+            if (!notifs?.items.isNullOrEmpty()) TextAction("Borrar todas", Color(0xFFC084FC), Modifier.padding(end = 6.dp)) { scope.launch { repo.notifsDismiss(null) } }
         })
         val items = notifs?.items.orEmpty()
         if (items.isEmpty()) {
             EmptyState("Nada nuevo", "Aquí aparecen tus peticiones resueltas, lo que llega a la biblioteca y lo que estaba en tu watchlist, de los últimos 30 días.")
             return
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(items, key = { it.kind + it.id + it.at }) { n ->
-                val new = n.at > shownSeen.longValue
-                Row(
-                    Modifier.fillMaxWidth().tapRow {
-                        when (n.kind) {
-                            "request" -> nav.requests()
-                            "collection" -> nav.collection(n.id)
-                            "admin" -> {
-                                val colls = allCollectionsOf(rawColls, titles)
-                                when {
-                                    n.sub == "title" && titles.any { it.id == n.target } -> nav.detail(n.target!!)
-                                    n.sub == "collection" && colls.any { it.id == n.target } -> nav.collection(n.target!!)
-                                    else -> showing = newsCardOf(n, titles, colls)
-                                }
-                            }
-                            else -> nav.detail(n.id)
-                        }
-                    }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp))) { Artwork(n.poster, n.title, null, Modifier.fillMaxSize(), placeholderSize = 9) }
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(notifText(n), style = MaterialTheme.typography.bodyMedium, color = if (new) CL.text else CL.text2)
-                        Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (new) Box(Modifier.padding(end = 6.dp).size(7.dp).background(CL.accent, CircleShape))
-                            Text(ago(n.at), style = MaterialTheme.typography.labelMedium, color = CL.text3)
-                        }
-                    }
-                    Box(Modifier.size(44.dp).clip(CircleShape).tapRow { scope.launch { repo.notifsDismiss(n) } }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, "Borrar", Modifier.size(18.dp), tint = CL.text3)
+        fun open(n: CineServer.Notif) {
+            when (n.kind) {
+                "request" -> nav.myRequests()
+                "collection" -> nav.collection(n.id)
+                "admin" -> {
+                    val colls = allCollectionsOf(rawColls, titles)
+                    when {
+                        n.sub == "title" && titles.any { it.id == n.target } -> nav.detail(n.target!!)
+                        n.sub == "collection" && colls.any { it.id == n.target } -> nav.collection(n.target!!)
+                        else -> showing = newsCardOf(n, titles, colls)
                     }
                 }
+                else -> nav.detail(n.id)
             }
         }
+        val (fresh, old) = items.partition { it.at > shownSeen.longValue }
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (fresh.isNotEmpty()) item(key = "h-new") { NotifLabel("Nuevas") }
+            items(fresh, key = { it.kind + it.id + it.at }) { n ->
+                if (n.kind == "admin") AnnounceCard(n, onOpen = { open(n) })
+                else NotifRow(n, true, onOpen = { open(n) }) { scope.launch { repo.notifsDismiss(n) } }
+            }
+            if (old.isNotEmpty() && fresh.isNotEmpty()) item(key = "h-old") { NotifLabel("Antes") }
+            items(old, key = { it.kind + it.id + it.at }) { n ->
+                NotifRow(n, false, onOpen = { open(n) }) { scope.launch { repo.notifsDismiss(n) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifLabel(text: String) = Text(
+    text.uppercase(), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.7.sp), color = Color(0xFF8A8A9C)
+)
+
+/** «Hace 2 h · Peticiones» */
+private fun notifWhen(n: CineServer.Notif) = ago(n.at).replaceFirstChar { it.uppercase() } + when (n.kind) {
+    "request" -> " · Peticiones"; "collection" -> " · Colecciones"; "admin" -> " · Aviso"; "watchlist" -> " · Watchlist"; else -> ""
+}
+
+/** Fila de una notificación: carátula, texto y cuándo; las nuevas sobre un fondo algo más claro */
+@Composable
+private fun NotifRow(n: CineServer.Notif, new: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (new) Color(0x0FFFFFFF) else Color.Transparent)
+            .tapRow(onClick = onOpen).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(44.dp, 64.dp).clip(RoundedCornerShape(6.dp))) { Artwork(n.poster, n.title, null, Modifier.fillMaxSize(), placeholderSize = 9) }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(notifText(n), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 19.sp), color = if (new) CL.text else Color(0xFFD4D4DE))
+            Text(notifWhen(n), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF9A9AAC))
+        }
+        Box(Modifier.size(44.dp).clip(CircleShape).tapRow(onClick = onDismiss), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, "Borrar", Modifier.size(18.dp), tint = Color(0xFF8A8A9C))
+        }
+    }
+}
+
+/** Aviso nuevo de un administrador, destacado (el del mockup): «x recomienda», el texto y «Ver ficha» */
+@Composable
+private fun AnnounceCard(n: CineServer.Notif, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(listOf(Color(0x338B5CF6), Color(0x1FEC4899))))
+            .border(1.dp, Color(0x59A855F7), shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(com.cinelocal.android.ui.theme.BrandGradient), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Campaign, null, Modifier.size(18.dp), tint = Color.White)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                val head = when (n.sub) {
+                    "title", "collection" -> n.by?.let { "$it recomienda" } ?: "Recomendación"
+                    else -> n.title.ifBlank { n.by?.let { "Aviso de $it" } ?: "Aviso" }
+                }
+                Text(head, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = CL.text)
+                val body = when (n.sub) {
+                    "title", "collection" -> "«${n.title}»" + (n.year?.let { " ($it)" } ?: "") + n.text.takeIf { it.isNotBlank() }?.let { ". $it" }.orEmpty()
+                    else -> n.text
+                }
+                if (body.isNotBlank()) Text(body, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp), color = Color(0xFFD4D4DE))
+                Text(notifWhen(n), Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF9A9AAC))
+            }
+        }
+        SmallButton(
+            when (n.sub) { "title" -> "Ver ficha"; "collection" -> "Ver colección"; else -> "Abrir" }, Modifier.height(36.dp), onClick = onOpen
+        )
     }
 }
 
