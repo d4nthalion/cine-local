@@ -106,6 +106,9 @@ class AdminApi(private val sv: CineServer) {
             folders?.let { put("folders", JsonArray(it.map(::JsonPrimitive))) }
         }.toString()))
 
+    /** Vincula una tele (Android TV) con el código de 6 letras que enseña: queda con la sesión de quien lo escribe */
+    fun linkTv(code: String) { sv.rawPost("/api/tv/link", buildJsonObject { put("code", code) }.toString()) }
+
     // ---------------------------------------------------------------- avisos
 
     @Serializable data class Announcement(

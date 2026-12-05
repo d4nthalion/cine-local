@@ -72,10 +72,10 @@ fun MoreScreen(nav: Nav) {
     val me by repo.me.collectAsStateWithLifecycle()
     val pending by repo.pendingRequests.collectAsStateWithLifecycle()
     val mine by repo.myPendingRequests.collectAsStateWithLifecycle()
-    // descargas de aMule en curso o por colocar (el número de «Descargas (aMule)»)
-    var amule by remember { mutableIntStateOf(0) }
+    // descargas de aMule por colocar (el número de «Descargas (aMule)»)
+    val amule by repo.amuleToPlace.collectAsStateWithLifecycle()
     LaunchedEffect(me?.admin, me?.downloads) {
-        if (me?.admin == true && me?.downloads == true) amule = runCatching { repo.admin { downloads().let { it.downloads.size + it.pending.size } } }.getOrDefault(0)
+        if (me?.admin == true && me?.downloads == true) runCatching { repo.admin { downloads() } }.onSuccess { repo.amuleToPlace.value = it.pending.size }
     }
     val dl by rememberDlIndex()
     val scope = rememberCoroutineScope()

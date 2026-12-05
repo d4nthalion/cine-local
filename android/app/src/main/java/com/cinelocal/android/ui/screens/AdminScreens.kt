@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.data.AdminApi
 import com.cinelocal.android.repo
+import com.cinelocal.android.ui.components.SmallButton
 import com.cinelocal.android.ui.components.AccentButton
 import com.cinelocal.android.ui.components.Artwork
 import com.cinelocal.android.ui.components.BackTopBar
@@ -215,7 +217,7 @@ fun AdminDownloadsScreen(nav: Nav) {
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            error = attempt { data = repo.admin { downloads() } }
+            error = attempt { data = repo.admin { downloads() }.also { repo.amuleToPlace.value = it.pending.size } }
             delay(3000)
         }
     }
@@ -224,9 +226,7 @@ fun AdminDownloadsScreen(nav: Nav) {
         error ?: attempt { data = repo.admin { downloads() } }.also { tick++ }
     }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Administración", onBack = { nav.back() }) {
-            BarIcon(Icons.Rounded.Search, "Buscar en aMule") { nav.amuleSearch() }
-        }
+        BackTopBar("Administración", onBack = { nav.back() })
         AdminTabs("amule", nav)
         val d = data
         if (d == null) {
@@ -257,6 +257,8 @@ fun AdminDownloadsScreen(nav: Nav) {
                             },
                             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = CL.text2
                         )
+                        Spacer(Modifier.width(10.dp))
+                        SmallButton("Buscar", grad = true) { nav.amuleSearch() }
                     }
                     if (d.ok && d.status?.server == "off" && d.status.kad == "off") Text(
                         "Conectar", Modifier.padding(top = 8.dp).tapFade { op { connect() } },
@@ -630,9 +632,14 @@ fun UsersScreen(nav: Nav) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Administración", onBack = { nav.back() })
         AdminTabs("users", nav)
+        var tv by remember { mutableStateOf(false) }
+        if (tv) TvLinkDialog { tv = false }
         val d = data
         if (d == null) { error?.let { EmptyState("No se pueden leer los usuarios", it, error = true) }; return@Column }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
+            item(key = "tv") {
+                SecondaryButton("Vincular una tele", Modifier.fillMaxWidth().padding(bottom = 8.dp), Icons.Rounded.Tv) { tv = true }
+            }
             items(d.users, key = { it.name }) { u ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tapRow { nav.user(u.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(avatarBrush(u.name)), contentAlignment = Alignment.Center) {
@@ -957,5 +964,39 @@ internal fun TagsDialog(itemId: String, current: List<String>, onDismiss: () -> 
             }
         },
         dismissButton = { TextAction("Cancelar", onClick = onDismiss) }
+    )
+}
+
+/** «Vincular una tele»: el código de 6 letras que sale en la tele (la tele queda con tu sesión) */
+@Composable
+fun TvLinkDialog(onClose: () -> Unit) {
+    val repo = LocalContext.current.repo
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = CL.bg4, shape = RoundedCornerShape(8.dp), tonalElevation = 0.dp,
+        title = { Text(if (done) "Tele vinculada" else "Vincular una tele", style = MaterialTheme.typography.headlineSmall, color = CL.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (done) "En unos segundos la tele entra con tu cuenta." else "Escribe el código de 6 letras que enseña CineLocal en la tele al elegir vincularla desde la web. Caduca a los 10 minutos.",
+                    style = MaterialTheme.typography.bodyMedium, color = CL.text2
+                )
+                if (!done) FormField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) }, "Código de 6 letras")
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CL.error) }
+            }
+        },
+        confirmButton = {
+            if (done) TextAction("Cerrar", CL.accentText, onClick = onClose)
+            else TextAction(if (busy) "Vinculando…" else "Vincular", if (code.length == 6 && !busy) CL.accentText else CL.text4) {
+                if (code.length != 6 || busy) return@TextAction
+                busy = true
+                scope.launch { error = attempt { repo.admin { linkTv(code) } }; busy = false; if (error == null) done = true }
+            }
+        },
+        dismissButton = { if (!done) TextAction("Cancelar", onClick = onClose) }
     )
 }

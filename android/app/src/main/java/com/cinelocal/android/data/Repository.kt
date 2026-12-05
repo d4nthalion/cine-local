@@ -582,6 +582,8 @@ class Repository(private val context: Context) {
     val pendingRequests = MutableStateFlow(0)
     /** Tus peticiones aún sin atender (la línea de «Mis peticiones») */
     val myPendingRequests = MutableStateFlow(0)
+    /** Descargas de aMule terminadas que hay que colocar a mano (el número de «Descargas» en Administración) */
+    val amuleToPlace = MutableStateFlow(0)
 
     /** Tras cargar la biblioteca del servidor (en segundo plano: un fallo aquí no estropea la biblioteca) */
     private fun loadServerExtras() {

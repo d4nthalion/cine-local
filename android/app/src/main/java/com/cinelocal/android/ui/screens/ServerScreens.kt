@@ -376,6 +376,7 @@ fun AdminTabs(selected: String, nav: Nav) {
     val repo = LocalContext.current.repo
     val me by repo.me.collectAsStateWithLifecycle()
     val pending by repo.pendingRequests.collectAsStateWithLifecycle()
+    val toPlace by repo.amuleToPlace.collectAsStateWithLifecycle()
     val tabs = buildList {
         add("requests" to "Peticiones")
         if (me?.downloads == true) add("amule" to "Descargas")
@@ -384,7 +385,7 @@ fun AdminTabs(selected: String, nav: Nav) {
     TextTabs(
         tabs.map { it.second }, tabs.indexOfFirst { it.first == selected }, { i -> if (tabs[i].first != selected) nav.swap(tabs[i].first) },
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        counts = tabs.map { if (it.first == "requests" && pending > 0) pending else null }
+        counts = tabs.map { when (it.first) { "requests" -> pending; "amule" -> toPlace; else -> 0 }.takeIf { n -> n > 0 } }
     )
 }
 
