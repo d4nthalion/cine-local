@@ -12,6 +12,7 @@ import androidx.compose.ui.text.withStyle
 import com.cinelocal.android.ui.components.AppMenu
 import com.cinelocal.android.ui.components.AppMenuItem
 import com.cinelocal.android.ui.components.PillChip
+import com.cinelocal.android.ui.components.PillChips
 import com.cinelocal.android.ui.components.SmallButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -497,7 +498,7 @@ private val ACCESS_KIND = mapOf(
     "collection-create" to "Colección creada", "collection-update" to "Colección cambiada", "collection-delete" to "Colección borrada",
     "list-create" to "Lista creada", "list-rename" to "Lista renombrada", "list-delete" to "Lista borrada", "list-add" to "Añadido a una lista", "list-remove" to "Quitado de una lista",
     "request-create" to "Petición", "request-cancel" to "Petición cancelada", "request-resolve" to "Petición resuelta", "request-remove" to "Petición borrada",
-    "settings" to "Ajustes", "scan" to "Escaneo", "meta-refresh" to "Buscar fichas", "identify" to "Ficha corregida", "poster" to "Carátula cambiada",
+    "settings" to "Ajustes", "tv-link" to "Tele vinculada", "scan" to "Escaneo", "meta-refresh" to "Buscar fichas", "identify" to "Ficha corregida", "poster" to "Carátula cambiada",
     "error" to "Error", "client-error" to "Error en la app"
 )
 private val ACCESS_TYPES = listOf("" to "Todo", "video" to "Vídeo", "action" to "Acciones", "session" to "Sesiones", "error" to "Errores")
@@ -519,7 +520,7 @@ fun AccessScreen(nav: Nav) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Administración", onBack = { nav.back() })
         AdminTabs("access", nav)
-        TextTabs(ACCESS_TYPES.map { it.second }, type, { type = it }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))
+        PillChips(ACCESS_TYPES.map { it.second }, type, { type = it }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MenuButton("Periodo", ACCESS_DAYS[days].second, ACCESS_DAYS.map { it.second }, days) { days = it }
             val users = listOf("") + (page?.users.orEmpty() + user).filter { it.isNotBlank() }.distinct()
@@ -548,30 +549,58 @@ fun AccessScreen(nav: Nav) {
     }
 }
 
+/** Lo que ha hecho, como frase («ha pedido», «está viendo»…) */
+private fun accessVerb(e: CineServer.Access): String = when (e.kind) {
+    "play", "remux", "transcode" -> if (e.live) "está viendo" else "ha visto"
+    "download" -> "ha descargado"
+    "login" -> "ha entrado"; "login-failed" -> "intento de entrada fallido"; "logout" -> "ha salido"
+    "watched" -> "ha marcado como vista"; "unwatched" -> "ha marcado como no vista"
+    "fav-add" -> "ha añadido a la Watchlist"; "fav-remove" -> "ha quitado de la Watchlist"
+    "list-add" -> "ha añadido a una lista"; "list-remove" -> "ha quitado de una lista"
+    "list-create" -> "ha creado la lista"; "list-delete" -> "ha borrado la lista"; "list-rename" -> "ha renombrado la lista"
+    "request-create" -> "ha pedido"; "request-cancel" -> "ha cancelado la petición de"; "request-resolve" -> "ha resuelto la petición de"
+    "request-remove" -> "ha borrado la petición de"
+    "poster" -> "ha cambiado la carátula de"; "identify" -> "ha corregido la ficha de"
+    "tv-link" -> "ha vinculado una tele"
+    "download-download" -> "ha mandado a aMule"; "download-place" -> "ha colocado"; "download-cancel" -> "ha cancelado la descarga de"
+    "collection-create" -> "ha creado la colección"; "collection-update" -> "ha cambiado la colección"; "collection-delete" -> "ha borrado la colección"
+    else -> (ACCESS_KIND[e.kind] ?: e.kind).replaceFirstChar { it.lowercase() } + if (e.title != null) ":" else ""
+}
+
 @Composable
 private fun AccessRow(e: CineServer.Access, time: String) {
     val video = e.kind in setOf("play", "remux", "transcode", "download")
     val bad = e.kind in setOf("login-failed", "error", "client-error")
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(time, Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium, color = CL.text3)
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(e.user ?: "—", style = MaterialTheme.typography.labelLarge, color = CL.text)
-                Spacer(Modifier.width(8.dp))
+    val session = e.kind in setOf("login", "logout", "tv-link")
+    val dot = when { bad -> Color(0xFFEF4444); video -> Color(0xFFA855F7); session -> Color(0xFF22C55E); else -> Color(0xFFFACC15) }
+    val detail = e.detail?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() && it != accessVerb(e) && !it.startsWith("Ha vinculado") }
+    val span = if (video && e.end != null) ((e.end - e.at) / 60000).let { if (it < 1) null else if (it < 60) "$it min" else "${it / 60} h ${it % 60} min" } else null
+    val size = if (video && (e.bytes ?: 0) > 0) e.bytes!!.let { if (it >= 1e9) String.format(ES, "%.1f GB", it / 1e9) else "${(it / 1e6).toLong().coerceAtLeast(1)} MB" } else null
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.padding(top = 6.dp).size(8.dp).background(dot, CircleShape))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    (ACCESS_KIND[e.kind] ?: e.kind) + if (e.live) " · en curso" else "",
-                    style = MaterialTheme.typography.labelMedium, color = if (bad) CL.error else if (video) CL.accentText else CL.text2
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(e.user ?: "—") }
+                        // «ha quitado Taxi Driver de una lista»: el título va antes del complemento
+                        val v = accessVerb(e)
+                        val tail = listOf(" de una lista", " a una lista", " a la Watchlist", " de la Watchlist").firstOrNull { v.endsWith(it) }
+                        if (tail != null && e.title != null) append(" " + v.removeSuffix(tail) + " " + e.title + tail)
+                        else { append(" $v"); e.title?.let { append(" $it") } }
+                    },
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp), color = if (bad) Color(0xFFF87171) else CL.text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                val meta = listOfNotNull(detail, if (video) e.file?.substringAfterLast('/') else null, e.client, e.ip, span, size)
+                if (meta.isNotEmpty()) Text(
+                    meta.joinToString(" · "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color(0xFF7A7A8C), maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
-            listOfNotNull(e.title, if (video) e.file?.substringAfterLast('/') else null, e.detail?.lineSequence()?.firstOrNull()).forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = if (bad && it == e.detail?.lineSequence()?.firstOrNull()) CL.error else CL.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            val span = if (video && e.end != null) ((e.end - e.at) / 60000).let { if (it < 1) null else if (it < 60) "$it min" else "${it / 60} h ${it % 60} min" } else null
-            val size = if (video && (e.bytes ?: 0) > 0) e.bytes!!.let { if (it >= 1e9) String.format(ES, "%.1f GB", it / 1e9) else "${(it / 1e6).toLong().coerceAtLeast(1)} MB" } else null
-            listOfNotNull(e.client, e.ip, span, size).takeIf { it.isNotEmpty() }?.let {
-                Text(it.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = CL.text4)
-            }
+            Text(time, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = Color(0xFF8A8A9C))
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0FFFFFFF)))
     }
 }
 
