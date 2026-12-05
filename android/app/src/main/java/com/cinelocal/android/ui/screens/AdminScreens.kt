@@ -74,6 +74,8 @@ import com.cinelocal.android.ui.components.BackTopBar
 import com.cinelocal.android.ui.components.BarIcon
 import com.cinelocal.android.ui.components.EmptyState
 import com.cinelocal.android.ui.components.PillChips
+import com.cinelocal.android.ui.components.PillChip
+import com.cinelocal.android.ui.components.SearchField
 import com.cinelocal.android.ui.components.PrimaryButton
 import com.cinelocal.android.ui.components.SecondaryButton
 import com.cinelocal.android.ui.components.TextAction
@@ -370,7 +372,8 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
     var destLabel by rememberSaveable { mutableStateOf("Automática") }
     var picking by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(setOf<String>()) }
-    var filter by rememberSaveable { mutableStateOf(0) }
+    // filtros que se suman (como el mockup): Vídeo, Español, 1080p, + 2 GB
+    var filters by rememberSaveable { mutableStateOf(listOf(true, false, false, false)) }
 
     fun run() {
         if (query.isBlank()) return
@@ -391,18 +394,12 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Buscar en aMule", onBack = { nav.back() })
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FormField(query, { query = it }, "Título, año, idioma…", Modifier.weight(1f), onDone = ::run)
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.size(46.dp).background(BrandGradient, RoundedCornerShape(8.dp)).tapFade(onClick = ::run),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Search, "Buscar", Modifier.size(22.dp), tint = Color.White) }
+            SearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Título, año, idioma…", onSearch = ::run)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Vídeo", "Español", "1080p", "+ 2 GB").forEachIndexed { i, l ->
+                    PillChip(l, filters[i]) { filters = filters.toMutableList().also { it[i] = !it[i] } }
+                }
             }
-            PillChips(
-                listOf("Todo", "Con más fuentes", "Más de 1 GB"), filter, { filter = it },
-                Modifier.horizontalScroll(rememberScrollState())
-            )
             AdminCard {
                 Row(Modifier.tapFade { picking = true }, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = CL.text3)
@@ -415,13 +412,11 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
             val p = page
             if (busy && (p == null || p.results.isEmpty())) Text("Buscando…", style = MaterialTheme.typography.bodySmall, color = CL.text3)
             else if (p != null) Text(
-                p.message.ifEmpty { "${p.results.size} resultados" + if (!p.done) " · sigue buscando…" else "" },
+                p.message.ifEmpty { shownCount(p.results, filters).let { n -> if (n == 1) "1 resultado" else "$n resultados" } + " · ordenados por fuentes" + if (!p.done) " · sigue buscando…" else "" },
                 style = MaterialTheme.typography.bodySmall, color = CL.text3
             )
         }
-        val shown = page?.results.orEmpty().let { r ->
-            when (filter) { 1 -> r.filter { it.sources >= 10 }; 2 -> r.filter { it.size >= 1_073_741_824L }; else -> r }
-        }.sortedByDescending { it.sources }
+        val shown = filtered(page?.results.orEmpty(), filters).sortedByDescending { it.sources }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             items(shown, key = { it.hash }) { r ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -523,10 +518,26 @@ fun PlaceScreen(hash: String, nav: Nav) {
     var destLabel by rememberSaveable { mutableStateOf("Automática") }
     var picking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // como el mockup: la ficha que parece y «Buscar otro en TMDB…» para ver la búsqueda y la lista
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    var chosenPoster by remember { mutableStateOf<String?>(null) }
+    var chosenSub by remember { mutableStateOf<String?>(null) }
 
     fun search() = scope.launch {
         if (query.isBlank()) return@launch
         error = attempt { results = repo.searchServer(if (series) "series" else "movie", query.trim(), null) }
+        val cur = chosen
+        if (cur == null) {
+            // la que más se parece: la del año del nombre del archivo, si no la primera
+            val year = com.cinelocal.android.core.NameParser.parseName(pending?.name.orEmpty()).year
+            val best = results.firstOrNull { year != null && it.year == year } ?: results.firstOrNull()
+            if (best != null) {
+                chosen = AdminApi.Target(best.id, if (series) "series" else "movie", best.title, best.year)
+                chosenPoster = best.poster; chosenSub = listOfNotNull(best.year?.toString(), best.originalTitle?.takeIf { it != best.title }).joinToString(" · ")
+            } else browsing = true
+        } else results.firstOrNull { it.id == cur.tmdb }?.let { r ->
+            chosenPoster = r.poster; chosenSub = listOfNotNull(r.year?.toString(), r.originalTitle?.takeIf { it != r.title }).joinToString(" · ")
+        }
     }
     LaunchedEffect(hash) {
         error = attempt {
@@ -560,11 +571,24 @@ fun PlaceScreen(hash: String, nav: Nav) {
             }
             Column {
                 FieldLabel("Es una…")
-                Segmented(listOf("Película", "Episodio de serie"), if (series) 1 else 0) { series = it == 1; chosen = null; search() }
+                Segmented(listOf("Película", "Episodio"), if (series) 1 else 0) { series = it == 1; chosen = null; browsing = false; search() }
             }
             Column {
                 FieldLabel("¿Cuál es? (TMDB)")
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val c = chosen
+                if (c != null && !browsing) Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 56.dp, height = 84.dp).clip(RoundedCornerShape(6.dp)).background(CL.bg3)) {
+                        Artwork(chosenPoster, c.title, null, Modifier.fillMaxSize(), placeholderSize = 10)
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(c.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = CL.text)
+                        chosenSub?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3) }
+                    }
+                }
+                if (!browsing) Text(
+                    "Buscar otro en TMDB…", Modifier.padding(top = 12.dp).tapFade { browsing = true },
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = Color(0xFFC084FC)
+                ) else Row(verticalAlignment = Alignment.CenterVertically) {
                     FormField(query, { query = it }, "Título", Modifier.weight(1f), onDone = { search() })
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.size(46.dp).background(CL.bg3, RoundedCornerShape(8.dp)).tapFade { search() }, contentAlignment = Alignment.Center) {
@@ -572,13 +596,17 @@ fun PlaceScreen(hash: String, nav: Nav) {
                     }
                 }
             }
-            results.take(6).forEach { r ->
+            if (browsing) results.take(8).forEach { r ->
                 val on = chosen?.tmdb == r.id
                 val shape = RoundedCornerShape(10.dp)
                 Row(
                     Modifier.fillMaxWidth().clip(shape).background(if (on) CL.accent.copy(alpha = .08f) else CL.bg2)
                         .border(1.dp, if (on) CL.accent.copy(alpha = .6f) else cardBorder, shape)
-                        .tapRow { chosen = AdminApi.Target(r.id, if (series) "series" else "movie", r.title, r.year) }.padding(10.dp),
+                        .tapRow {
+                            chosen = AdminApi.Target(r.id, if (series) "series" else "movie", r.title, r.year)
+                            chosenPoster = r.poster; chosenSub = listOfNotNull(r.year?.toString(), r.originalTitle?.takeIf { it != r.title }).joinToString(" · ")
+                            browsing = false
+                        }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.size(width = 44.dp, height = 66.dp).clip(RoundedCornerShape(5.dp)).background(CL.bg3)) {
@@ -605,20 +633,41 @@ fun PlaceScreen(hash: String, nav: Nav) {
                 }
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CL.error) }
-            PrimaryButton(if (busy) "Colocando…" else "Colocar", Modifier.fillMaxWidth()) {
-                val c = chosen ?: run { error = "Elige la ficha del título"; return@PrimaryButton }
-                if (busy) return@PrimaryButton
-                scope.launch {
-                    busy = true
-                    error = attempt { repo.admin { place(hash, c, season.toIntOrNull()?.takeIf { series }, episode.toIntOrNull()?.takeIf { series }, dest) } }
-                    busy = false
-                    if (error == null) { repo.scan(); nav.back() }
-                }
+            // «Colocar y avisar a …» a quien lo pidió (le llega el aviso de que ya está)
+            val me = repo.me.collectAsStateWithLifecycle().value?.user.orEmpty()
+            val notify = p.by?.takeIf { !it.equals(me, true) }
+            Box(
+                Modifier.padding(top = 4.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).tapFade(enabled = !busy) {
+                    val c = chosen ?: run { error = "Elige la ficha del título"; return@tapFade }
+                    scope.launch {
+                        busy = true
+                        error = attempt { repo.admin { place(hash, c, season.toIntOrNull()?.takeIf { series }, episode.toIntOrNull()?.takeIf { series }, dest) } }
+                        busy = false
+                        if (error == null) { repo.scan(); nav.back() }
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (busy) "Colocando…" else if (notify != null) "Colocar y avisar a $notify" else "Colocar",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = Color(0xFF0A0A0F)
+                )
             }
         }
     }
     if (picking) FolderPicker(onDismiss = { picking = false }) { path, label -> dest = path; destLabel = label.ifEmpty { "Automática" }; picking = false }
 }
+
+private val VIDEO_EXT = Regex("""\.(mkv|mp4|avi|m4v|mov|wmv|mpe?g|ts|m2ts|webm|divx|xvid|iso)$""", RegexOption.IGNORE_CASE)
+private val SPANISH = Regex("""(castellano|espa[ñn]ol|spanish|\bspa\b|\besp\b|\bdual\b|\bcast\b|latino|multi)""", RegexOption.IGNORE_CASE)
+private val P1080 = Regex("""(1080|2160|4k|uhd)""", RegexOption.IGNORE_CASE)
+
+/** Los resultados que pasan los filtros elegidos (Vídeo, Español, 1080p o más, + 2 GB) */
+private fun filtered(r: List<AdminApi.SearchHit>, f: List<Boolean>) = r.filter {
+    (!f[0] || VIDEO_EXT.containsMatchIn(it.name)) && (!f[1] || SPANISH.containsMatchIn(it.name)) &&
+        (!f[2] || P1080.containsMatchIn(it.name)) && (!f[3] || it.size >= 2L * 1_073_741_824L)
+}
+private fun shownCount(r: List<AdminApi.SearchHit>, f: List<Boolean>) = filtered(r, f).size
 
 // ------------------------------------------------------------------------------------------------ Usuarios
 
