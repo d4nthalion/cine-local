@@ -33,6 +33,22 @@ import com.cinelocal.android.ui.theme.CL
 import com.cinelocal.android.ui.theme.Display
 import com.cinelocal.android.ui.theme.TNUM
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.cinelocal.android.ui.components.PillChips
+import com.cinelocal.android.ui.components.SmallButton
+import com.cinelocal.android.ui.components.Artwork
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
+import com.cinelocal.android.ui.components.tapRow
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,8 +96,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 
 /**
- * Búsqueda por título, título original, reparto, director o género (sin distinguir acentos).
- * Si la biblioteca no tiene nada, busca la película en TMDB para poder pedir la descarga.
+ * Búsqueda por título, título original, reparto, director, género o etiqueta (sin distinguir acentos), como el mockup:
+ * Todo · Películas · Series · Personas · Etiquetas, y por secciones: Personas, En tu biblioteca y No las tienes (TMDB,
+ * para pedirlas).
  */
 @Composable
 fun SearchScreen(nav: Nav) {
@@ -89,6 +106,7 @@ fun SearchScreen(nav: Nav) {
     val titles by repo.titles.collectAsStateWithLifecycle()
     val progress by repo.progress.flow.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -98,27 +116,54 @@ fun SearchScreen(nav: Nav) {
         value = withContext(Dispatchers.Default) { titles.map { it to searchText(it) } }
     }
     val genres = remember(titles) { allGenres(titles) }
+    val hasTags = remember(titles) { titles.any { it.item.tags.isNotEmpty() } }
     val q = Tmdb.norm(query)
     val results = remember(index, q) { if (q.isEmpty()) emptyList() else index.orEmpty().filter { it.second.contains(q) }.map { it.first } }
+    val people = remember(titles, q) { if (q.length < 3) emptyList() else peopleMatching(titles, q) }
+    val tagged = remember(titles, q) { if (q.isEmpty()) emptyList() else titles.filter { t -> t.item.tags.any { Tmdb.norm(it).contains(q) } } }
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 6.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") { nav.back() }
             SearchField(query, { query = it }, Modifier.weight(1f).padding(start = 4.dp), textModifier = Modifier.focusRequester(focus))
         }
-        when {
-            q.isEmpty() -> GenreList(genres) { query = it }
-            index == null -> GridSkeleton()
-            results.isEmpty() -> OnlineResults(query, titles, progress, nav)
-            else -> {
-                Kicker(if (results.size == 1) "1 RESULTADO" else "${results.size} RESULTADOS")
-                TitleGrid(results, progress, nav, top = 4.dp)
-            }
+        if (q.isEmpty()) { GenreList(genres) { query = it }; return@Column }
+        val filters = listOf("Todo", "Películas", "Series", "Personas") + if (hasTags) listOf("Etiquetas") else emptyList()
+        PillChips(filters, filter.coerceAtMost(filters.lastIndex), { filter = it }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp))
+        if (index == null) { GridSkeleton(); return@Column }
+        val lib = when (filter) {
+            1 -> results.filter { it.isMovie }
+            2 -> results.filter { !it.isMovie }
+            3 -> emptyList()
+            4 -> tagged
+            else -> results
         }
+        SearchSections(query, if (filter == 0 || filter == 3) people else emptyList(), lib, filter, titles, progress, nav)
     }
+}
+
+/** Alguien del reparto o de la dirección de tu biblioteca */
+private data class PersonHit(val name: String, val photo: String?, val directing: Boolean, val count: Int)
+
+private fun peopleMatching(titles: List<Title>, q: String): List<PersonHit> {
+    data class Acc(val name: String, var photo: String?, var directing: Boolean, val ids: MutableSet<String>)
+    val map = LinkedHashMap<String, Acc>()
+    fun add(name: String, photo: String?, directing: Boolean, id: String) {
+        if (name.isBlank() || !Tmdb.norm(name).contains(q)) return
+        val a = map.getOrPut(name.lowercase()) { Acc(name, photo, directing, mutableSetOf()) }
+        if (a.photo == null) a.photo = photo
+        a.directing = a.directing || directing
+        a.ids += id
+    }
+    for (t in titles) {
+        val m = t.meta ?: continue
+        m.directors.ifEmpty { m.director?.split(",")?.map { com.cinelocal.android.core.Person(name = it.trim()) }.orEmpty() }.forEach { add(it.name, it.photo, true, t.id) }
+        m.cast.forEach { add(it.name, it.photo, false, t.id) }
+    }
+    return map.values.map { PersonHit(it.name, it.photo, it.directing, it.ids.size) }.sortedByDescending { it.count }.take(5)
 }
 
 @Composable
@@ -179,9 +224,12 @@ private sealed interface Online {
 /** Pausa tras la última tecla antes de preguntar a TMDB */
 private const val DEBOUNCE_MS = 450L
 
-/** Sin resultados en la biblioteca: películas de TMDB que coinciden, con "Pedir descarga" (la misma hoja que en la watchlist) */
+/** Personas, En tu biblioteca (en tres columnas) y No las tienes (TMDB, con «Pedir»), según el filtro */
 @Composable
-private fun OnlineResults(query: String, titles: List<Title>, progress: Map<String, Progress>, nav: Nav) {
+private fun SearchSections(
+    query: String, people: List<PersonHit>, lib: List<Title>, filter: Int,
+    titles: List<Title>, progress: Map<String, Progress>, nav: Nav
+) {
     val repo = LocalContext.current.repo
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
     val user by repo.userState.flow.collectAsStateWithLifecycle()
@@ -192,11 +240,12 @@ private fun OnlineResults(query: String, titles: List<Title>, progress: Map<Stri
     val key = settings.tmdbKey.trim()
     // con CineLocal Server se busca a través de él (su clave de TMDB), también series para pedirlas
     val viaServer = settings.server
-    val q = OnlineSearch.parse(query) ?: return
+    val q = OnlineSearch.parse(query)
+    val online = filter in 0..2 && q != null && (key.isNotEmpty() || viaServer)
     var state by remember { mutableStateOf<Online?>(null) }
     // Cada tecla relanza el efecto, que cancela la búsqueda anterior y espera a que se deje de escribir
-    LaunchedEffect(q, key, settings.metaLang, settings.region, viaServer) {
-        if (key.isEmpty() && !viaServer) return@LaunchedEffect
+    LaunchedEffect(q, key, settings.metaLang, settings.region, viaServer, online) {
+        if (!online || q == null) return@LaunchedEffect
         state = Online.Loading(q)
         delay(DEBOUNCE_MS)
         state = try {
@@ -214,106 +263,117 @@ private fun OnlineResults(query: String, titles: List<Title>, progress: Map<Stri
             Online.Failed(q, e.message ?: e.javaClass.simpleName)
         }
     }
+    val current = if (online) state?.takeIf { it.q == q } ?: Online.Loading(q!!) else null
+    val owned = remember(titles) { titles.filter { it.isMovie && it.meta?.tmdbId != null }.mapTo(HashSet()) { it.meta!!.tmdbId } }
+    val ownedSeries = remember(titles) { titles.filter { !it.isMovie && it.meta?.tmdbId != null }.mapTo(HashSet()) { it.meta!!.tmdbId } }
+    // lo de TMDB que no tienes: películas y series, según el filtro
+    val missing: List<Pair<Tmdb.SearchResult, Boolean>> = (current as? Online.Done)?.let { d ->
+        (if (filter != 2) d.results.filter { it.id !in owned }.map { it to false } else emptyList()) +
+            (if (filter != 1) d.series.filter { it.id !in ownedSeries }.map { it to true } else emptyList())
+    }.orEmpty()
 
-    if (key.isEmpty() && !viaServer) {
+    if (people.isEmpty() && lib.isEmpty() && missing.isEmpty() && current !is Online.Loading) {
         EmptyState(
             "Sin resultados",
-            "No hay nada en tu biblioteca que coincida con «$query». Con una API key de TMDB en Ajustes también se buscaría en TMDB para pedir la descarga."
+            when {
+                current is Online.Failed -> "No hay nada en tu biblioteca que coincida con «$query» y la búsqueda en TMDB ha fallado."
+                filter == 3 -> "Nadie del reparto ni de la dirección de tu biblioteca se llama así."
+                filter == 4 -> "Ningún título tiene una etiqueta así."
+                !online && filter in 0..2 && key.isEmpty() && !viaServer -> "No hay nada en tu biblioteca que coincida con «$query». Con una API key de TMDB en Ajustes también se buscaría en TMDB para pedirlo."
+                else -> "Ni en tu biblioteca ni en TMDB hay nada que coincida con «$query». Prueba con otro título, un actor o un género."
+            },
+            error = current is Online.Failed, detail = (current as? Online.Failed)?.message
         )
         return
     }
-    // hasta que llega la respuesta de esta consulta se sigue "buscando" (nunca se pinta la de una consulta anterior)
-    when (val current = state?.takeIf { it.q == q } ?: Online.Loading(q)) {
-        is Online.Loading -> Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = CL.accent, trackColor = Color.Transparent)
-                Text("No está en tu biblioteca · Buscando en TMDB…", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = CL.text2)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        if (people.isNotEmpty()) {
+            item(key = "h-people", span = { GridItemSpan(maxLineSpan) }) { SectionHead("Personas") }
+            people.forEach { p ->
+                item(key = "p-" + p.name, span = { GridItemSpan(maxLineSpan) }) {
+                    PersonRow(p) { if (p.directing) nav.director(p.name) else nav.person(p.name) }
+                }
             }
-            GridSkeleton()
         }
-        is Online.Failed -> EmptyState(
-            "No se pudo buscar en TMDB",
-            "No hay nada en tu biblioteca que coincida con «$query» y la búsqueda en TMDB ha fallado.",
-            error = true, detail = current.message
-        )
-        is Online.Done -> if (current.results.isEmpty() && current.series.isEmpty()) EmptyState(
-            "Sin resultados",
-            "Ni en tu biblioteca ni en TMDB hay películas que coincidan con «$query». Prueba con otro título, un actor o un género."
-        ) else {
-            val owned = titles.filter { it.isMovie && it.meta?.tmdbId != null }.associateBy { it.meta!!.tmdbId }
-            val ownedSeries = titles.filter { !it.isMovie && it.meta?.tmdbId != null }.associateBy { it.meta!!.tmdbId }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(104.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // sin películas (sólo series) no se pone «0 películas en TMDB»
-                if (current.results.isNotEmpty()) item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.padding(top = 16.dp)) {
-                        val n = current.results.size
-                        val someOwned = current.results.any { it.id in owned }
-                        Text(
-                            (if (someOwned) "" else "NO ESTÁ EN TU BIBLIOTECA · ") + if (n == 1) "1 PELÍCULA EN TMDB" else "$n PELÍCULAS EN TMDB",
-                            style = MaterialTheme.typography.labelSmall, color = CL.text3
-                        )
-                        Text(
-                            if (someOwned) "Las que ya tienes abren su ficha; toca otra para pedir que la descarguen." else "Toca una para pedir que la descarguen.",
-                            Modifier.padding(top = 4.dp),
-                            style = MaterialTheme.typography.bodyMedium, color = CL.text2
-                        )
-                    }
+        if (lib.isNotEmpty()) {
+            item(key = "h-lib", span = { GridItemSpan(maxLineSpan) }) { SectionHead("En tu biblioteca") }
+            gridItems(lib, key = { it.id }) { t ->
+                Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = Spring.StiffnessMediumLow), fadeOutSpec = tween(120))) {
+                    PosterCard(t, isWatched(t, progress), if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f, null, lbOf(t, lbById)) { nav.detail(t.id) }
                 }
-                gridItems(current.results, key = { it.id }) { r ->
-                    Column(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = Spring.StiffnessMediumLow), fadeOutSpec = tween(120))) {
-                        // puede estar en la biblioteca aunque la búsqueda no coincida ("dune 2021" y "Dune"): entonces se abre su ficha
-                        val t = owned[r.id]
-                        if (t != null) PosterCard(t, isWatched(t, progress), fraction(progress[t.item.path]?.takeIf { !it.watched }), null, lbOf(t, lbById)) { nav.detail(t.id) }
-                        else {
-                            val e = OnlineSearch.entryFor(r.id, r.title, r.originalTitle, r.year, r.poster, lbById[r.id])
-                            MissingCard(e, null, e.key in user.requested) { sheet = e }
-                        }
-                        Text(
-                            t?.name ?: r.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
-                            color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                        (t?.year ?: r.year)?.let {
-                            Text("$it", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM), color = CL.text3)
-                        }
-                    }
+            }
+        }
+        if (online) {
+            if (missing.isNotEmpty() || current is Online.Loading) item(key = "h-miss", span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionHead("No las tienes")
+                    if (current is Online.Loading) CircularProgressIndicator(Modifier.padding(start = 10.dp, top = 8.dp).size(14.dp), strokeWidth = 2.dp, color = CL.accent, trackColor = Color.Transparent)
                 }
-                if (current.series.isNotEmpty()) {
-                    item(key = "series-head", span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 16.dp)) {
-                            Text(
-                                if (current.series.size == 1) "1 SERIE EN TMDB" else "${current.series.size} SERIES EN TMDB",
-                                style = MaterialTheme.typography.labelSmall, color = CL.text3
-                            )
-                            if (current.results.isEmpty()) Text(
-                                "Toca una para pedir que la descarguen.", Modifier.padding(top = 4.dp),
-                                style = MaterialTheme.typography.bodyMedium, color = CL.text2
-                            )
-                        }
+            }
+            missing.forEach { (r, series) ->
+                item(key = (if (series) "tv" else "m") + r.id, span = { GridItemSpan(maxLineSpan) }) {
+                    val k = if (series) "tv:${r.id}" else OnlineSearch.entryFor(r.id, r.title, r.originalTitle, r.year, r.poster, lbById[r.id]).key
+                    val open = {
+                        if (series) seriesSheet = r
+                        else sheet = OnlineSearch.entryFor(r.id, r.title, r.originalTitle, r.year, r.poster, lbById[r.id])
                     }
-                    gridItems(current.series, key = { "tv" + it.id }) { r ->
-                        Column {
-                            val t = ownedSeries[r.id]
-                            if (t != null) PosterCard(t, isWatched(t, progress), 0f, null, null) { nav.detail(t.id) }
-                            else {
-                                val e = LbEntry("tv:${r.id}", com.cinelocal.android.core.LbFilm(title = r.title, year = r.year), r.id, r.poster, r.title)
-                                MissingCard(e, null, e.key in user.requested) { seriesSheet = r }
-                            }
-                            Text(t?.name ?: r.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull("Serie", (t?.year ?: r.year)?.toString()).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = CL.text3)
-                        }
-                    }
+                    MissingRow(r, series, k in user.requested, open)
                 }
             }
         }
     }
     sheet?.let { RequestSheet(it, nav) { sheet = null } }
     seriesSheet?.let { r -> SeriesRequestDialog(r, "tv:${r.id}" in user.requested) { seriesSheet = null } }
+}
+
+@Composable
+private fun SectionHead(text: String) = Text(
+    text, Modifier.padding(top = 8.dp),
+    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text
+)
+
+/** «Christopher Nolan · Dirección · 9 en tu biblioteca» */
+@Composable
+private fun PersonRow(p: PersonHit, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().tapRow(onClick = onClick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF3A3A48), Color(0xFF16161E)))), contentAlignment = Alignment.Center) {
+            Text(p.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFFB4B4C3))
+            if (p.photo != null) Artwork(p.photo, "", null, Modifier.fillMaxSize(), placeholderSize = 8)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(p.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (if (p.directing) "Dirección" else "Reparto") + " · " + if (p.count == 1) "1 en tu biblioteca" else "${p.count} en tu biblioteca",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C)
+            )
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Color(0xFF8A8A9C))
+    }
+}
+
+/** Lo que no tienes: carátula, «2023 · Película» y Pedir (o Pedida, en verde) */
+@Composable
+private fun MissingRow(r: Tmdb.SearchResult, series: Boolean, requested: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x08FFFFFF)).tapRow(onClick = onClick).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))) { Artwork(r.poster, r.title, null, Modifier.fillMaxSize(), placeholderSize = 8) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(r.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(r.year?.toString(), if (series) "Serie" else "Película", if (requested) "Pedida" else null).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C)
+            )
+        }
+        SmallButton(if (requested) "Pedida" else "Pedir", Modifier.height(36.dp), ghost = !requested, done = requested, onClick = onClick)
+    }
 }
 
 /** Pedir una serie que no tienes (con CineLocal Server), con una nota opcional */

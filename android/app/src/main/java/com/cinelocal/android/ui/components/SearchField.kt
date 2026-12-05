@@ -3,6 +3,7 @@ package com.cinelocal.android.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -41,10 +43,13 @@ fun SearchField(
     textModifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val line by animateFloatAsState(if (focused) 1f else 0f, tween(200), label = "focus")
-    Box(modifier.height(46.dp).clip(RoundedCornerShape(4.dp)).background(CL.bg3)) {
+    // como el mockup: caja de radio 10 con el borde violeta al escribir
+    Box(
+        modifier.height(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF191924))
+            .border(1.dp, if (focused) Color(0x8CA855F7) else Color(0x12FFFFFF), RoundedCornerShape(10.dp))
+    ) {
         Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, null, Modifier.padding(start = 12.dp, end = 10.dp).size(20.dp), tint = CL.text3)
+            Icon(Icons.Rounded.Search, null, Modifier.padding(start = 14.dp, end = 10.dp).size(20.dp), tint = Color(0xFFB4B4C3))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = CL.text3, maxLines = 1)
                 BasicTextField(
@@ -59,6 +64,5 @@ fun SearchField(
             if (value.isNotEmpty()) BarIcon(Icons.Rounded.Close, "Borrar", tint = CL.text2) { onChange("") }
             else Box(Modifier.size(12.dp))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(line).height(2.dp).background(CL.accent))
     }
 }
