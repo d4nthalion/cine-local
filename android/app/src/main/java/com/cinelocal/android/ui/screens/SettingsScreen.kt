@@ -39,8 +39,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -608,13 +606,7 @@ private fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: 
             Text(title, style = MaterialTheme.typography.bodyLarge, color = CL.text)
             if (desc != null) Text(desc, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
         }
-        Switch(
-            checked = checked, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = CL.accent, checkedThumbColor = CL.onAccent, checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = CL.bg4, uncheckedThumbColor = CL.text3, uncheckedBorderColor = Color.Transparent
-            )
-        )
+        GradSwitch(checked, onChange = onChange)
     }
 }
 
