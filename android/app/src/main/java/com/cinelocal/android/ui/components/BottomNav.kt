@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -50,27 +51,31 @@ data class NavTab(val route: String, val label: String, val icon: ImageVector, v
 fun BottomNav(tabs: List<NavTab>, selected: String?, onSelect: (NavTab) -> Unit) {
     Column(Modifier.fillMaxWidth().background(CL.bg.copy(alpha = .97f)).windowInsetsPadding(WindowInsets.navigationBars)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(CL.line))
-        Row(Modifier.fillMaxWidth().height(62.dp).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().height(64.dp).selectableGroup()) {
             for (t in tabs) {
                 val sel = t.route == selected
                 Column(
                     Modifier.weight(1f).fillMaxHeight()
-                        .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(t) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .selectable(sel, interactionSource = null, indication = null, role = Role.Tab) { onSelect(t) }
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val c = if (sel) CL.text else CL.text3
-                    Box {
-                        Icon(if (sel) t.iconSelected else t.icon, null, Modifier.size(24.dp), tint = c)
+                    val c = if (sel) CL.text else Color(0xFF9A9AAC)
+                    // la marcada, con una píldora morada detrás del icono (como el mockup)
+                    Box(
+                        Modifier.size(width = 56.dp, height = 30.dp).background(if (sel) Color(0x38A855F7) else Color.Transparent, RoundedCornerShape(15.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(t.icon, null, Modifier.size(22.dp), tint = c)
                         if (t.badge > 0) Box(
-                            Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp)
-                                .defaultMinSize(minWidth = 17.dp).height(17.dp)
-                                .background(BrandGradient, RoundedCornerShape(9.dp)).padding(horizontal = 4.dp),
+                            Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 1.dp)
+                                .defaultMinSize(minWidth = 16.dp).height(16.dp)
+                                .background(BrandGradient, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text(if (t.badge > 9) "9+" else "${t.badge}", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp), color = CL.onAccent) }
+                        ) { Text(if (t.badge > 9) "9+" else "${t.badge}", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold), color = CL.onAccent) }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium), color = c, maxLines = 1)
+                    Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium), color = c, maxLines = 1)
                 }
             }
         }

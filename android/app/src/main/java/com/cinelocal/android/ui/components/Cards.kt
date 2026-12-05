@@ -148,24 +148,45 @@ private fun WatchedBadge(modifier: Modifier) {
     }
 }
 
-/** Tarjeta vertical (póster) */
+/** «Nuevo» (con el degradado) y las etiquetas propias (VOSE, 4K…), arriba a la izquierda, como el .tag de la web */
 @Composable
-fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, onClick: () -> Unit) {
+fun PosterTags(new: Boolean, tags: List<String>, modifier: Modifier = Modifier) {
+    if (!new && tags.isEmpty()) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val st = TextStyle(fontFamily = TextFont, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp, letterSpacing = 0.7.sp)
+        if (new) Text("NUEVO", Modifier.background(BrandGradient, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White)
+        tags.take(2).forEach {
+            Text(
+                it.uppercase(), Modifier.background(CL.veil(.78f), RoundedCornerShape(4.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp), style = st, color = Color.White
+            )
+        }
+    }
+}
+
+fun isNew(t: Title) = System.currentTimeMillis() - t.item.added < 86_400_000L
+
+/** Tarjeta vertical (póster) con el título y el año debajo ([caption]), como las del mockup */
+@Composable
+fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, caption: Boolean = true, onClick: () -> Unit) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     val desc = listOfNotNull(t.name, t.year?.toString(), if (watched) "vista" else null).joinToString(", ")
-    Box(
-        w.aspectRatio(2f / 3f)
-            .tapScale(0.96f, onClick = onClick)
-            .clip(cardShape)
-            .semantics(mergeDescendants = true) { contentDescription = desc }
-            .posterHairline()
-    ) {
-        Artwork(t.meta?.poster, t.name, listOfNotNull(t.year?.toString(), if (t.isMovie) "Película" else "Serie").joinToString(" · "), Modifier.fillMaxSize())
-        if (hasLb(lb)) Box(Modifier.fillMaxSize().background(lbVeil))
-        if (watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
-        PosterDownloadBadge(t, Modifier.align(Alignment.TopStart).padding(6.dp))
-        LbBadge(lb, Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (progress > 0f) 11.dp else 6.dp))
-        if (progress > 0f) ProgressBar(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+    Column(w.tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = desc }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
+            Artwork(t.meta?.poster, t.name, listOfNotNull(t.year?.toString(), if (t.isMovie) "Película" else "Serie").joinToString(" · "), Modifier.fillMaxSize())
+            if (hasLb(lb)) Box(Modifier.fillMaxSize().background(lbVeil))
+            if (watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+            Column(Modifier.align(Alignment.TopStart).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PosterTags(isNew(t) && !watched, t.item.tags)
+                PosterDownloadBadge(t)
+            }
+            LbBadge(lb, Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = if (progress > 0f) 11.dp else 6.dp))
+            if (progress > 0f) ProgressBar(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+        }
+        if (caption) {
+            Text(t.name, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            t.year?.let { Text("$it", Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
+        }
     }
 }
 
@@ -220,32 +241,25 @@ fun RankedPosterCard(rank: Int, t: Title, watched: Boolean, progress: Float, lb:
                 color = CL.text3, maxLines = 1, softWrap = false
             )
         }
-        Box(Modifier.align(Alignment.BottomEnd).zIndex(1f)) { PosterCard(t, watched, progress, 104.dp, lb, onClick) }
+        Box(Modifier.align(Alignment.BottomEnd).zIndex(1f)) { PosterCard(t, watched, progress, 104.dp, lb, caption = false, onClick = onClick) }
     }
 }
 
-/** Tarjeta horizontal de "Continuar viendo" */
+/** Tarjeta horizontal de "Continuar viendo": 230 × 130, el título sobre la imagen y, debajo, el episodio y lo que queda */
 @Composable
-fun WideCard(image: String?, title: String, subtitle: String, badge: String?, progress: Float, onClick: () -> Unit) {
-    Column(Modifier.width(248.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) {}) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(cardShape).posterHairline()) {
+fun WideCard(image: String?, title: String, caption: String, sub: String?, progress: Float, onClick: () -> Unit) {
+    Column(Modifier.width(230.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) {}) {
+        Box(Modifier.fillMaxWidth().height(130.dp).clip(cardShape).posterHairline()) {
             Artwork(image, title, null, Modifier.fillMaxSize(), placeholderSize = 18)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to CL.veil(0.8f))))
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayRing(34.dp, 18.dp)
-                Spacer(Modifier.weight(1f))
-                if (badge != null) Text(
-                    badge, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TNUM),
-                    color = CL.text, maxLines = 1
-                )
-            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to CL.veil(0.85f))))
+            Text(
+                title, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
             ProgressBar(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotEmpty()) Text(subtitle, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(caption, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!sub.isNullOrEmpty()) Text(sub, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = TNUM), color = Color(0xFF8A8A9C), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -258,32 +272,28 @@ fun PlayRing(size: Dp, icon: Dp, modifier: Modifier = Modifier) {
     ) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(icon), tint = CL.text) }
 }
 
-/** Cabecera de fila con "Ver todo" opcional */
+/** Cabecera de fila (18 sp, negrita) con «Ver todo ›» opcional, como el mockup */
 @Composable
 fun SectionHeader(title: String, onMore: (() -> Unit)? = null, first: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth()
-            .then(if (onMore != null) Modifier.tapFade(onClick = onMore) else Modifier)
-            .heightIn(min = 48.dp)
-            .padding(start = 16.dp, end = 12.dp, top = if (first) 8.dp else 28.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Bottom
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (first) 4.dp else 22.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = CL.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (onMore != null) {
-            Text("Ver todo", style = MaterialTheme.typography.labelMedium, color = CL.text2, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
-            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp).padding(bottom = 1.dp), tint = CL.text2)
-        }
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp), color = CL.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (onMore != null) Text(
+            "Ver todo ›", Modifier.tapFade(onClick = onMore).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = CL.text2
+        )
     }
 }
 
 /** Fila con título y carrusel horizontal */
 fun LazyListScope.section(
-    title: String, onMore: (() -> Unit)? = null, first: Boolean = false, gap: Dp = 8.dp,
+    title: String, onMore: (() -> Unit)? = null, first: Boolean = false, gap: Dp = 10.dp,
     content: LazyListScope.() -> Unit
 ) {
     item(key = "h-$title") { SectionHeader(title, onMore, first) }
     item(key = "r-$title") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
     }
 }
-

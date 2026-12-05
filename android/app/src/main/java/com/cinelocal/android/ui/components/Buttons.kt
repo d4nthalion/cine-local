@@ -34,10 +34,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cinelocal.android.ui.theme.BrandGradientStrong
 import com.cinelocal.android.ui.theme.CL
 
 private val btnShape = RoundedCornerShape(8.dp)
+/** .btn del mockup: 15 sp, peso 650 (Selawik: semibold) */
+private val btnText @Composable get() = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
 /** .btn-ghost de la web: gris translúcido, sin borde */
 private val ghost = Color(0x6B6E6E82)
 private val ghostPressed = Color(0x8C6E6E82)
@@ -51,10 +54,10 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(48.dp)
+            .height(44.dp)
             .background(bg, btnShape)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -62,7 +65,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
             Icon(icon, null, Modifier.size(22.dp), tint = CL.onPaper)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = CL.onPaper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = btnText, color = CL.onPaper, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -78,11 +81,11 @@ fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector?
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(48.dp)
+            .height(44.dp)
             .graphicsLayer { alpha = dim }
             .background(com.cinelocal.android.ui.theme.BrandGradient, btnShape)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -90,7 +93,7 @@ fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector?
             Icon(icon, null, Modifier.size(22.dp), tint = CL.onAccent)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = CL.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = btnText, color = CL.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -107,10 +110,10 @@ fun SecondaryButton(
     Row(
         modifier
             .pressScale(interaction, 0.97f)
-            .height(48.dp)
+            .height(44.dp)
             .background(bg, btnShape)
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -118,7 +121,7 @@ fun SecondaryButton(
             Icon(icon, null, Modifier.size(20.dp), tint = fg)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = btnText, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

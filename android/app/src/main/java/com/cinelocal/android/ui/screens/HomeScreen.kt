@@ -31,8 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,6 +58,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import com.cinelocal.android.ui.components.SecondaryButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.cinelocal.android.Nav
@@ -103,7 +111,7 @@ import com.cinelocal.android.ui.theme.rememberMotionEnabled
 import com.cinelocal.android.ui.title
 
 private val CARD_W = 112.dp
-private const val HERO_RATIO = 0.72f
+private const val HERO_RATIO = 0.83f  // 390 × 470 del mockup
 
 @Composable
 fun HomeScreen(nav: Nav) {
@@ -170,9 +178,11 @@ fun HomeScreen(nav: Nav) {
         return
     }
 
-    val hero = remember(titles.size, titles.count { it.meta?.backdrop != null }) {
-        sortTitles(titles.filter { it.meta?.backdrop != null }, Sort.ADDED).take(10).shuffled().firstOrNull()
+    // como la web: unas cuantas de lo último añadido con fondo, en carrusel
+    val heroes = remember(titles.size, titles.count { it.meta?.backdrop != null }) {
+        sortTitles(titles.filter { it.meta?.backdrop != null }, Sort.ADDED).take(12).shuffled().take(5)
     }
+    val hero = heroes.firstOrNull()
     // con miles de títulos, recalcular las filas en cada recomposición (cada cambio de progreso o de listas) se nota
     val cont = remember(titles, progress) { continueList(titles, progress) }
     val recent = remember(titles) { sortTitles(titles, Sort.ADDED).take(24) }
@@ -209,13 +219,13 @@ fun HomeScreen(nav: Nav) {
     // deslizar hacia abajo vuelve a escanear (igual que el icono de la cabecera)
     ScanRefreshBox(indicatorTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() } + 56.dp) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 28.dp)) {
-            if (hero != null) item(key = "hero") { Hero(hero, repo.inWatchlist(hero, user.lists), listState, nav) { repo.toggleWatchlist(hero) } }
+            if (hero != null) item(key = "hero") { HeroCarousel(heroes, listState, nav) }
             else item(key = "pad") { Spacer(Modifier.height(100.dp)) }
 
             var first = true
             fun isFirst() = first.also { first = false }
 
-            if (cont.isNotEmpty()) section("Continuar viendo", first = isFirst()) {
+            if (cont.isNotEmpty()) section("Continuar viendo", first = isFirst(), gap = 12.dp) {
                 items(cont, key = { it.title.id }) { c ->
                     val t = c.title
                     if (c.ep != null) {
@@ -223,20 +233,20 @@ fun HomeScreen(nav: Nav) {
                         val st = seriesState(t, progress)
                         WideCard(
                             em?.still ?: t.meta?.backdrop, t.name,
-                            (if (st.mode == SeriesMode.NEXT) "Siguiente: " else "") + c.ep.label + (em.title?.let { " · $it" } ?: ""),
-                            c.p?.let { fmtLeft(it.dur - it.pos) } ?: c.ep.label,
+                            (if (st.mode == SeriesMode.NEXT) "Siguiente: " else "") + c.ep.label + (em?.title?.let { " · $it" } ?: ""),
+                            c.p?.let { fmtLeft(it.dur - it.pos) },
                             fraction(c.p)
                         ) { nav.play(t.id, c.ep.id) }
                     } else {
                         WideCard(
-                            t.meta?.backdrop, t.name,
-                            listOfNotNull(t.year?.toString(), fmtRuntime(t.meta?.runtime).ifEmpty { null }).joinToString(" · "),
-                            c.p?.let { fmtLeft(it.dur - it.pos) }, fraction(c.p)
+                            t.meta?.backdrop, t.name, t.name,
+                            c.p?.let { fmtLeft(it.dur - it.pos) } ?: listOfNotNull(t.year?.toString(), fmtRuntime(t.meta?.runtime).ifEmpty { null }).joinToString(" · "),
+                            fraction(c.p)
                         ) { nav.play(t.id) }
                     }
                 }
             }
-            section("Añadido recientemente", first = isFirst()) { items(recent, key = { "rec-" + it.id }) { poster(it) } }
+            section("Añadidas recientemente", { nav.tab("movies") }, first = isFirst(), gap = 10.dp) { items(recent, key = { "rec-" + it.id }) { poster(it) } }
             // la Watchlist (la primera) y las listas propias: lo que tienes, y lo que no, apagado (como la de Letterboxd)
             for (l in user.lists) {
                 val shown = l.items.take(30).map { it to Lists.owned(it, titles) }.filter { (e, t) -> t != null || e.tmdb != null }
@@ -275,8 +285,30 @@ fun HomeScreen(nav: Nav) {
     sheet?.let { RequestSheet(it, nav) { sheet = null } }
 }
 
+/** Destacadas en carrusel (como en la web): pasan solas cada 10 s y se pueden deslizar; puntos debajo */
 @Composable
-private fun Hero(t: Title, inWatchlist: Boolean, listState: LazyListState, nav: Nav, onToggleWatchlist: () -> Unit) {
+private fun HeroCarousel(list: List<Title>, listState: LazyListState, nav: Nav) {
+    val pager = rememberPagerState { list.size }
+    if (list.size > 1) LaunchedEffect(pager.currentPage) {
+        delay(10_000)
+        pager.animateScrollToPage((pager.currentPage + 1) % list.size)
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(HERO_RATIO).clipToBounds()) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { i -> Hero(list[i], listState, nav) }
+        if (list.size > 1) Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            repeat(list.size) { i ->
+                Box(Modifier.size(width = 22.dp, height = 3.dp).background(if (i == pager.currentPage) Color.White else Color(0x40FFFFFF), RoundedCornerShape(2.dp)))
+            }
+        }
+    }
+}
+
+/** Una destacada: fondo, «PELÍCULA · NUEVO», logo o título, año, etiquetas, duración y géneros, sinopsis y los dos botones */
+@Composable
+private fun Hero(t: Title, listState: LazyListState, nav: Nav) {
     val m = t.meta
     val motion = rememberMotionEnabled()
     // Ken Burns muy lento sobre la imagen
@@ -287,7 +319,7 @@ private fun Hero(t: Title, inWatchlist: Boolean, listState: LazyListState, nav: 
     fun off(h: Float) = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else h
 
     var heroH by remember { mutableFloatStateOf(1f) }
-    Box(Modifier.fillMaxWidth().aspectRatio(HERO_RATIO).clipToBounds().onSizeChanged { heroH = it.height.toFloat().coerceAtLeast(1f) }) {
+    Box(Modifier.fillMaxSize().onSizeChanged { heroH = it.height.toFloat().coerceAtLeast(1f) }) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 val o = off(size.height)
@@ -296,47 +328,47 @@ private fun Hero(t: Title, inWatchlist: Boolean, listState: LazyListState, nav: 
                 scaleX = kb; scaleY = kb
             }
         ) { Artwork(m?.backdrop, t.name, null, Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to CL.veil(0.6f), 0.22f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to Color.Transparent, 0.78f to CL.veil(0.7f), 1f to CL.bg)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to CL.veil(0.25f), 0.5f to Color.Transparent, 1f to CL.veil(0.25f))))
+        // como el mockup: arriba un velo para la barra; abajo, hacia el fondo de la página
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to CL.veil(0.6f), 0.2f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.18f to Color.Transparent, 0.45f to CL.bg.copy(alpha = .55f), 0.75f to CL.bg.copy(alpha = .85f), 0.97f to CL.bg)))
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 40.dp)
                 .graphicsLayer { alpha = 1f - (off(heroH) / (heroH * .5f)).coerceIn(0f, 1f) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(2.dp).height(10.dp).background(BrandGradientV))
-                val kind = if (t.isMovie) listOfNotNull("PELÍCULA", t.year?.toString())
-                else listOf("SERIE", t.item.seasons.size.let { if (it == 1) "1 TEMPORADA" else "$it TEMPORADAS" })
-                Text(kind.joinToString(" · "), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall, color = CL.text2)
-            }
-            if (m?.logo != null) {
-                AsyncImage(
-                    m.logo, t.name, Modifier.widthIn(max = 280.dp).heightIn(max = 110.dp),
-                    contentScale = ContentScale.Fit, alignment = Alignment.Center
-                )
-            } else {
-                Text(
-                    t.name.uppercase(), style = MaterialTheme.typography.displayLarge, color = CL.text,
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-            }
-            val g = m?.genres.orEmpty().take(3)
-            if (g.isNotEmpty()) Text(
-                buildAnnotatedString {
-                    g.forEachIndexed { i, s ->
-                        if (i > 0) withStyle(SpanStyle(color = CL.text3)) { append("  •  ") }
-                        append(s)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium, color = CL.text, textAlign = TextAlign.Center
+            val new = System.currentTimeMillis() - t.item.added < 86_400_000L
+            Text(
+                ((if (t.isMovie) "Película" else "Serie") + if (new) " · Nuevo" else "").uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
+                color = Color(0xFFC084FC)
             )
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionIcon(if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWatchlist, onClick = onToggleWatchlist)
-                PrimaryButton("Reproducir", Modifier.widthIn(min = 132.dp), Icons.Rounded.PlayArrow) { nav.play(t.id) }
-                ActionIcon(Icons.Outlined.Info, "Info") { nav.detail(t.id) }
+            if (m?.logo != null) AsyncImage(
+                m.logo, t.name, Modifier.widthIn(max = 250.dp).heightIn(max = 96.dp),
+                contentScale = ContentScale.Fit, alignment = Alignment.CenterStart
+            ) else Text(
+                t.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
+                color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOfNotNull(t.year?.toString()) + t.item.tags.take(2)).forEach { b ->
+                    Text(
+                        b, Modifier.border(1.dp, Color(0x59FFFFFF), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), color = CL.text2
+                    )
+                }
+                val extra = listOfNotNull(
+                    if (t.isMovie) fmtRuntime(m?.runtime).ifEmpty { null } else t.item.seasons.size.let { if (it == 1) "1 temporada" else "$it temporadas" },
+                    m?.genres.orEmpty().take(2).joinToString(", ").ifEmpty { null }
+                ).joinToString(" · ")
+                Text(extra, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = CL.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            m?.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Color(0xFFD4D4DE), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton("Reproducir", Modifier.weight(1f), Icons.Rounded.PlayArrow) { nav.play(t.id) }
+                SecondaryButton("Más información", Modifier.weight(1f), Icons.Outlined.Info) { nav.detail(t.id) }
             }
         }
     }
