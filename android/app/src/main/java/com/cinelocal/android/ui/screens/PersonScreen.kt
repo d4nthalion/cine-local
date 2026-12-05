@@ -81,7 +81,9 @@ fun PersonScreen(name: String, directing: Boolean, nav: Nav) {
     var loading by remember(name) { mutableStateOf(settings.server) }
     LaunchedEffect(name, settings.server) {
         if (!settings.server) return@LaunchedEffect
-        info = runCatching { repo.person(name) }.getOrNull()
+        // el id de TMDB si alguna ficha lo trae (los directores sí); si no, se busca por el nombre y el oficio
+        val known = if (directing) titles.firstNotNullOfOrNull { t -> t.meta?.directors?.firstOrNull { norm(it.name) == norm(name) }?.id } else null
+        info = runCatching { repo.person(name, known, directing) }.getOrNull()
         loading = false
     }
     var filter by rememberSaveable(name) { mutableStateOf(0) }
@@ -138,7 +140,7 @@ fun PersonScreen(name: String, directing: Boolean, nav: Nav) {
                             )
                         }
                         Column(Modifier.padding(start = 16.dp)) {
-                            Text(p?.name?.ifEmpty { null } ?: name, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp), color = CL.text)
+                            Text(p?.name?.ifEmpty { null } ?: name, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.ExtraBold), color = CL.text)
                             val fem = p?.gender == 1
                             val role = when {
                                 directing -> if (fem) "Directora" else if (p?.gender == 2) "Director" else "Dirección"
@@ -164,7 +166,7 @@ fun PersonScreen(name: String, directing: Boolean, nav: Nav) {
                         Column(Modifier.animateContentSize()) {
                             Text(
                                 bio, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp), color = Color(0xFFD4D4DE),
-                                maxLines = if (bioOpen) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis
+                                maxLines = if (bioOpen) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis
                             )
                             if (bio.length > 220) Text(
                                 if (bioOpen) "Menos" else "Más", Modifier.padding(top = 4.dp).tapFade { bioOpen = !bioOpen },
@@ -174,9 +176,8 @@ fun PersonScreen(name: String, directing: Boolean, nav: Nav) {
                     }
                     if (loading) Text("Cargando la filmografía…", style = MaterialTheme.typography.bodySmall, color = CL.text3)
                     if (entries.isNotEmpty()) {
-                        Text(if (directing) "Filmografía" else "Películas", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleLarge, color = CL.text)
                         if (p != null) PillChips(
-                            listOf("Todas · ${entries.size}", "En tu biblioteca · $have", "Te faltan · ${entries.size - have}"),
+                            listOf("Todas · ${entries.size}", "Las tienes · $have", "Te faltan · ${entries.size - have}"),
                             filter, { filter = it }, Modifier.horizontalScroll(rememberScrollState())
                         )
                     }
@@ -185,30 +186,24 @@ fun PersonScreen(name: String, directing: Boolean, nav: Nav) {
             items(shown, key = { it.key }) { e ->
                 Column {
                     val t = e.owned
+                    val sub = listOfNotNull(e.year?.toString(), e.credit?.character?.takeIf { it.isNotBlank() && !directing }).joinToString(" · ").ifEmpty { null }
                     if (t != null) PosterCard(
-                        t, isWatched(t, progress), fraction(progress[t.item.path]?.takeIf { !it.watched }), null, lbOf(t, lbById)
+                        t, isWatched(t, progress), fraction(progress[t.item.path]?.takeIf { !it.watched }), null, lbOf(t, lbById), sub = sub
                     ) { nav.detail(t.id) }
                     else {
                         val c = e.credit!!
                         val lb = LbEntry("tmdb:${c.id}", LbFilm(c.title, c.year), c.id, c.poster, c.title)
                         MissingCard(lb, null, lb.key in user.requested) { if (settings.server) sheet = lb }
                     }
-                    Text(
-                        e.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (t != null) CL.text else CL.text2, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    val sub = listOfNotNull(e.year?.toString(), e.credit?.character?.takeIf { it.isNotBlank() && !directing }).joinToString(" · ")
-                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal, fontFeatureSettings = TNUM), color = CL.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (series.isNotEmpty()) {
                 item(key = "seriesH", span = { GridItemSpan(maxLineSpan) }) {
-                    Text("Series en tu biblioteca", Modifier.padding(start = 4.dp, top = 10.dp), style = MaterialTheme.typography.titleLarge, color = CL.text)
+                    Text("Series en tu biblioteca", Modifier.padding(start = 4.dp, top = 10.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text)
                 }
                 items(series, key = { "s" + it.id }) { t ->
                     Column {
                         PosterCard(t, isWatched(t, progress), 0f, null, null) { nav.detail(t.id) }
-                        Text(t.name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

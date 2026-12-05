@@ -144,18 +144,33 @@ fun DirectorsScreen(nav: Nav) {
             EmptyState("Todavía no hay directores", "Se obtienen de las fichas de TMDB.")
             return
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(96.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(list, key = { it.name }) { d ->
-                Column(Modifier.tapRow { nav.director(d.name) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(84.dp).clip(CircleShape)) { Artwork(d.photo, d.name, null, Modifier.fillMaxSize(), placeholderSize = 12) }
-                    Text(d.name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (d.films.size == 1) "1 película" else "${d.films.size} películas", style = MaterialTheme.typography.labelMedium, color = CL.text3)
+        // como el mockup: Más películas · A-Z, y filas con la foto, cuántas tienes y dos carátulas
+        var az by rememberSaveable { mutableStateOf(false) }
+        PillChips(listOf("Más películas", "A-Z"), if (az) 1 else 0, { az = it == 1 }, Modifier.padding(horizontal = 16.dp))
+        val shown = if (az) list.sortedBy { it.name.lowercase() } else list
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            items(shown, key = { it.name }) { d ->
+                Column {
+                    Row(Modifier.fillMaxWidth().tapRow { nav.director(d.name) }.padding(horizontal = 4.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(CL.bg3), contentAlignment = Alignment.Center) {
+                            Text(d.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color(0xFFB4B4C3))
+                            if (d.photo != null) Artwork(d.photo, d.name, null, Modifier.fillMaxSize(), placeholderSize = 8)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(d.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                (if (d.films.size == 1) "1 película" else "${d.films.size} películas") + " · " + d.films.take(3).joinToString(", ") { it.name },
+                                Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            d.films.take(2).forEach { t ->
+                                Box(Modifier.size(30.dp, 45.dp).clip(RoundedCornerShape(4.dp))) { Artwork(t.meta?.poster, t.name, null, Modifier.fillMaxSize(), placeholderSize = 6) }
+                            }
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0FFFFFFF)))
                 }
             }
         }

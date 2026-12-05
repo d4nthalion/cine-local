@@ -1068,11 +1068,12 @@ class Library extends EventEmitter {
   }
 
   /** El id de TMDB de un actor por su nombre (los repartos guardados antes no lo llevan) */
-  async findPerson(name, userName) {
+  async findPerson(name, userName, role) {
     this.personIds ||= new Map();
-    const k = String(name || '').trim().toLowerCase();
-    if (!k) return null;
-    if (!this.personIds.has(k)) this.personIds.set(k, await this.requireTmdb(this.langOf(userName)).findPerson(name));
+    const dept = role === 'director' ? 'Directing' : 'Acting';
+    const k = String(name || '').trim().toLowerCase() + '|' + dept;
+    if (k.startsWith('|')) return null;
+    if (!this.personIds.has(k)) this.personIds.set(k, await this.requireTmdb(this.langOf(userName)).findPerson(name, dept));
     return this.personIds.get(k);
   }
 

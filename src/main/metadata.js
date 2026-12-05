@@ -215,10 +215,11 @@ class TMDB {
   }
 
   /** El id de TMDB de una persona por su nombre (repartos guardados antes de que llevaran el id) */
-  async findPerson(name) {
+  /** dept: el oficio que se busca ('Acting' o 'Directing'): con nombres repetidos, manda sobre la popularidad */
+  async findPerson(name, dept = 'Acting') {
     const r = (await this.get('/search/person', { query: name, language: this.language })).results || [];
     const same = r.filter(x => norm(x.name) === norm(name));
-    return ((same.length ? same : r).sort((a, b) => (b.known_for_department === 'Acting') - (a.known_for_department === 'Acting') || b.popularity - a.popularity)[0])?.id || null;
+    return ((same.length ? same : r).sort((a, b) => (b.known_for_department === dept) - (a.known_for_department === dept) || b.popularity - a.popularity)[0])?.id || null;
   }
 
   async tv(id, seasons = []) {

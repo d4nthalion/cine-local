@@ -256,8 +256,10 @@ class CineServer(url: String, private val token: String = "", private val http: 
     @Serializable private data class FoundId(val id: Int? = null)
 
     /** Busca a la persona por su nombre (los repartos no llevan el id) y trae su ficha; null si TMDB no la conoce */
-    fun person(name: String, id: Int? = null): PersonInfo? {
-        val pid = id ?: json.decodeFromString<FoundId>(get("/api/person-find?name=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))).id ?: return null
+    fun person(name: String, id: Int? = null, directing: Boolean = false): PersonInfo? {
+        val pid = id ?: json.decodeFromString<FoundId>(get(
+            "/api/person-find?name=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20") + if (directing) "&role=director" else ""
+        )).id ?: return null
         val body = get("/api/person/$pid")
         if (body.trim() == "null") return null
         return json.decodeFromString<PersonInfo>(body)

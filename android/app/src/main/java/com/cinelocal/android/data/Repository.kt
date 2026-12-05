@@ -628,7 +628,7 @@ class Repository(private val context: Context) {
     suspend fun <T> admin(block: AdminApi.() -> T): T = withContext(Dispatchers.IO) { AdminApi(server()).block() }
 
     /** Ficha de una persona (actor o director) con su filmografía; sólo con el servidor (él tiene la clave de TMDB) */
-    suspend fun person(name: String, id: Int? = null) = withContext(Dispatchers.IO) { server().person(name, id) }
+    suspend fun person(name: String, id: Int? = null, directing: Boolean = false) = withContext(Dispatchers.IO) { server().person(name, id, directing) }
     suspend fun access(days: Int, user: String, type: String) = withContext(Dispatchers.IO) { server().access(days, user, type) }
     /** Búsqueda en TMDB a través del servidor (no hace falta clave en el móvil) */
     /** Ficha de TMDB de algo que no tienes (con CineLocal Server); null sin servidor o si falla */

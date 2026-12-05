@@ -376,7 +376,7 @@ route('POST', '/api/item/:id/tags', async (req, res, { p, user }) => {
 }, { admin: true });
 route('POST', '/api/scan', async (req, res, { user }) => { act(req, user, 'scan'); await library.scan(); json(res, 200, library.view(user, { slim: true })); }, { admin: true });
 route('POST', '/api/meta/refresh', (req, res, { user }) => { act(req, user, 'meta-refresh'); library.fetchMissingMetadata(true); json(res, 200, true); }, { admin: true });
-route('GET', '/api/person-find', async (req, res, { q, user }) => json(res, 200, { id: await library.findPerson(q.get('name'), user) }));
+route('GET', '/api/person-find', async (req, res, { q, user }) => json(res, 200, { id: await library.findPerson(q.get('name'), user, q.get('role')) }));
 route('GET', '/api/person/:id', async (req, res, { p, user }) => json(res, 200, await library.person(+p.id, user)));
 // calendario de estrenos de un mes (pestaña «Estrenos» de Películas y de Series)
 route('GET', '/api/calendar/:kind/:month', async (req, res, { p, user }) => {
