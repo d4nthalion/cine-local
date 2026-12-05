@@ -632,14 +632,9 @@ fun UsersScreen(nav: Nav) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Administración", onBack = { nav.back() })
         AdminTabs("users", nav)
-        var tv by remember { mutableStateOf(false) }
-        if (tv) TvLinkDialog { tv = false }
         val d = data
         if (d == null) { error?.let { EmptyState("No se pueden leer los usuarios", it, error = true) }; return@Column }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
-            item(key = "tv") {
-                SecondaryButton("Vincular una tele", Modifier.fillMaxWidth().padding(bottom = 8.dp), Icons.Rounded.Tv) { tv = true }
-            }
             items(d.users, key = { it.name }) { u ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tapRow { nav.user(u.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(avatarBrush(u.name)), contentAlignment = Alignment.Center) {
@@ -685,7 +680,11 @@ private fun userLine(u: AdminApi.UserRow): String {
 }
 
 
-/** Un usuario: quitarle el acceso, hacerle moderador de un NAS (y si puede descargar) y las carpetas privadas que ve */
+/**
+ * Un usuario (como el mockup): su papel (usuario o moderador; administrador lo da el grupo del NAS), qué puede hacer
+ * (atender peticiones y editar fichas en sus NAS, descargar con aMule, vincular una tele), las carpetas privadas que ve
+ * y «Quitar acceso».
+ */
 @Composable
 fun UserScreen(name: String, nav: Nav) {
     val repo = LocalContext.current.repo
@@ -705,54 +704,97 @@ fun UserScreen(name: String, nav: Nav) {
         if (user == null || d == null) { error?.let { EmptyState("No se puede leer", it, error = true) }; return@Column }
         val admin = user.role == "admin"
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(avatarBrush(user.name)), contentAlignment = Alignment.Center) {
-                    Text(user.name.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(avatarBrush(user.name)), contentAlignment = Alignment.Center) {
+                    Text(user.name.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
                 }
                 Column(Modifier.padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(user.name, style = MaterialTheme.typography.titleLarge, color = CL.text); RolePillFor(user)
+                        Text(user.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text)
+                        if (user.blocked && !admin) StatusPill("Sin acceso", CL.error)
                     }
-                    Text(userLine(user), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                    Text(userLine(user), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = CL.text3)
                 }
             }
-            if (admin) Text(
-                "Es administrador (grupo de DSM): puede con todo y no se le puede limitar.", Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.bodyMedium, color = CL.text2
-            ) else {
-                GroupHead("Acceso")
-                MoreGroup { ToggleRow("Puede entrar en CineLocal", null, !user.blocked) { on -> save { setUser(it.name, blocked = !on) } } }
-                if (d.sources.isNotEmpty()) {
-                    GroupHead("Moderador de…")
-                    MoreGroup {
-                        d.sources.forEach { s ->
-                            ToggleRow(s.label, "Corregir fichas, carátulas y peticiones de este NAS", s.key in user.mod) { on ->
-                                save { setUser(it.name, mod = if (on) it.mod + s.key else it.mod - s.key) }
-                            }
-                        }
-                        ToggleRow("Descargar con aMule", "En los NAS que modera", user.dl, enabled = user.mod.isNotEmpty()) { on -> save { setUser(it.name, dl = on) } }
-                    }
+            GroupHead("Papel")
+            val role = if (admin) "admin" else if (user.mod.isNotEmpty()) "mod" else "user"
+            MoreGroup {
+                RolePicker(role, enabled = !admin) { r ->
+                    if (r == role || r == "admin") return@RolePicker
+                    save { setUser(it.name, mod = if (r == "mod") d.sources.map { s -> s.key } else emptyList()) }
                 }
-                if (d.folders.isNotEmpty()) {
-                    GroupHead("Carpetas privadas que ve")
-                    MoreGroup {
-                        d.folders.forEach { f ->
-                            ToggleRow(f.label.ifEmpty { f.path }, null, f.path in user.folders) { on ->
-                                save { setUser(it.name, folders = if (on) it.folders + f.path else it.folders - f.path) }
-                            }
-                        }
-                    }
-                }
+            }
+            if (admin) {
                 Text(
-                    when (user.mode) {
-                        "except" -> "Ve toda la biblioteca menos ${user.count} títulos. Eso se cambia en la web (Usuarios)."
-                        "only" -> "Sólo ve ${user.count} títulos. Eso se cambia en la web (Usuarios)."
-                        else -> "Ve toda la biblioteca."
-                    },
-                    Modifier.padding(top = 12.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3
+                    "Es administrador porque está en el grupo de administradores del NAS: puede con todo y no se le puede limitar.",
+                    Modifier.padding(top = 10.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3
+                )
+                return@Column
+            }
+            GroupHead("Puede…")
+            MoreGroup {
+                val many = d.sources.size > 1
+                d.sources.forEach { s ->
+                    ToggleRow(if (many) "Atender peticiones y editar fichas · ${s.label}" else "Atender peticiones y editar fichas", null, s.key in user.mod) { on ->
+                        save { setUser(it.name, mod = if (on) it.mod + s.key else it.mod - s.key) }
+                    }
+                }
+                ToggleRow("Descargar con aMule", if (user.mod.isEmpty()) "Sólo los moderadores" else null, user.dl && user.mod.isNotEmpty(), enabled = user.mod.isNotEmpty()) { on -> save { setUser(it.name, dl = on) } }
+                ToggleRow("Vincular una tele", null, user.tv) { on -> save { setUser(it.name, tv = on) } }
+            }
+            if (d.folders.isNotEmpty()) {
+                GroupHead("Carpetas privadas que ve")
+                MoreGroup {
+                    d.folders.forEach { f ->
+                        ToggleRow(f.label.ifEmpty { f.path }, null, f.path in user.folders) { on ->
+                            save { setUser(it.name, folders = if (on) it.folders + f.path else it.folders - f.path) }
+                        }
+                    }
+                }
+            }
+            Text(
+                when (user.mode) {
+                    "except" -> "Ve toda la biblioteca menos ${user.count} títulos. Eso se cambia en la web (Usuarios)."
+                    "only" -> "Sólo ve ${user.count} títulos. Eso se cambia en la web (Usuarios)."
+                    else -> "Ve toda la biblioteca."
+                },
+                Modifier.padding(top = 10.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3
+            )
+            Box(
+                Modifier.padding(top = 18.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (user.blocked) Color(0x1F22C55E) else Color(0x29EF4444))
+                    .tapFade { save { setUser(it.name, blocked = !it.blocked) } },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (user.blocked) "Devolver el acceso" else "Quitar acceso",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    color = if (user.blocked) Color(0xFF4ADE80) else Color(0xFFF87171)
                 )
             }
+            if (!user.blocked) Text(
+                "Se le cierra la sesión en todas sus apps y no podrá volver a entrar hasta que se lo devuelvas.",
+                Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = CL.text4
+            )
             error?.let { Text(it, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
+        }
+    }
+}
+
+/** Usuario · Moderador · Admin, como un control segmentado (administrador no se elige aquí) */
+@Composable
+private fun RolePicker(value: String, enabled: Boolean, onPick: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x0FFFFFFF)).padding(3.dp)) {
+        for ((v, l) in listOf("user" to "Usuario", "mod" to "Moderador", "admin" to "Admin")) {
+            val on = v == value
+            Box(
+                Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(6.dp)).background(if (on) Color(0x1FFFFFFF) else Color.Transparent)
+                    .tapFade(enabled = enabled && v != "admin") { onPick(v) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(l, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                    color = if (on) CL.text else if (enabled && v != "admin") CL.text2 else CL.text4)
+            }
         }
     }
 }

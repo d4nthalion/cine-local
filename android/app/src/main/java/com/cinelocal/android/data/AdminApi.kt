@@ -85,7 +85,7 @@ class AdminApi(private val sv: CineServer) {
 
     @Serializable data class UserRow(
         val name: String, val mode: String = "all", val blocked: Boolean = false, val mod: List<String> = emptyList(),
-        val dl: Boolean = false, val folders: List<String> = emptyList(), val seenAt: Long? = null,
+        val dl: Boolean = false, val tv: Boolean = false, val folders: List<String> = emptyList(), val seenAt: Long? = null,
         val count: Int = 0, val role: String? = null, val online: Boolean = false
     )
     @Serializable data class Source(val key: String, val label: String = "")
@@ -97,11 +97,12 @@ class AdminApi(private val sv: CineServer) {
 
     fun users(): Users = json.decodeFromString(sv.rawGet("/api/users"))
     /** Cambia lo que se pase (lo demás se queda como está) */
-    fun setUser(name: String, blocked: Boolean? = null, mod: List<String>? = null, dl: Boolean? = null, folders: List<String>? = null): UserRow =
+    fun setUser(name: String, blocked: Boolean? = null, mod: List<String>? = null, dl: Boolean? = null, tv: Boolean? = null, folders: List<String>? = null): UserRow =
         json.decodeFromString(sv.rawPost("/api/users", buildJsonObject {
             put("name", name)
             blocked?.let { put("blocked", it) }
             dl?.let { put("dl", it) }
+            tv?.let { put("tv", it) }
             mod?.let { put("mod", JsonArray(it.map(::JsonPrimitive))) }
             folders?.let { put("folders", JsonArray(it.map(::JsonPrimitive))) }
         }.toString()))

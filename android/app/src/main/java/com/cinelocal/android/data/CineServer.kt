@@ -189,7 +189,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
     // ---------------------------------------------------------------- sesión, ajustes, campana y registro
 
     /** mod: carpetas de los NAS en los que, sin ser administrador, puede corregir coincidencias (moderador) */
-    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false)
+    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false, val tvLink: Boolean = false)
     fun me(): Me = json.decodeFromString(get("/api/me"))
 
     /** Sus ajustes (los del servidor con sus preferencias encima): de aquí sólo se usa el idioma de las fichas */

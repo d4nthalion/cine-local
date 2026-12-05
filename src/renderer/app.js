@@ -1949,7 +1949,7 @@ async function loadUser(name) {
   } catch (e) { S.userEdit = { name, error: errText(e) }; }
   if (S.route.name === 'user') render(true);
 }
-const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), [...(e.folders || [])].sort()]);
+const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), !!e.tv, [...(e.folders || [])].sort()]);
 const userDirty = e => userSnap(e) !== e.saved;
 
 const ACCESS_MODES = [
@@ -1995,6 +1995,9 @@ function viewUser(name) {
     <div class="set-row"><div class="lbl"><div class="t">Puede entrar en CineLocal</div>
       <div class="d">Si se lo quitas, se le cierra la sesión en todas sus apps y no podrá volver a entrar hasta que se lo devuelvas.</div></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="uaccEnter" ${e.blocked ? '' : 'checked'}><span></span></label></div></div>
+    <div class="set-row"><div class="lbl"><div class="t">Puede vincular una tele</div>
+      <div class="d">Le sale <b>Vincular una tele</b> en Ajustes para abrir CineLocal en una tele con su usuario escribiendo el código que sale en pantalla.</div></div>
+      <div class="ctl"><label class="switch"><input type="checkbox" id="uaccTv" ${e.tv ? 'checked' : ''}><span></span></label></div></div>
     ${(S.users.sources || []).length ? `<h2 class="coll-sec">Permisos</h2>
     ${S.users.sources.map(s => `<div class="set-row"><div class="lbl"><div class="t">Moderador de ${esc(s.label)}</div>
       <div class="d">Puede corregir las coincidencias con TMDB y cambiar las carátulas de las películas y series de ese NAS.</div></div>
@@ -2032,7 +2035,7 @@ async function saveUserAccess() {
   if (!e) return;
   try {
     // con «Todo» la selección se queda guardada en el servidor, por si se vuelve a limitar
-    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, folders: e.folders });
+    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, tv: !!e.tv, folders: e.folders });
     S.userEdit = { ...e, ...r, items: [...r.items], mod: [...(r.mod || [])], folders: [...(r.folders || [])] };
     S.userEdit.saved = userSnap(S.userEdit);
     toast(`${e.name}: ${r.blocked ? 'sin acceso' : accessSummary({ ...r, count: r.items.length }).toLowerCase()}`, 'ok');
@@ -2534,7 +2537,7 @@ function accountHTML() {
       <div class="set-row"><div class="lbl"><div class="t">${esc(me.user || '')} · ${me.admin ? 'CineLocal Admin' : 'CineLocal User'}</div>
         <div class="d">CineLocal Server ${esc(me.version || '')}${WEB ? '' : ' en ' + esc(S.settings.remoteUrl || '')} · conversión de vídeo con ${me.hwaccel === 'vaapi' ? 'la gráfica del NAS' : 'el procesador del NAS'}.${me.admin ? ' Puedes corregir fichas, gestionar las peticiones y cambiar los ajustes del servidor.' : ' Tu progreso, tus listas, tus peticiones y estos ajustes de audio, subtítulos y plataformas son sólo tuyos.'}${me.groups ? '' : ' (Todavía no se usan los grupos de DSM: el acceso lo decide la configuración del servidor.)'}</div></div>
         <div class="ctl"><button class="btn btn-ghost btn-sm" data-action="logout">Cerrar sesión</button></div></div>
-      ${window.api.tvLink ? `<div class="set-row" id="tvlink"><div class="lbl"><div class="t">Vincular una tele</div>
+      ${window.api.tvLink && S.me?.tvLink ? `<div class="set-row" id="tvlink"><div class="lbl"><div class="t">Vincular una tele</div>
         <div class="d">Abre CineLocal en la tele, elige <i>Vincular desde la web</i> y escribe aquí el código que sale en pantalla. La tele entra con tu usuario sin escribir la contraseña con el mando.</div></div>
         <div class="ctl"><input class="input" id="tvCode" maxlength="8" placeholder="Código" autocomplete="off" spellcheck="false" style="width:9em;text-transform:uppercase;letter-spacing:.15em">
           <button class="btn btn-sm" data-action="tv-link">Vincular</button></div></div>` : ''}
@@ -4446,6 +4449,11 @@ document.addEventListener('change', (e) => {
     S.userEdit.mod = e.target.checked ? [...new Set([...m, k])] : m.filter(x => x !== k);
     // el permiso de descargar depende de que modere algún NAS: se enseña u oculta con él
     render(true);
+    return;
+  }
+  if (e.target.id === 'uaccTv' && S.userEdit) {
+    S.userEdit.tv = e.target.checked;
+    const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
     return;
   }
   if (e.target.id === 'uaccDl' && S.userEdit) {

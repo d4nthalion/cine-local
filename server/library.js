@@ -173,6 +173,13 @@ class Library extends EventEmitter {
     return this.rules.data.users[String(userName).toLowerCase()] || null;
   }
 
+  /** Si puede vincular una tele con su sesión: los administradores siempre; los demás, si se lo ha dado uno */
+  canLinkTv(userName) {
+    if (!userName) return false;
+    if (this.isAdmin(userName)) return true;
+    return !!this.rules.data.users[String(userName).toLowerCase()]?.tv;
+  }
+
   /** Ids de los títulos que puede ver, o null si puede verlo todo */
   visibleIds(userName) {
     if (!userName || this.isAdmin(userName)) return null;
@@ -250,7 +257,7 @@ class Library extends EventEmitter {
    * Cambia lo que puede ver: mode 'all' (todo), 'except' (todo menos items) u 'only' (sólo items), y si puede entrar.
    * Lo que no se envía se queda como estaba.
    */
-  setRule(userName, { mode, items, blocked, mod, dl, folders } = {}) {
+  setRule(userName, { mode, items, blocked, mod, dl, tv, folders } = {}) {
     const key = String(userName || '').toLowerCase().trim();
     if (!key) throw new Error('Falta el usuario');
     const r = { ...(this.rules.data.users[key] || {}) };
@@ -273,6 +280,8 @@ class Library extends EventEmitter {
     // descargar con aMule en los NAS que modera
     if (dl !== undefined) { if (dl) r.dl = true; else delete r.dl; }
     if (!r.mod) delete r.dl;
+    // vincular una tele con su sesión (por defecto, no)
+    if (tv !== undefined) { if (tv) r.tv = true; else delete r.tv; }
     // las carpetas privadas que puede ver (las demás, no)
     if (Array.isArray(folders)) {
       for (const f of this.privateFolders()) {
@@ -282,7 +291,7 @@ class Library extends EventEmitter {
       }
     }
     if (!r.mode) r.items = r.items || [];
-    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl) delete this.rules.data.users[key];
+    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl && !r.tv) delete this.rules.data.users[key];
     else this.rules.data.users[key] = r;
     this.rulesVer++;
     this.rules.save();
@@ -295,7 +304,7 @@ class Library extends EventEmitter {
     const key = String(userName).toLowerCase();
     const r = this.rules.data.users[key] || {};
     return {
-      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl,
+      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv,
       folders: this.privateFolders().filter(f => f.users.includes(key)).map(f => f.path), seenAt: this.rules.data.seen?.[key] || null
     };
   }

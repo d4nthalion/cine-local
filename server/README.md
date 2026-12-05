@@ -56,7 +56,7 @@ La app de Windows sólo funciona con CineLocal Server: al abrirla pide la direcc
 
 La app de la tele (repositorio `cine-local-tv`) también va sólo por el servidor, con los mismos usuarios y permisos: pide `/api/library?client=app&slim=1` y reproduce con sus enlaces firmados.
 
-* **Vincular la tele desde la web**, para no escribir la contraseña con el mando: la tele pide `POST /api/tv/link/start` y enseña un código de 6 letras. El usuario lo escribe en *Ajustes → Vincular una tele* (`POST /api/tv/link`, con sesión). La tele pregunta cada 3 s con un secreto que sólo conoce ella (`POST /api/tv/link/poll`) y recibe un token de sesión normal. El código caduca a los 10 min. Como mucho, 10 códigos por IP cada 10 min y 10 fallos por usuario cada 15 min (`tvlink.js`).
+* **Vincular la tele desde la web**, para no escribir la contraseña con el mando: la tele pide `POST /api/tv/link/start` y enseña un código de 6 letras. El usuario lo escribe en *Ajustes → Vincular una tele* (`POST /api/tv/link`, con sesión). Sólo pueden los administradores y a quien uno le da permiso en *Usuarios → Puede vincular una tele* (por defecto, nadie más; `tv` en la regla del usuario y `tvLink` en `/api/me`). La tele pregunta cada 3 s con un secreto que sólo conoce ella (`POST /api/tv/link/poll`) y recibe un token de sesión normal. El código caduca a los 10 min. Como mucho, 10 códigos por IP cada 10 min y 10 fallos por usuario cada 15 min (`tvlink.js`).
 * **Actualizaciones:** deja `CineLocal-tv-<versión>.apk` en `data/apps`. `GET /api/apps/tv` da la última versión y `GET /api/apps/tv/<archivo>` la descarga (sólo la última, por su nombre exacto).
 * En el **Registro** sale como «Android TV» (por su `User-Agent`), con las acciones «Tele vinculada» y «Actualización de la tele».
 

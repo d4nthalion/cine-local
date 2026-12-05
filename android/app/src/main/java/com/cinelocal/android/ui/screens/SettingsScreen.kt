@@ -164,6 +164,13 @@ fun SettingsScreen(nav: Nav) {
                     chevron = if (lbOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
                 ) { lbOpen = !lbOpen }
                 if (lbOpen) LetterboxdDetails(s, onChange = { s = it }, saveFirst = { if (s != repo.settings.value) repo.saveSettings(s) })
+                // sólo a quien se lo da un administrador (Administración → Usuarios)
+                if (connected && me?.tvLink == true) {
+                    var tv by remember { mutableStateOf(false) }
+                    if (tv) TvLinkDialog { tv = false }
+                    Sep()
+                    ValueRow("Vincular una tele", "Con un código") { tv = true }
+                }
             }
 
             // ---------------------------------------------------------------- Servidor / biblioteca

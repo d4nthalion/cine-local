@@ -249,6 +249,7 @@ route('POST', '/api/tv/link/poll', async (req, res) => {
   json(res, 200, r);
 }, { public: true });
 route('POST', '/api/tv/link', async (req, res, { user }) => {
+  if (!library.canLinkTv(user)) throw httpError(403, 'Un administrador tiene que darte permiso para vincular una tele');
   json(res, 200, tvLink.confirm((await readBody(req, 1024)).code, user));
   act(req, user, 'tv-link', null, 'Ha vinculado una tele');
 });
@@ -284,6 +285,8 @@ route('GET', '/api/me', (req, res, { user }) => json(res, 200, {
   mod: library.modRoots(user),
   // Descargas: los administradores y los moderadores con permiso de descargar en sus NAS
   downloads: amule.canUse(user),
+  // vincular una tele: sólo a quien se lo da un administrador
+  tvLink: library.canLinkTv(user),
   groups: auth.groupsActive() ? { admin: auth.adminGroup, user: auth.userGroup } : null
 }));
 
@@ -680,7 +683,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
   if (!name) throw httpError(400, 'Falta el usuario');
   if (auth.baseRole(name) === 'admin') throw httpError(400, 'A los administradores no se les puede limitar');
   const before = library.ruleView(name);
-  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, folders: b.folders }); }
+  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, tv: b.tv, folders: b.folders }); }
   catch (e) { throw httpError(400, e.message); }
   const after = library.ruleView(name);
   const MODES = { all: 'Ve todo', except: 'Todo menos lo elegido', only: 'Sólo lo elegido' };
@@ -688,6 +691,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
   const detail = before.blocked !== after.blocked ? (after.blocked ? 'Acceso quitado' : 'Acceso devuelto')
     : before.mod.join() !== after.mod.join() ? (after.mod.length ? 'Moderador de ' + after.mod.map(label).join(', ') : 'Ya no es moderador')
     : before.dl !== after.dl ? (after.dl ? 'Puede descargar con aMule en sus NAS' : 'Ya no puede descargar con aMule')
+    : before.tv !== after.tv ? (after.tv ? 'Puede vincular una tele' : 'Ya no puede vincular una tele')
     : `${MODES[after.mode]}${after.mode === 'all' ? '' : ` (${after.items.length} ${after.items.length === 1 ? 'título' : 'títulos'})`}`;
   act(req, user, 'user-access', name, detail);
   json(res, 200, { ...after, ...userRow(name), items: after.items });
