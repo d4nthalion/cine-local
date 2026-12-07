@@ -91,6 +91,16 @@ function isInside(dir, p) {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/** { idioma: { title, poster, backdrop } } que llega con un aviso «Próximamente», con sólo lo que vale */
+function cleanLooks(o) {
+  const out = {}, str = v => typeof v === 'string' ? v.slice(0, 400) : null;
+  for (const [k, v] of Object.entries(o).slice(0, 20)) {
+    if (!LANG_RE.test(k) || !v || typeof v !== 'object' || !str(v.title)) continue;
+    out[k] = { title: str(v.title).slice(0, 200), poster: str(v.poster), backdrop: str(v.backdrop) };
+  }
+  return out;
+}
+
 class Library extends EventEmitter {
   /**
    * La usan CineLocal Server y, en modo local, la app de escritorio (src/main/local.js).
@@ -120,7 +130,11 @@ class Library extends EventEmitter {
     this.rules = store(dataDir, 'access.json', { users: {}, seen: {}, folders: [] });
     this.rulesVer = 0;
     // avisos que mandan los administradores (una película o serie recomendada, una colección o un mensaje):
-    // { items: [{ id, kind: 'title' | 'collection' | 'message', target, name, items, title, text, popup, to: [nombres], createdAt, createdBy }] }
+    // { items: [{ id, kind: 'title' | 'collection' | 'message' | 'upcoming', target, name, items, title, text, popup, to: [nombres], createdAt, createdBy }] }
+    // upcoming: una película que llegará cuando salga en digital { tmdb, type, title, year, poster, backdrop, date, country,
+    // when: 'digital' | 'cinema' (aún sin fecha digital: la de cines) | 'manual' (la puso el administrador), arrivedAt, arrivedId }:
+    // se avisa al anunciarla y otra vez al llegar a la biblioteca (matchUpcoming); la fecha se pone al día sola (refreshUpcoming).
+    // i18n: { idioma: { title, poster, backdrop } } en cada idioma de fichas en uso: cada uno la ve en el suyo (upLook)
     this.announcements = store(dataDir, 'announcements.json', { items: [] });
     this.annVer = 0;
     this.visCache = new Map();
@@ -494,8 +508,23 @@ class Library extends EventEmitter {
     const vis = this.visibleIds(userName);
     const out = [];
     for (const a of this.announcements.data.items) {
-      if (!(a.createdAt > since) || (a.to?.length && !a.to.includes(me))) continue;
+      if (!((a.arrivedAt || a.createdAt) > since) || (a.to?.length && !a.to.includes(me))) continue;
       const base = { kind: 'admin', sub: a.kind, id: a.id, target: a.target || null, at: a.createdAt, text: a.text || '', popup: !!a.popup, by: a.createdBy || null };
+      if (a.kind === 'upcoming') {
+        // anunciada: «Próximamente»; ya en la biblioteca: «Ya está», con otro id y su hora (vuelve a avisar)
+        const up = { tmdb: a.tmdb, type: a.type, title: a.title, year: a.year || null, date: a.date || null, country: a.country || null, when: a.when || 'digital' };
+        if (a.arrivedAt) {
+          const it = byId.get(a.arrivedId);
+          if (!it || (vis && !vis.has(it.id))) continue;
+          const m = this.metaOf(it.id, lang);
+          out.push({ ...base, ...up, id: a.id + '-ya', target: it.id, at: a.arrivedAt, arrived: true, title: m?.title || a.title,
+            poster: small(m?.poster || a.poster), backdrop: m?.backdrop?.replace('/original/', '/w1280/') || a.backdrop || null });
+        } else {
+          const lk = this.upLook(a, userName);
+          out.push({ ...base, ...up, arrived: false, title: lk.title, poster: small(lk.poster), backdrop: lk.backdrop || null });
+        }
+        continue;
+      }
       if (a.kind === 'title') {
         const it = byId.get(a.target);
         if (!it || (vis && !vis.has(it.id))) continue;
@@ -543,6 +572,16 @@ class Library extends EventEmitter {
       } else if (q.kind === 'message') {
         a.title = str(q.title, 100);
         if (!a.title) throw new Error('Escribe el título del aviso');
+      } else if (q.kind === 'upcoming') {
+        const type = q.type === 'series' ? 'series' : 'movie', tmdb = Math.floor(+q.tmdb) || 0;
+        if (!tmdb) throw new Error('Falta la película');
+        if (this.idOfTmdb(type, tmdb)) throw new Error('Ya está en la biblioteca');
+        if (all.some(x => x.kind === 'upcoming' && !x.arrivedAt && x.type === type && x.tmdb === tmdb)) throw new Error('Ya está anunciada');
+        Object.assign(a, { tmdb, type, title: str(q.title, 200), year: Math.floor(+q.year) || null, poster: str(q.poster, 400) || null,
+          backdrop: str(q.backdrop, 400) || null, date: /^\d{4}-\d\d-\d\d$/.test(q.date) ? q.date : null, country: /^[A-Z]{2}$/.test(q.country) ? q.country : null,
+          when: ['digital', 'cinema', 'manual'].includes(q.when) ? q.when : 'digital' });
+        if (q.i18n && typeof q.i18n === 'object') a.i18n = cleanLooks(q.i18n);
+        if (!a.title) throw new Error('Falta el título');
       } else throw new Error('Tipo de aviso no válido');
       all.unshift(a);
       all.splice(300);
@@ -555,6 +594,73 @@ class Library extends EventEmitter {
     this.annVer++;
     this.emit('announce', null);
     return null;
+  }
+
+  /** El título de la biblioteca con esa ficha de TMDB (película o serie), si está */
+  idOfTmdb(type, tmdb) {
+    for (const it of this.library.data.items) if (it.type === type && this.metadata.data[it.id]?.tmdbId === tmdb) return it.id;
+    return null;
+  }
+
+  /** Lo anunciado que aún no ha llegado y le toca (la fila «Próximamente» y la marca del calendario), por fecha */
+  upcomingFor(userName) {
+    const me = String(userName).toLowerCase();
+    // anunciada y nunca llegó: se deja de enseñar (salvo con la fecha de cines: la digital aún no se sabe)
+    const old = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    return this.announcements.data.items
+      .filter(a => a.kind === 'upcoming' && !a.arrivedAt && (!a.to?.length || a.to.includes(me)) && !(a.date && a.date < old && a.when !== 'cinema'))
+      .map(a => ({ id: a.id, tmdb: a.tmdb, type: a.type, ...this.upLook(a, userName), year: a.year || null, date: a.date || null, country: a.country || null, when: a.when || 'digital', text: a.text || '' }))
+      .sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
+  }
+
+  /**
+   * Pone al día la fecha de lo anunciado que aún no ha llegado (salvo la puesta a mano): la de cines pasa a la digital
+   * cuando TMDB la tiene, o cambia si la mueven. Sin volver a avisar. Devuelve los que han cambiado
+   */
+  async refreshUpcoming() {
+    const changed = [];
+    let touched = false;
+    for (const a of this.announcements.data.items) {
+      if (a.kind !== 'upcoming' || a.arrivedAt) continue;
+      // el título y las carátulas en cada idioma en uso (por si alguien cambia el suyo o TMDB los traduce más tarde)
+      const looks = await this.upcomingLooks(a.type, a.tmdb, { fresh: true });
+      if (Object.keys(looks).length && JSON.stringify(looks) !== JSON.stringify(a.i18n || {})) { a.i18n = looks; touched = true; }
+      const info = await this.upcomingInfo(a.type, a.tmdb).catch(() => null);
+      if (!info) continue;
+      // lo de por defecto (sin idioma elegido o uno que aún no está): el idioma principal
+      const look = { title: info.title || a.title, year: info.year || a.year, poster: info.poster || a.poster, backdrop: info.backdrop || a.backdrop };
+      if (Object.entries(look).some(([k, v]) => a[k] !== v)) { Object.assign(a, look); touched = true; }
+      if (a.when === 'manual' || !info.when) continue;
+      if (info.date === a.date && info.when === (a.when || 'digital') && (info.country || null) === (a.country || null)) continue;
+      changed.push({ title: a.title, from: [a.when, a.date], to: [info.when, info.date] });
+      Object.assign(a, { date: info.date, when: info.when, country: info.country || null });
+      touched = true;
+    }
+    if (touched) {
+      this.announcements.save();
+      this.annVer++;
+      this.emit('announce', null);
+    }
+    return changed;
+  }
+
+  /** Lo anunciado que acaba de entrar en la biblioteca (con su ficha): el aviso pasa a «Ya está» y vuelve a sonar */
+  matchUpcoming() {
+    const wait = this.announcements.data.items.filter(a => a.kind === 'upcoming' && !a.arrivedAt);
+    if (!wait.length) return [];
+    const arrived = [];
+    for (const a of wait) {
+      const id = this.idOfTmdb(a.type, a.tmdb);
+      if (!id) continue;
+      Object.assign(a, { arrivedAt: Date.now(), arrivedId: id });
+      arrived.push(a);
+    }
+    if (arrived.length) {
+      this.announcements.save();
+      this.annVer++;
+      for (const a of arrived) this.emit('announce', a);
+    }
+    return arrived;
   }
 
   // ---------- colecciones de los administradores ----------
@@ -791,6 +897,8 @@ class Library extends EventEmitter {
       collectionsSeenAt: this.collectionsSeenAt(userName),
       // avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones)
       news: this.announcementsFor(userName).filter(a => a.popup),
+      // anunciadas que aún no han llegado (fila «Próximamente» de Inicio y marca del calendario)
+      upcoming: this.upcomingFor(userName),
       // el último Wrapped publicado en el que sale (server/wrapped.js), con si ya lo ha abierto
       wrapped: this.wrapped?.mine(userName)[0] || null,
       mpv: 'web',            // en la web no hace falta mpv: no mostrar el aviso
@@ -1152,6 +1260,33 @@ class Library extends EventEmitter {
   calendar(kind, month, userName) {
     this.cal ||= new Calendar(lang => this.requireTmdb(lang));
     return this.cal.month(kind === 'series' ? 'series' : 'movies', month, this.langOf(userName));
+  }
+
+  /** Para anunciar que llegará: título, carátula y fecha del estreno digital (calendar.js upcoming) */
+  upcomingInfo(type, tmdb, { user = null, lang = null, fresh = false } = {}) {
+    this.cal ||= new Calendar(l => this.requireTmdb(l));
+    return this.cal.upcoming(this.requireTmdb(lang || (user ? this.langOf(user) : undefined)), type, Math.floor(+tmdb), { fresh });
+  }
+
+  /** Idiomas de las fichas en uso: el principal y los demás que se descargan (el que elige cada usuario se añade ahí) */
+  usedLangs() {
+    return [...new Set([this.settings.data.metaLang, ...this.extraLangs()].filter(Boolean))];
+  }
+
+  /** Título y carátulas de una película en cada idioma en uso: { idioma: { title, poster, backdrop } } */
+  async upcomingLooks(type, tmdb, { fresh = false } = {}) {
+    const out = {};
+    for (const lang of this.usedLangs()) {
+      const i = await this.upcomingInfo(type, tmdb, { lang, fresh }).catch(() => null);
+      if (i?.title) out[lang] = { title: i.title, poster: i.poster || null, backdrop: i.backdrop || null };
+    }
+    return out;
+  }
+
+  /** Una anunciada en el idioma de fichas de ese usuario (o, si aún no está en ese, la principal) */
+  upLook(a, userName) {
+    const l = a.i18n?.[this.langOf(userName)];
+    return { title: l?.title || a.title, poster: l?.poster || a.poster || null, backdrop: l?.backdrop || a.backdrop || null };
   }
 
   /** Películas o series de un año que valen la pena (TMDB), para recomendar las que no tienes (ver discover.js) */

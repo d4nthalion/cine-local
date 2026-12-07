@@ -129,6 +129,7 @@ fun HomeScreen(nav: Nav) {
     val lbById by repo.lbById.collectAsStateWithLifecycle()
     val lbEntries by repo.lbEntries.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
+    val soon by repo.upcoming.collectAsStateWithLifecycle()
 
     // sin biblioteca: Entrar (con CineLocal Server) o, desde ahí, la carpeta de red en Ajustes
     if (!settings.configured) { LoginScreen(nav); return }
@@ -240,6 +241,16 @@ fun HomeScreen(nav: Nav) {
                 }
             }
             section("Añadidas recientemente", { nav.tab("movies") }, first = isFirst(), gap = 10.dp) { items(recent, key = { "rec-" + it.id }) { poster(it) } }
+            // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
+            if (soon.isNotEmpty()) section("Próximamente") {
+                items(soon, key = { "up-" + it.id }) { u ->
+                    val lb = LbEntry("tmdb:${u.tmdb}", com.cinelocal.android.core.LbFilm(u.title, u.year), u.tmdb, u.poster, u.title)
+                    // la fecha va en la etiqueta; debajo, el año (no cabe más)
+                    // en cines (aún sin fecha digital) se distingue de lo que llega a CineLocal
+                    val cine = u.dateKind == "cinema" && u.date != null
+                    MissingCard(lb, CARD_W, lb.key in user.requested, soon = u.date?.let { (if (cine) "Cines · " else "") + upDay(it, short = true) } ?: "Pronto", soonCinema = cine) { sheet = lb }
+                }
+            }
             // la Watchlist (la primera) y las listas propias: lo que tienes, y lo que no, apagado (como la de Letterboxd)
             for (l in user.lists) {
                 val shown = l.items.take(30).map { it to Lists.owned(it, titles) }.filter { (e, t) -> t != null || e.tmdb != null }

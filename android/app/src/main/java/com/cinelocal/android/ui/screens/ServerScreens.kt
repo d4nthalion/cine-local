@@ -216,7 +216,7 @@ fun NotificationsScreen(nav: Nav) {
                 "admin" -> {
                     val colls = allCollectionsOf(rawColls, titles)
                     when {
-                        n.sub == "title" && titles.any { it.id == n.target } -> nav.detail(n.target!!)
+                        (n.sub == "title" || n.sub == "upcoming") && titles.any { it.id == n.target } -> nav.detail(n.target!!)
                         n.sub == "collection" && colls.any { it.id == n.target } -> nav.collection(n.target!!)
                         else -> showing = newsCardOf(n, titles, colls)
                     }
@@ -287,11 +287,13 @@ private fun AnnounceCard(n: CineServer.Notif, onOpen: () -> Unit) {
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 val head = when (n.sub) {
+                    "upcoming" -> if (n.arrived) "Ya está en CineLocal" else "Próximamente en CineLocal"
                     "title", "collection" -> n.by?.let { "$it recomienda" } ?: "Recomendación"
                     else -> n.title.ifBlank { n.by?.let { "Aviso de $it" } ?: "Aviso" }
                 }
                 Text(head, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = CL.text)
                 val body = when (n.sub) {
+                    "upcoming" -> "«${n.title}»" + (n.year?.let { " ($it)" } ?: "") + (if (n.arrived) ", que anunciamos" else ": " + upWhen(n.date, n.country, n.dateKind)) + n.text.takeIf { it.isNotBlank() }?.let { ". $it" }.orEmpty()
                     "title", "collection" -> "«${n.title}»" + (n.year?.let { " ($it)" } ?: "") + n.text.takeIf { it.isNotBlank() }?.let { ". $it" }.orEmpty()
                     else -> n.text
                 }
@@ -300,7 +302,7 @@ private fun AnnounceCard(n: CineServer.Notif, onOpen: () -> Unit) {
             }
         }
         SmallButton(
-            when (n.sub) { "title" -> "Ver ficha"; "collection" -> "Ver colección"; else -> "Abrir" }, Modifier.height(36.dp), onClick = onOpen
+            when (n.sub) { "title" -> "Ver ficha"; "upcoming" -> if (n.arrived) "Ver ficha" else "Ver"; "collection" -> "Ver colección"; else -> "Abrir" }, Modifier.height(36.dp), onClick = onOpen
         )
     }
 }
@@ -312,6 +314,7 @@ private fun notifText(n: CineServer.Notif): String {
         "watchlist" -> "De tu watchlist: $name ya está en la biblioteca"
         "collection" -> "Nueva colección: «${n.title}»"
         "admin" -> when (n.sub) {
+            "upcoming" -> if (n.arrived) "Ya está en CineLocal: $name, que anunciamos" else "Próximamente en CineLocal: $name · ${upWhen(n.date, n.country, n.dateKind)}" + n.text.takeIf { it.isNotBlank() }?.let { ". $it" }.orEmpty()
             "title" -> (n.by?.let { "$it te recomienda" } ?: "Recomendación:") + " $name" + n.text.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
             "collection" -> (n.by?.let { "$it te recomienda la colección" } ?: "Colección recomendada:") + " «${n.title}»" + n.text.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
             else -> n.title + n.text.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()

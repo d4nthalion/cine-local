@@ -213,6 +213,8 @@ fun MissingCard(
     e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boolean = true,
     /** en una colección: «NO LA TIENES», sus etiquetas, lo de debajo («#2 · 2003») y mantener pulsado (etiquetas) */
     tags: List<String>? = null, sub: String? = null, onLongClick: (() -> Unit)? = null,
+    /** «Próximamente»: la fecha en una etiqueta y la carátula en color (llegará) */
+    soon: String? = null, soonCinema: Boolean = false,
     onClick: () -> Unit
 ) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
@@ -221,7 +223,17 @@ fun MissingCard(
         else @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
     Column(w.then(tap).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
-            Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
+            if (soon != null) Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize())
+            else Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
+            // ámbar: llega a CineLocal; oscura con borde dorado: de momento sólo la fecha de cines
+            if (soon != null) Text(
+                soon.uppercase(),
+                Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .then(if (soonCinema) Modifier.background(CL.veil(.88f), RoundedCornerShape(4.dp)).border(1.dp, Color(0x73FBBF24), RoundedCornerShape(4.dp)) else Modifier.background(Color(0xFFF59E0B), RoundedCornerShape(4.dp)))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                style = TextStyle(fontFamily = TextFont, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp, letterSpacing = 0.5.sp),
+                color = if (soonCinema) Color(0xFFFBBF24) else Color(0xFF111111), maxLines = 1, softWrap = false
+            )
             if (e.film.watchlist) LbDots(5.dp, 2.dp, Modifier.align(Alignment.TopStart).padding(7.dp))
             if (tags != null) @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(
                 Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -242,7 +254,7 @@ fun MissingCard(
                 }
             }
         }
-        if (caption) Column(Modifier.graphicsLayer { alpha = .45f }) {
+        if (caption) Column(Modifier.graphicsLayer { alpha = if (soon != null) 1f else .45f }) {
             Text(title, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             (sub ?: e.film.year?.toString())?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = Color(0xFF8A8A9C), maxLines = 1) }
         }

@@ -172,6 +172,8 @@ library.on('library', () => {
     // sólo el aviso: cada cliente vuelve a pedir la biblioteca (comprimida) en vez de recibirla entera por aquí
     broadcast('library:changed', {});
     requests.matchLibrary(library.withMeta());
+    // lo anunciado como «Próximamente» que acaba de llegar: su aviso pasa a «Ya está»
+    for (const a of library.matchUpcoming()) access.event('upcoming-arrived', { user: a.createdBy, title: a.title, detail: a.date ? 'Anunciada para el ' + a.date : null });
   }, 250);
 });
 
@@ -522,19 +524,39 @@ route('GET', '/api/announcements', (req, res, { user }) => {
   const small = p => p ? p.replace(/\/w\d+\//, '/w185/') : null;
   json(res, 200, { items: library.announcements.data.items.map(a => {
     // el título y la carátula, aunque el aviso no fuera para quien lo mira
-    const ids = a.kind === 'title' ? [a.target] : a.items || [];
+    const ids = a.kind === 'title' ? [a.target] : a.kind === 'upcoming' ? [a.arrivedId].filter(Boolean) : a.items || [];
     const m = ids.map(id => library.metaOf(id, lang)).find(x => x?.poster);
     const it = a.kind === 'title' && library.library.data.items.find(i => i.id === a.target);
     const title = a.kind === 'title' ? (it ? library.metaOf(it.id, lang)?.title || it.title : null) : a.name || a.title;
-    return { ...a, title, poster: small(m?.poster) };
+    return { ...a, title, poster: small(m?.poster || a.poster) };
   }) });
 }, { admin: true });
+// lo anunciado se pone al día solo: la fecha de cines pasa a la digital cuando TMDB la tiene (sin volver a avisar)
+const refreshUpcoming = () => library.refreshUpcoming().then(ch => ch.forEach(c =>
+  access.event('upcoming-date', { title: c.title, detail: `${c.from.filter(Boolean).join(' ') || 'sin fecha'} → ${c.to.join(' ')}` }))).catch(() => {});
+setTimeout(refreshUpcoming, 60e3).unref();
+setInterval(refreshUpcoming, 6 * 3600e3).unref();
+// para anunciar que una película llegará: su ficha y la fecha del estreno digital (aquí o, si no, en EE. UU.)
+route('GET', '/api/upcoming/:type/:id', async (req, res, { p, user }) => {
+  try { json(res, 200, await library.upcomingInfo(p.type === 'series' ? 'series' : 'movie', +p.id, { user })); }
+  catch (e) { throw e.status ? e : httpError(502, e.message); }
+}, { admin: true });
 route('POST', '/api/announcements', async (req, res, { user }) => {
-  const b = await readBody(req, 1024 * 1024);
+  let b = await readBody(req, 1024 * 1024);
+  // «Próximamente»: el título, la carátula y la fecha salen de TMDB; la fecha, la que haya puesto el administrador si la cambió
+  if (b?.op === 'create' && b.kind === 'upcoming') {
+    let info;
+    // la fecha y lo de por defecto, en el idioma principal; el título y la carátula, además, en el de cada uno (i18n)
+    try { info = await library.upcomingInfo(b.type, b.tmdb); info.i18n = await library.upcomingLooks(b.type, b.tmdb); }
+    catch (e) { throw httpError(502, e.message); }
+    // la fecha que ponga el administrador manda (y ya no se pone al día sola); si no, la de TMDB: digital o, si no hay, de cines
+    const manual = !!b.date && b.date !== info.date;
+    b = { ...b, ...info, date: manual ? b.date : info.date, country: manual ? null : info.country, when: manual ? 'manual' : info.when || 'digital' };
+  }
   let a;
   try { a = library.announcementOp(user, b); }
   catch (e) { throw httpError(400, e.message); }
-  if (b.op === 'create') act(req, user, 'announce-create', a.kind === 'title' ? titleOf({ item: library.library.data.items.find(i => i.id === a.target) }) : a.name || a.title,
+  if (b.op === 'create') act(req, user, 'announce-create', a.kind === 'title' ? titleOf({ item: library.library.data.items.find(i => i.id === a.target) }) : a.name || a.title + (a.kind === 'upcoming' && a.date ? ` (próximamente, ${a.date})` : ''),
     `${a.to.length ? 'Para ' + a.to.join(', ') : 'Para todos'}${a.popup ? ' · emergente' : ''}`);
   else act(req, user, 'announce-' + b.op);
   json(res, 200, { ok: true, item: a });

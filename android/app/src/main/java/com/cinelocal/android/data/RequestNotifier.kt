@@ -60,6 +60,7 @@ class RequestNotifier(ctx: Context, params: WorkerParameters) : CoroutineWorker(
     private fun notifyTold(ctx: Context, n: CineServer.Notif) {
         val name = n.title + (n.year?.let { " ($it)" } ?: "")
         val title = when (n.sub) {
+            "upcoming" -> (if (n.arrived) "Ya está en CineLocal: " else "Próximamente en CineLocal: ") + name
             "title" -> (n.by?.let { "$it te recomienda " } ?: "Recomendación: ") + name
             "collection" -> (n.by?.let { "$it te recomienda la colección " } ?: "Colección recomendada: ") + "«${n.title}»"
             else -> n.title
@@ -67,7 +68,13 @@ class RequestNotifier(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(n.text.ifBlank { if (n.sub == "message") "Aviso de ${n.by ?: "un administrador"}" else "Ábrela en CineLocal" })
+            .setContentText(n.text.ifBlank {
+                when {
+                    n.sub == "message" -> "Aviso de ${n.by ?: "un administrador"}"
+                    n.sub == "upcoming" && !n.arrived -> com.cinelocal.android.ui.screens.upWhen(n.date, n.country, n.dateKind).replaceFirstChar { it.uppercase() }
+                    else -> "Ábrela en CineLocal"
+                }
+            })
             .setStyle(NotificationCompat.BigTextStyle().bigText(n.text.ifBlank { null }))
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx))

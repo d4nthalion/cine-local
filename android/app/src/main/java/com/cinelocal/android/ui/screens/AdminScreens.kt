@@ -956,7 +956,7 @@ fun AnnounceScreen(nav: Nav) {
                             Text(a.title ?: a.name ?: "Aviso", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 listOfNotNull(
-                                    when (a.kind) { "title" -> "Recomendación"; "collection" -> "Colección"; else -> "Mensaje" },
+                                    when (a.kind) { "title" -> "Recomendación"; "collection" -> "Colección"; "upcoming" -> "Próximamente" + (if (a.arrivedAt != null) " · ya ha llegado" else a.date?.let { " · " + upDay(it, short = true) } ?: ""); else -> "Mensaje" },
                                     if (a.to.isEmpty()) "Para todos" else "Para " + a.to.joinToString(", "),
                                     if (a.popup) "ventana" else null, ago(a.createdAt)
                                 ).joinToString(" · "),

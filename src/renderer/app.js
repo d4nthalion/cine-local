@@ -29,6 +29,7 @@ const I = {
   bookmark: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.2L6 21zm2 2v12.2l4-2.8 4 2.8V5z"/></svg>',
   bookmarkOn: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg>',
   download: '<svg viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3zM4 18h16v2H4z"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm4 5h10v2H7zm3 5h4v2h-4z"/></svg>',
@@ -689,6 +690,9 @@ function viewHome() {
   if (typeof wrappedBanner === 'function') rows += wrappedBanner();
   rows += row('Continuar viendo', cont.map(wideCard).join(''), 'cont');
   rows += row('Añadido recientemente', recent.map(card).join(''), 'recent');
+  // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
+  const soon = S.lib.upcoming || [];
+  if (soon.length) rows += row('Próximamente', soon.map(upcomingCard).join(''), 'soon');
   if (wlist.length) rows += row('Watchlist', wlist.slice(0, 30).map(listEntryCard).join(''), 'wl', 'list:' + WL);
   for (const l of listsOf()) if (l.items.length) rows += row(l.name, l.items.slice(0, 30).map(listEntryCard).join(''), 'list-' + l.id, 'list:' + l.id);
   const wl = watchlistEntries();
@@ -1311,6 +1315,15 @@ function newsEntry(n) {
   }
   const base = { key: 'admin:' + n.id, at: n.at, desc: n.text, bg: imgSrc(n.backdrop) };
   const by = n.by ? ` · de ${n.by}` : '';
+  if (n.sub === 'upcoming') {
+    const it = n.arrived && byId(n.target);
+    if (it) return { ...base, tag: 'Ya está en CineLocal', title: T(it), meta: [Y(it), 'Película'].filter(Boolean).join(' · ') + by,
+      desc: n.text || it.meta?.overview || '', bg: base.bg || it.meta?.backdrop?.replace('/original/', '/w1280/') || null, films: [it],
+      openLabel: 'Ver ficha', open: () => go('detail', { id: it.id }) };
+    if (n.arrived) return null;
+    return { ...base, tag: 'Próximamente en CineLocal', title: n.title, meta: [n.year, upcomingWhen(n)].filter(Boolean).join(' · ') + by,
+      films: [], openLabel: 'Ver ficha', open: () => go('title', { type: n.type || 'movie', id: n.tmdb }) };
+  }
   if (n.sub === 'title') {
     const it = byId(n.target);
     if (!it) return null;
@@ -1847,7 +1860,7 @@ const ACCESS_KIND = {
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
   'download-download': 'Descarga en aMule', 'download-cancel': 'Descarga cancelada', 'download-place': 'Descarga colocada', 'download-dismiss': 'Descarga quitada',
   'tv-link': 'Tele vinculada', 'tv-update': 'Actualización de la tele',
-  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', error: 'Error', 'client-error': 'Error en la app'
+  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', error: 'Error', 'client-error': 'Error en la app'
 };
 const ACCESS_TYPES = [['', 'Todo'], ['video', 'Vídeo'], ['action', 'Acciones'], ['session', 'Sesiones'], ['error', 'Errores']];
 
@@ -2153,12 +2166,12 @@ function viewAnnounce() {
       ${allSagas().length ? `<optgroup label="Sagas">${opts(allSagas())}</optgroup>` : ''}</select>`;
   } else pick = `<input class="input" id="annTitle" maxlength="100" placeholder="Título del aviso (por ejemplo: El servidor se reinicia esta noche)" value="${esc(e.title)}">`;
   const sent = a.items || [];
-  const kindName = { title: 'Recomendación', collection: 'Colección', message: 'Mensaje' };
+  const kindName = { title: 'Recomendación', collection: 'Colección', message: 'Mensaje', upcoming: 'Próximamente' };
   const sentRow = x => `<div class="ann-row">
       <span class="np">${x.poster ? `<img src="${esc(imgSrc(x.poster))}" alt="" loading="lazy">` : x.kind === 'message' ? I.info : I.film}</span>
       <div class="ann-row-main"><b>${esc(x.title || (x.kind === 'title' ? 'Título que ya no está' : 'Aviso'))}</b>
         ${x.text ? `<span class="ann-row-text">${esc(x.text)}</span>` : ''}
-        <small>${kindName[x.kind]} · ${x.to?.length ? 'para ' + esc(x.to.join(', ')) : 'para todos'}${x.popup ? ' · emergente' : ''} · ${ago(x.createdAt)}${x.createdBy ? ' · ' + esc(x.createdBy) : ''}</small></div>
+        <small>${kindName[x.kind]}${x.kind === 'upcoming' ? (x.arrivedAt ? ' · ya ha llegado' : x.date ? ' · ' + esc(fmtDay(x.date)) : '') : ''} · ${x.to?.length ? 'para ' + esc(x.to.join(', ')) : 'para todos'}${x.popup ? ' · emergente' : ''} · ${ago(x.createdAt)}${x.createdBy ? ' · ' + esc(x.createdBy) : ''}</small></div>
       <button class="icon-btn sm" title="Borrar el aviso (desaparece de la campana de todos)" data-ann-del="${esc(x.id)}">${I.close}</button></div>`;
   return `<div class="page announce">${adminHead('announce')}
     <p class="req-intro">Recomienda una película, una serie o una colección, o manda un mensaje. Llega a la campana de quien elijas y, si lo marcas, sale como aviso emergente al abrir la app (una sola vez). Quien no pueda ver ese título no lo recibe.</p>
@@ -2215,6 +2228,69 @@ function askRequest(e) {
     m.addEventListener('click', ev => { const b = ev.target.closest('[data-r]'); if (b) done(b.dataset.r === '1'); });
     input.addEventListener('keydown', ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
     setTimeout(() => input.focus(), 30);
+  });
+}
+
+// ---------- «Próximamente»: películas que llegarán a CineLocal cuando salgan en digital (avisos de tipo «upcoming»)
+/** La anunciada con esa clave («movie:123»), si aún no ha llegado */
+const upcomingOf = key => (S.lib.upcoming || []).find(u => `${u.type}:${u.tmdb}` === key) || null;
+/** «8 dic» o, largo, «8 de diciembre» */
+const fmtDay = (iso, long) => parseDay(iso).toLocaleDateString('es-ES', long ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' });
+/** «llega el 8 dic» / «llega pronto» (y si la fecha es la de EE. UU.) */
+const upcomingWhen = u => !u.date ? 'llega pronto'
+  // sin fecha digital todavía: la de cines
+  : u.when === 'cinema' ? (u.date <= isoDay(new Date()) ? 'ya en cines' : `en cines el ${fmtDay(u.date, true)}${u.country === 'US' ? ' (en EE. UU.)' : ''}`) + '; llegará cuando salga en digital'
+  : u.date <= isoDay(new Date()) ? 'llega en breve' : `llega el ${fmtDay(u.date, true)}${u.country === 'US' ? ' (en digital en EE. UU.)' : ''}`;
+
+function upcomingCard(u) {
+  const e = { key: `${u.type}:${u.tmdb}`, tmdb: u.tmdb, type: u.type, title: u.title, year: u.year, poster: u.poster };
+  return missingCard({ id: u.type === 'movie' ? u.tmdb : null, title: u.title, year: u.year, poster: u.poster },
+    // la etiqueta distingue lo que llega a CineLocal (en digital) de lo que de momento sólo tiene fecha de cines
+    { tag: u.when === 'cinema' && u.date ? `<span class="soon-tag cine" title="Aún sin fecha en digital: es la del estreno en cines">${I.film}Cines · ${esc(fmtDay(u.date))}</span>`
+        : `<span class="soon-tag" title="Llega a CineLocal">${u.date ? esc(fmtDay(u.date)) : 'Pronto'}</span>`,
+      sub: !u.date ? 'Llega pronto' : u.when === 'cinema' ? `En cines el ${fmtDay(u.date, true)}` : `Llega el ${fmtDay(u.date, true)}`, entry: e })
+    .replace('class="card missing"', 'class="card missing soon"');
+}
+
+/** Administradores: anunciar que una película llegará. La fecha es la del estreno digital (se puede cambiar) */
+async function announceUpcoming(e) {
+  let info = {};
+  try { info = await window.api.announcements.upcoming({ type: e.type, id: e.tmdb }); }
+  catch (err) { toast(errText(err), 'error'); return; }
+  if (!S.users.users) await window.api.users.list().then(r => Object.assign(S.users, r)).catch(() => {});
+  const users = (S.users.users || []).map(u => u.name);
+  const to = new Set();
+  const m = modal(`<div class="modal-head"><h2>Anunciar «${esc(e.title)}»${e.year ? ` (${e.year})` : ''}</h2>
+      <p>Les avisa ahora de que llegará a CineLocal y otra vez cuando esté en la biblioteca. Mientras, sale en «Próximamente» en Inicio y marcada en el calendario.</p></div>
+    <div class="modal-list up-form">
+      <label class="up-date"><span>${info.when === 'cinema' ? 'En cines el' : 'Llega el'}</span><input class="input" type="date" data-up-date value="${esc(info.date || '')}">
+        <small>${!info.date ? 'TMDB aún no tiene fechas: puedes dejarla vacía («pronto»)'
+          : info.when === 'cinema' ? `Aún sin fecha en digital: es la del estreno en cines${info.country === 'US' ? ' en EE. UU.' : ' en España'}. Cuando TMDB tenga la digital, se cambia sola.`
+          : info.country === 'US' ? 'Estreno digital en EE. UU. (aquí aún no tiene fecha)' : 'Estreno digital en España'}</small></label>
+      <textarea class="input" data-up-text maxlength="600" rows="2" placeholder="Algo más (opcional)"></textarea>
+      <div class="ann-to"><span>Para</span><button class="gchip on" data-up-to="">Todos</button>${users.map(u => `<button class="gchip" data-up-to="${esc(u)}">${esc(u)}</button>`).join('')}</div>
+      <label class="ann-popup"><label class="switch"><input type="checkbox" data-up-popup checked><span></span></label>
+        <span><b>Aviso emergente</b><small>Además de en la campana, le sale en grande al abrir la app (al anunciarla y al llegar).</small></span></label>
+    </div>
+    <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-r="0">Cancelar</button><button class="btn btn-accent btn-sm" data-r="1">Anunciar</button></div>`);
+  m.addEventListener('click', async ev => {
+    const t = ev.target.closest('[data-up-to]');
+    if (t) {
+      const u = t.dataset.upTo;
+      if (!u) to.clear(); else if (to.has(u)) to.delete(u); else to.add(u);
+      $$('[data-up-to]', m).forEach(b => b.classList.toggle('on', b.dataset.upTo ? to.has(b.dataset.upTo) : !to.size));
+      return;
+    }
+    const b = ev.target.closest('[data-r]');
+    if (!b) return;
+    if (b.dataset.r !== '1') { closeModal(); return; }
+    b.disabled = true;
+    try {
+      await window.api.announcements.op({ op: 'create', kind: 'upcoming', type: e.type, tmdb: e.tmdb, date: $('[data-up-date]', m).value || null,
+        text: $('[data-up-text]', m).value.trim(), popup: $('[data-up-popup]', m).checked, to: [...to] });
+      closeModal();
+      toast(`Anunciada: ${e.title}`, 'ok');
+    } catch (err) { b.disabled = false; toast(errText(err), 'error'); }
   });
 }
 
@@ -2399,6 +2475,7 @@ function viewTitle(type, id) {
   const e = { key: `${type}:${id}`, tmdb: id, type, title: m.title, year: m.year || null, poster: m.poster || null };
   const saved = inAnyList(e.key);
   const req = myRequest(e.key);
+  const soon = upcomingOf(e.key);
   const lb = type === 'movie' ? lbOf(id) : null;
   const years = type === 'series' && m.year ? (m.endYear && m.endYear !== m.year ? `${m.year}–${m.endYear}` : m.endYear ? `${m.year}` : `${m.year}–`) : m.year;
   const line = [
@@ -2420,7 +2497,7 @@ function viewTitle(type, id) {
   body += `<h2 class="section-title">Información</h2><div class="file-info">
     ${m.originalTitle && m.originalTitle !== m.title ? `<b>Título original</b><span>${esc(m.originalTitle)}</span>` : ''}
     ${m.releaseDate ? `<b>Estreno</b><span>${esc(fmtDate(m.releaseDate))}</span>` : ''}
-    <b>En la biblioteca</b><span>No está${req ? ` · ${req.status === 'pending' ? 'la has pedido' : 'petición ' + REQ_STATUS[req.status].toLowerCase()}` : ''}</span>
+    <b>En la biblioteca</b><span>No está${soon ? ` · llegará${soon.date ? ' el ' + esc(fmtDay(soon.date, true)) : ' pronto'}` : ''}${req ? ` · ${req.status === 'pending' ? 'la has pedido' : 'petición ' + REQ_STATUS[req.status].toLowerCase()}` : ''}</span>
     <b>Metadatos</b><span>TMDB #${id}</span>
   </div>`;
   return `<div class="detail">
@@ -2428,7 +2505,7 @@ function viewTitle(type, id) {
     <section class="detail-hero">
       <div class="bg ${m.backdrop ? '' : 'noimg'}">${m.backdrop ? `<img src="${esc(m.backdrop)}" alt="">` : ''}</div>
       <div class="content">
-        <div class="kicker">${type === 'movie' ? 'Película' : 'Serie'} · No está en la biblioteca</div>
+        <div class="kicker">${type === 'movie' ? 'Película' : 'Serie'} · ${soon ? `Próximamente en CineLocal${soon.date ? ' · ' + esc(fmtDay(soon.date)) : ''}` : 'No está en la biblioteca'}</div>
         ${m.logo ? `<img class="title-logo" src="${esc(m.logo)}" alt="${esc(m.title)}">` : `<h1 class="title-text">${esc(m.title)}</h1>`}
         ${line.length ? `<div class="meta-line">${line.join('<i class="dot"></i>')}</div>` : ''}
         ${m.genres?.length ? `<div class="genres">${m.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
@@ -2448,6 +2525,8 @@ function viewTitle(type, id) {
           <button class="round-btn ${saved ? 'on' : ''}" title="Guardar en una lista" data-action="lists-pick" data-entry="${esc(JSON.stringify(e))}">${saved ? I.check : I.plus}</button>
           ${m.trailer ? `<button class="round-btn" title="Ver tráiler" data-action="trailer" data-url="${esc(m.trailer)}">${I.yt}</button>` : ''}
           ${emuleOn() ? `<button class="round-btn" title="Buscar en aMule" ${emuleFindAttrs(m.title, m.originalTitle, e)}>${I.download}</button>` : ''}
+          ${isAdmin() && type === 'movie' ? (soon ? `<button class="round-btn on" title="Anunciada: llegará${soon.date ? ' el ' + esc(fmtDay(soon.date, true)) : ''} (se quita en Administración › Avisos)" data-nav="announce">${I.bell}</button>`
+            : `<button class="round-btn" title="Anunciar que llegará a CineLocal" data-action="upcoming" data-entry="${esc(JSON.stringify(e))}">${I.bell}</button>`) : ''}
         </div>
       </div>
     </section>
@@ -3407,12 +3486,17 @@ function calAction(ds) {
 function calInfo(e) {
   const type = e.type === 'series' ? 'series' : 'movie';
   const owned = S.lib.items.find(i => i.type === type && i.meta?.tmdbId === e.id);
-  const where = e.kind === 'cinema' ? 'Cines' : (e.providers || []).map(p => p.name).join(', ');
+  const where = e.kind === 'cinema' ? 'Cines'
+    : e.kind === 'digital' ? `Digital (alquiler y compra)${e.country === 'US' ? ' · en EE. UU.' : e.country ? ' · ' + e.country : ''}`
+    : (e.providers || []).map(p => p.name).join(', ');
   const what = e.kind === 'premiere' ? 'Estreno' : e.kind === 'season' ? `Temporada ${e.season}` : '';
   const open = owned ? `data-open="${owned.id}"` : `data-title-type="${type}" data-title-id="${e.id}"`;
   const badge = e.kind === 'cinema' ? `<span class="cal-where cine" title="Cines">${I.film}</span>`
+    : e.kind === 'digital' ? `<span class="cal-where dig" title="${esc(where)}">${I.download}</span>`
     : (e.providers || []).slice(0, 2).map(p => p.logo ? `<img class="cal-where" src="${esc(p.logo)}" alt="${esc(p.name)}" title="${esc(p.name)}">` : `<span class="cal-where txt" title="${esc(p.name)}">${esc(p.name.slice(0, 2))}</span>`).join('');
+  const soon = !owned && upcomingOf(`${type}:${e.id}`);
   const marks = (owned ? `<span class="cal-mark own" title="Ya está en la biblioteca">${I.check}</span>`
+    : soon ? `<span class="cal-mark soon" title="Llegará a CineLocal${soon.date ? ' el ' + esc(fmtDay(soon.date)) : ''}">${I.bell}</span>`
     : inWatchlist(`${type}:${e.id}`) ? `<span class="cal-mark" title="En tu Watchlist">${I.bookmarkOn}</span>` : '');
   return { owned, where, what, open, badge, marks };
 }
@@ -3453,7 +3537,7 @@ function viewReleases(kind) {
     ? cap1(cur.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }))
     : (() => { const a = days[0], b = days[6]; const same = a.getMonth() === b.getMonth();
       return `${a.getDate()}${same ? '' : ' ' + a.toLocaleDateString('es-ES', { month: 'short' })} – ${b.getDate()} ${b.toLocaleDateString('es-ES', { month: 'short', year: 'numeric' })}`; })();
-  const showChips = (kind === 'movies' ? [['all', 'Todo'], ['cinema', 'Cines'], ['platform', 'Plataformas']] : [['all', 'Todo'], ['premiere', 'Estrenos'], ['season', 'Temporadas nuevas']])
+  const showChips = (kind === 'movies' ? [['all', 'Todo'], ['cinema', 'Cines'], ['platform', 'Plataformas'], ['digital', 'Digital']] : [['all', 'Todo'], ['premiere', 'Estrenos'], ['season', 'Temporadas nuevas']])
     .map(([k, l]) => `<button class="gchip ${show === k ? 'on' : ''}" data-cal-kind="${kind}" data-cal-show="${k}">${l}</button>`).join('');
   const provChips = provs.length ? `<span class="cal-sep"></span><button class="gchip ${!prov ? 'on' : ''}" data-cal-kind="${kind}" data-cal-prov="">Todas</button>` +
     provs.map(p => `<button class="gchip ${prov === p ? 'on' : ''}" data-cal-kind="${kind}" data-cal-prov="${esc(p)}">${esc(p)}</button>`).join('') : '';
@@ -4219,6 +4303,7 @@ document.addEventListener('click', async (e) => {
       if (l && await confirmModal(`¿Eliminar «${l.name}»?`, `Se borra la lista y sus ${l.items.length} títulos guardados en ella. Las películas y series de tu biblioteca no se tocan.`, 'Eliminar lista')
         && await listOp({ op: 'delete', id: l.id })) { S.listTab = null; render(true); }
     }
+    else if (a === 'upcoming') announceUpcoming(JSON.parse(action.dataset.entry));
     else if (a === 'request') {
       const e = JSON.parse(action.dataset.entry);
       const q = await askRequest(e);
@@ -4632,6 +4717,7 @@ function notifText(n) {
     const by = n.by ? `${n.by} ` : '';
     if (n.sub === 'title') return `${by ? by + 'te recomienda' : 'Recomendación:'} ${name}${n.text ? ': ' + n.text : ''}`;
     if (n.sub === 'collection') return `${by ? by + 'te recomienda la colección' : 'Colección recomendada:'} «${n.title}»${n.text ? ': ' + n.text : ''}`;
+    if (n.sub === 'upcoming') return n.arrived ? `Ya está en CineLocal: ${name}, que anunciamos` : `Próximamente en CineLocal: ${name} · ${upcomingWhen(n)}${n.text ? '. ' + n.text : ''}`;
     return `${n.title}${n.text ? ': ' + n.text : ''}`;
   }
   if (n.kind === 'watchlist') return `De tu watchlist: ${name} ya está en la biblioteca`;
@@ -4685,7 +4771,8 @@ $('#notifPanel').addEventListener('click', e => {
   if (n.kind === 'request') go('requests');
   else if (n.kind === 'collection') go('collection', { id: n.id });
   else if (n.kind === 'admin') {
-    if (n.sub === 'title' && byId(n.target)) go('detail', { id: n.target });
+    if ((n.sub === 'title' || n.sub === 'upcoming') && byId(n.target)) go('detail', { id: n.target });
+    else if (n.sub === 'upcoming' && !n.arrived && n.tmdb) go('title', { type: n.type || 'movie', id: n.tmdb });
     else if (n.sub === 'collection' && collById(n.target)) go('collection', { id: n.target });
     else { const entry = newsEntry(n); if (entry) showNews([entry]); }
   }

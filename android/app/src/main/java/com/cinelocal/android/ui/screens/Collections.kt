@@ -457,10 +457,36 @@ data class NewsCard(
 /** Todas las colecciones (las de los administradores y las sagas), para abrir la de un aviso */
 fun allCollectionsOf(raw: List<CineServer.Coll>, titles: List<Title>) = customCollectionsOf(raw, titles) + sagasOf(titles).map { it.asColl() }
 
+/** «8 de diciembre» (o «8 dic» corto) de una fecha 'AAAA-MM-DD' */
+fun upDay(date: String, short: Boolean = false): String = runCatching {
+    java.time.LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern(if (short) "d MMM" else "d 'de' MMMM", java.util.Locale("es", "ES"))).trimEnd('.')
+}.getOrDefault(date)
+
+/** «llega el 8 de diciembre (en digital en EE. UU.)», «llega en breve», «llega pronto» o, sólo con fecha de cines, «en cines el…» */
+fun upWhen(date: String?, country: String?, kind: String = "digital"): String = when {
+    date == null -> "llega pronto"
+    kind == "cinema" -> (if (date <= java.time.LocalDate.now().toString()) "ya en cines" else "en cines el ${upDay(date)}" + if (country == "US") " (en EE. UU.)" else "") +
+        "; llegará cuando salga en digital"
+    date <= java.time.LocalDate.now().toString() -> "llega en breve"
+    else -> "llega el ${upDay(date)}" + if (country == "US") " (en digital en EE. UU.)" else ""
+}
+
 /** El aviso de un administrador (de la campana o de los emergentes) listo para el cuadro; null si ya no hay qué enseñar */
 fun newsCardOf(n: CineServer.Notif, titles: List<Title>, colls: List<Coll>): NewsCard? {
     val by = n.by?.let { " · de $it" } ?: ""
     return when (n.sub) {
+        "upcoming" -> {
+            if (n.arrived) {
+                val t = titles.firstOrNull { it.id == n.target } ?: return null
+                NewsCard(
+                    "admin:${n.id}", n.at, "YA ESTÁ EN CINELOCAL", t.name, listOfNotNull(t.year?.toString(), "Película").joinToString(" · ") + by,
+                    n.text.ifBlank { t.meta?.overview.orEmpty() }, n.backdrop ?: t.meta?.backdrop, listOf(t), "Ver ficha"
+                ) { it.detail(t.id) }
+            } else NewsCard(
+                "admin:${n.id}", n.at, "PRÓXIMAMENTE EN CINELOCAL", n.title,
+                listOfNotNull(n.year?.toString(), upWhen(n.date, n.country, n.dateKind)).joinToString(" · ") + by, n.text, n.backdrop, emptyList()
+            )
+        }
         "title" -> {
             val t = titles.firstOrNull { it.id == n.target } ?: return null
             NewsCard(

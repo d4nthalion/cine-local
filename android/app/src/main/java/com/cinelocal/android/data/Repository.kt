@@ -272,6 +272,7 @@ class Repository(private val context: Context) {
         collectionsSeenAt.value = r.collectionsSeenAt
         news.value = r.news
         wrapped.value = r.wrapped
+        upcoming.value = r.upcoming
         val now = System.currentTimeMillis()
         val lastSync = library.value.scannedAt
         val lang = settings.value.metaLang
@@ -577,6 +578,8 @@ class Repository(private val context: Context) {
 
     /** El último Wrapped publicado en el que sale (la tarjeta de Inicio y el aviso la primera vez) */
     val wrapped = MutableStateFlow<CineServer.WrappedInfo?>(null)
+    /** «Próximamente»: lo que un administrador ha anunciado que llegará */
+    val upcoming = MutableStateFlow<List<CineServer.Upcoming>>(emptyList())
     suspend fun loadWrapped(id: String, user: String? = null) = withContext(Dispatchers.IO) { server().wrapped(id, user) }
     suspend fun wrappedSeen(id: String) = withContext(Dispatchers.IO) {
         runCatching { server().wrappedSeen(id) }

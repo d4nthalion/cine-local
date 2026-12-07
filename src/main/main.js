@@ -774,6 +774,7 @@ ipcMain.handle('notifications:dismiss', (_e, q) => api().post('/api/notification
 // avisos de los administradores (recomendaciones, colecciones y mensajes)
 ipcMain.handle('announcements:list', () => api().get('/api/announcements'));
 ipcMain.handle('announcements:op', (_e, q) => api().post('/api/announcements', q));
+ipcMain.handle('announcements:upcoming', (_e, { type, id }) => api().get(`/api/upcoming/${type === 'series' ? 'series' : 'movie'}/${encodeURIComponent(id)}`));
 ipcMain.handle('notifications:seen', () => api().post('/api/notifications/seen', {}));
 ipcMain.handle('requests:op', (_e, q) => api().post('/api/requests', q));
 ipcMain.handle('access:list', (_e, q) => api().get('/api/access?' + new URLSearchParams(q)));

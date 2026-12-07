@@ -1,8 +1,10 @@
 // Calendario de estrenos (pestaña «Estrenos» de Películas y de Series), con los datos de TMDB.
 // Se pide por meses: cada mes se calcula al pedirlo y se guarda un tiempo en memoria.
 //
-// Películas: estrenos en cines de la región (España) y películas que llegan a las plataformas principales (las propias
-// salen desde su estreno; las demás, cuando TMDB sabe en qué plataforma están, que suele ser al llegar). Series: estrenos y temporadas nuevas de las plataformas principales.
+// Películas: estrenos en cines de la región (España), películas que llegan a las plataformas principales (las propias
+// salen desde su estreno; las demás, cuando TMDB sabe en qué plataforma están, que suele ser al llegar) y estrenos en
+// digital (alquiler y compra) de películas que han pasado por cines: el de la región o, si TMDB no lo tiene, el de
+// Estados Unidos, que suele ir antes y es cuando aparece en buena calidad. Series: estrenos y temporadas nuevas de las plataformas principales.
 // Sólo lo más relevante: lo más popular de cada mes, sin programas de entrevistas, noticias, realities ni culebrones.
 
 const IMG = 'https://image.tmdb.org/t/p/';
@@ -22,8 +24,27 @@ const PLATFORMS = [
 const NETWORKS = { 213: 'Netflix', 1024: 'Prime Video', 2739: 'Disney+', 49: 'Max', 3186: 'Max', 2552: 'Apple TV+' };
 const NOISE_GENRES = '10763,10764,10766,10767';   // noticias, reality, culebrones, entrevistas
 
-const LIMITS = { cinema: 40, platform: 40, series: 50 };
+const LIMITS = { cinema: 40, platform: 40, digital: 30, series: 50 };
+const DIGITAL_FALLBACK = 'US';   // dónde mirar el estreno digital si en la región no hay fecha
 const DAY = 86400e3;
+
+/**
+ * Estreno digital (alquiler y compra) de una ficha de TMDB con release_dates: el de la región o, si no lo hay, el de
+ * DIGITAL_FALLBACK. { date: 'AAAA-MM-DD', country } (country sólo si es el de fuera), o null
+ */
+function digitalRelease(d, region) { return releaseIn(d, region, [4]); }
+
+/** Estreno en cines (amplio o limitado): el de la región o, si no lo hay, el de DIGITAL_FALLBACK. Como digitalRelease */
+function cinemaRelease(d, region) { return releaseIn(d, region, [3, 2]); }
+
+function releaseIn(d, region, types) {
+  const dayIn = c => (d.release_dates?.results?.find(r => r.iso_3166_1 === c)?.release_dates || [])
+    .filter(x => types.includes(x.type)).map(x => x.release_date?.slice(0, 10)).filter(Boolean).sort()[0];
+  const here = dayIn(region);
+  if (here) return { date: here };
+  const alt = region !== DIGITAL_FALLBACK ? dayIn(DIGITAL_FALLBACK) : null;
+  return alt ? { date: alt, country: DIGITAL_FALLBACK } : null;
+}
 
 const platformOf = name => PLATFORMS.find(([, re]) => re.test(String(name || '').trim()))?.[0] || null;
 
@@ -60,18 +81,22 @@ class Calendar {
     const region = api.region;
     const prov = await this.mainProviders(api, 'movie');
     const base = { sort_by: 'popularity.desc', include_adult: false, language: api.language };
-    const [cinema, platform, digital] = await Promise.all([   // digital: para saber qué día llega a una plataforma
+    const alt = region !== DIGITAL_FALLBACK ? DIGITAL_FALLBACK : null;
+    const [cinema, platform, digital, digitalAlt] = await Promise.all([   // digital: qué día llega a una plataforma o a alquiler y compra
       this.discover(api, '/discover/movie', { ...base, region, with_release_type: '2|3', 'release_date.gte': from, 'release_date.lte': to }, 3),
       prov.ids.length ? this.discover(api, '/discover/movie', { ...base, watch_region: region, with_watch_providers: prov.ids.join('|'), with_watch_monetization_types: 'flatrate', 'primary_release_date.gte': from, 'primary_release_date.lte': to }, 2) : [],
-      this.discover(api, '/discover/movie', { ...base, region, with_release_type: 4, 'release_date.gte': from, 'release_date.lte': to }, 2)
+      this.discover(api, '/discover/movie', { ...base, region, with_release_type: 4, 'release_date.gte': from, 'release_date.lte': to }, 2),
+      alt ? this.discover(api, '/discover/movie', { ...base, region: alt, with_release_type: 4, 'release_date.gte': from, 'release_date.lte': to }, 2) : []
     ]);
-    const ids = [...new Set([...cinema, ...platform, ...digital].map(r => r.id))];
+    const ids = [...new Set([...cinema, ...platform, ...digital, ...digitalAlt].map(r => r.id))];
     const details = await pool(ids, 6, id => this.detail(api, 'movie', id).catch(() => null));
-    const events = { cinema: [], platform: [] };
+    const events = { cinema: [], platform: [], digital: [] };
+    const inMonth = d => d && d >= from && d <= to;
     for (const d of details) {
       if (!d || !d.poster_path) continue;
-      const dates = d.release_dates?.results?.find(r => r.iso_3166_1 === region)?.release_dates || [];
-      const day = t => dates.filter(x => x.type === t).map(x => x.release_date?.slice(0, 10)).filter(Boolean).sort()[0];
+      const datesOf = c => d.release_dates?.results?.find(r => r.iso_3166_1 === c)?.release_dates || [];
+      const dayIn = (c, t) => datesOf(c).filter(x => x.type === t).map(x => x.release_date?.slice(0, 10)).filter(Boolean).sort()[0];
+      const day = t => dayIn(region, t);
       const theatrical = day(3) || day(2);
       const digitalDay = day(4);
       const providers = this.flatrate(d, region, prov);
@@ -81,10 +106,15 @@ class Calendar {
       const platDay = digitalDay && digitalDay >= from && digitalDay <= to ? digitalDay
         : !theatrical && d.release_date >= from && d.release_date <= to ? d.release_date : null;
       // los estrenos digitales sin plataforma (alquiler o compra) no: suelen ser títulos menores
-      if (platDay && providers.length) events.platform.push({ ...item, date: platDay, kind: 'platform', providers });
+      if (platDay && providers.length) { events.platform.push({ ...item, date: platDay, kind: 'platform', providers }); continue; }
+      // en digital (alquiler y compra): sólo las que han pasado por cines, aquí o allí; con la fecha de aquí si la hay
+      const dig = digitalRelease(d, region);
+      if (inMonth(dig?.date) && (theatrical || (alt && (dayIn(alt, 3) || dayIn(alt, 2))))) {
+        events.digital.push({ ...item, date: dig.date, kind: 'digital', ...(dig.country && { country: dig.country }) });
+      }
     }
     const top = (list, n) => list.sort((a, b) => b.popularity - a.popularity).slice(0, n);
-    return finish([...top(events.cinema, LIMITS.cinema), ...top(events.platform, LIMITS.platform)], month);
+    return finish([...top(events.cinema, LIMITS.cinema), ...top(events.platform, LIMITS.platform), ...top(events.digital, LIMITS.digital)], month);
   }
 
   // ---------- series ----------
@@ -127,6 +157,23 @@ class Calendar {
       if (page >= (r.total_pages || 1)) break;
     }
     return out;
+  }
+
+  /**
+   * Lo que hace falta para anunciar que una película llegará: su ficha y cuándo sale en digital o, si aún no se sabe,
+   * en cines (when: 'digital' | 'cinema' | null)
+   */
+  async upcoming(api, type, id, { fresh = false } = {}) {
+    if (fresh) this.details.delete(`${type === 'series' ? 'tv' : 'movie'}:${id}:${api.language}`);
+    const d = await this.detail(api, type === 'series' ? 'tv' : 'movie', id);
+    const dig = type === 'series' ? null : digitalRelease(d, api.region);
+    const cin = type === 'series' || dig ? null : cinemaRelease(d, api.region);
+    const r = dig || cin;
+    return {
+      tmdb: d.id, type: type === 'series' ? 'series' : 'movie', title: d.title || d.name, year: +(d.release_date || d.first_air_date || '').slice(0, 4) || null,
+      poster: d.poster_path ? IMG + 'w342' + d.poster_path : null, backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : null,
+      date: r?.date || null, country: r?.country || null, when: dig ? 'digital' : cin ? 'cinema' : null
+    };
   }
 
   /** Ficha con fechas por país y plataformas (24 h en caché) */
@@ -194,4 +241,4 @@ async function pool(list, n, fn) {
   return out;
 }
 
-module.exports = { Calendar, PLATFORMS };
+module.exports = { Calendar, PLATFORMS, digitalRelease, cinemaRelease };

@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('api', {
   discoverYear: (q) => ipcRenderer.invoke('discover:year', q),
   requests: { get: () => ipcRenderer.invoke('requests:get'), op: (q) => ipcRenderer.invoke('requests:op', q) },
   notifications: { get: () => ipcRenderer.invoke('notifications:get'), seen: () => ipcRenderer.invoke('notifications:seen'), dismiss: (q) => ipcRenderer.invoke('notifications:dismiss', q) },
-  announcements: { list: () => ipcRenderer.invoke('announcements:list'), op: (q) => ipcRenderer.invoke('announcements:op', q) },
+  announcements: { list: () => ipcRenderer.invoke('announcements:list'), op: (q) => ipcRenderer.invoke('announcements:op', q), upcoming: (q) => ipcRenderer.invoke('announcements:upcoming', q) },
   accessLog: (q) => ipcRenderer.invoke('access:list', q),
   wrapped: {
     list: () => ipcRenderer.invoke('wrapped:list'),

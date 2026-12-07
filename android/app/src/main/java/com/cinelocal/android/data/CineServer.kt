@@ -62,7 +62,9 @@ class CineServer(url: String, private val token: String = "", private val http: 
         /** avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones) */
         val news: List<Notif> = emptyList(),
         /** el último Wrapped publicado en el que sale (server/wrapped.js) */
-        val wrapped: WrappedInfo? = null
+        val wrapped: WrappedInfo? = null,
+        /** anunciadas que aún no han llegado */
+        val upcoming: List<Upcoming> = emptyList()
     )
 
     // ---------------------------------------------------------------- Wrapped (el resumen de la temporada)
@@ -125,7 +127,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val progress: Map<String, Progress>, val favorites: List<String>, val lists: List<UserList>, val error: String?,
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
         val news: List<Notif> = emptyList(),
-        val wrapped: WrappedInfo? = null
+        val wrapped: WrappedInfo? = null,
+        val upcoming: List<Upcoming> = emptyList()
     )
 
     // ---------------------------------------------------------------- peticiones
@@ -168,7 +171,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
         }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
-        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped)
+        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) })
     }
 
     fun reportProgress(id: String, pos: Double, dur: Double) {
@@ -254,7 +257,17 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val status: String? = null, val reply: String? = null, val poster: String? = null,
         /** avisos de los administradores (kind «admin»): sub «title» (target: el título), «collection» (target, items) o «message» */
         val sub: String? = null, val target: String? = null, val text: String = "", val by: String? = null,
-        val popup: Boolean = false, val items: List<String> = emptyList(), val backdrop: String? = null
+        val popup: Boolean = false, val items: List<String> = emptyList(), val backdrop: String? = null,
+        /** sub «upcoming»: llegará cuando salga en digital (date 'AAAA-MM-DD', country si es la de fuera); arrived: ya está (target) */
+        val tmdb: Int? = null, val date: String? = null, val country: String? = null, val arrived: Boolean = false,
+        /** de qué es la fecha: digital (llega a CineLocal), cinema (aún sin digital: la de cines) o manual */
+        @kotlinx.serialization.SerialName("when") val dateKind: String = "digital"
+    )
+    /** Anunciada por un administrador y aún no en la biblioteca: la fila «Próximamente» */
+    @Serializable data class Upcoming(
+        val id: String, val tmdb: Int, val type: String = "movie", val title: String, val year: Int? = null,
+        val poster: String? = null, val date: String? = null, val country: String? = null, val text: String = "",
+        @kotlinx.serialization.SerialName("when") val dateKind: String = "digital"
     )
     @Serializable data class Notifs(val items: List<Notif> = emptyList(), val seenAt: Long = 0)
     private fun absNotif(n: Notif) = n.copy(poster = n.poster?.let(::abs), backdrop = n.backdrop?.let(::abs))

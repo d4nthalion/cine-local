@@ -115,7 +115,9 @@ class AdminApi(private val sv: CineServer) {
     @Serializable data class Announcement(
         val id: String, val kind: String = "message", val title: String? = null, val name: String? = null, val text: String = "",
         val popup: Boolean = false, val to: List<String> = emptyList(), val createdAt: Long = 0, val createdBy: String? = null,
-        val poster: String? = null
+        val poster: String? = null,
+        /** «Próximamente»: fecha del estreno digital y cuándo llegó a la biblioteca */
+        val date: String? = null, val arrivedAt: Long? = null
     )
     @Serializable private data class Announcements(val items: List<Announcement> = emptyList())
 
