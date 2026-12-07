@@ -52,6 +52,15 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- notificaciones push de CineLocal Server (data/Push.kt) -->
+        <service
+            android:name=".data.PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- resultado de la instalación de una actualización (PackageInstaller) -->
         <receiver
             android:name=".data.InstallReceiver"

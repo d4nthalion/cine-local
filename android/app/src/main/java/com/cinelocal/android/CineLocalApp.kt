@@ -4,6 +4,7 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.cinelocal.android.data.Repository
+import com.cinelocal.android.data.Push
 import com.cinelocal.android.data.RequestNotifier
 
 class CineLocalApp : Application(), ImageLoaderFactory {
@@ -13,6 +14,8 @@ class CineLocalApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         repo = Repository(this)
+        // antes que nada: si Android abre la app para entregar un push, Firebase tiene que estar en marcha
+        Push.restore(this)
         RequestNotifier.schedule(this)
     }
 

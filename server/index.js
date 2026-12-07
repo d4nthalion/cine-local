@@ -14,6 +14,7 @@ const { store } = require('./store');
 const { Videoclub } = require('./videoclub');
 const { TvLink } = require('./tvlink');
 const { Wrapped } = require('./wrapped');
+const { Push } = require('./push');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
@@ -156,6 +157,22 @@ function indexHtml() {
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
 }
 
+// ---------- notificaciones push (Android) ----------
+// lo que su app avisaría con la app cerrada (data/RequestNotifier.kt): sus peticiones resueltas, las nuevas de otros
+// (administradores), lo que llega de su watchlist y los avisos de los administradores. La hora de lo más nuevo
+const watchOf = user => lbUsers.snapshot(user).films.filter(f => f.watchlist && f.tmdbId).map(f => 'movie:' + f.tmdbId);
+function pushDue(user) {
+  if (!auth.role(user)) return 0;
+  const reqs = requests.list(user, auth.isAdmin(user));
+  const bell = library.notifications(user, requests.list(user, false), watchOf(user), { announcements: true }).items;
+  return Math.max(0,
+    ...reqs.filter(r => r.mine && r.status !== 'pending').map(r => r.resolvedAt || 0),
+    ...reqs.filter(r => !r.mine && r.status === 'pending').map(r => r.at || 0),
+    ...bell.filter(n => n.kind === 'watchlist' || n.kind === 'admin').map(n => n.at || 0));
+}
+const push = new Push(DATA, { due: pushDue });
+if (push.enabled) console.log('Notificaciones push con Firebase: proyecto', push.android.projectId);
+
 // ---------- eventos en vivo (Server-Sent Events) ----------
 const clients = new Set();   // { res, user }
 function broadcast(event, dataFor) {
@@ -183,6 +200,12 @@ const sendTo = (pick, event, dataFor) => {
   for (const c of clients) if (pick(c.user)) c.res.write(`event: ${event}\ndata: ${JSON.stringify(dataFor(c.user))}\n\n`);
 };
 requests.on('changed', () => broadcast('requests:updated', requestsView));
+// push: al pedir algo, a los administradores; al resolverse, a quienes la pidieron
+requests.on('created', () => push.wake(push.users().filter(u => auth.isAdmin(u))));
+requests.on('resolved', r => push.wake(r.users.map(u => u.name)));
+// títulos nuevos (lo de su watchlist) y avisos de los administradores: a quien tenga algo nuevo
+library.on('new', () => push.wake());
+library.on('announce', a => { if (a) push.wake(a.to?.length ? a.to : null); });
 requests.on('created', ({ request, by }) => sendTo(
   u => auth.isAdmin(u) && u.toLowerCase() !== by.toLowerCase(), 'toast',
   () => ({ type: 'request', text: `${by} ha pedido «${request.title}»${request.year ? ` (${request.year})` : ''}`, action: 'requests' })
@@ -517,6 +540,10 @@ route('GET', '/api/requests', (req, res, { user }) => json(res, 200, requestsVie
 // campana: peticiones propias resueltas y novedades de la biblioteca
 route('GET', '/api/notifications', (req, res, { user, q }) => json(res, 200, library.notifications(user, requests.list(user, false),
   lbUsers.snapshot(user).films.filter(f => f.watchlist && f.tmdbId).map(f => 'movie:' + f.tmdbId), { announcements: +q.get('v') >= 2 })));
+// push: la app pide la configuración de Firebase y apunta su móvil (o lo quita al salir)
+route('GET', '/api/push/config', (req, res) => json(res, 200, push.config()));
+route('POST', '/api/push/register', async (req, res, { user }) => { const b = await readBody(req); json(res, 200, push.register(user, b.token, b.device)); });
+route('POST', '/api/push/unregister', async (req, res) => json(res, 200, push.unregister((await readBody(req)).token)));
 route('POST', '/api/notifications/dismiss', async (req, res, { user }) => json(res, 200, library.notificationsDismiss(user, await readBody(req))));
 // avisos de los administradores: una película o serie recomendada, una colección o un mensaje, con aviso emergente o sin él
 route('GET', '/api/announcements', (req, res, { user }) => {

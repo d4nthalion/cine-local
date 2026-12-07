@@ -101,6 +101,8 @@ dependencies {
     implementation(libs.bouncycastle)
     implementation(libs.libvlc)
     implementation(libs.androidx.work)
+    // notificaciones push: el proyecto de Firebase lo da el servidor (data/Push.kt), el APK no lleva google-services.json
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
 }

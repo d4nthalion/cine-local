@@ -16,6 +16,7 @@ bouncycastle = "1.78.1"
 libvlc = "3.6.5"
 junit = "4.13.2"
 work = "2.10.1"
+firebaseMessaging = "26.0.2"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -39,6 +40,7 @@ bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "boun
 libvlc = { module = "org.videolan.android:libvlc-all", version.ref = "libvlc" }
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

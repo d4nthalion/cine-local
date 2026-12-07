@@ -237,6 +237,16 @@ private fun App() {
     val snackbar = remember { SnackbarHostState() }
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    // con el servidor, los avisos llegan al teléfono (peticiones, avisos de los administradores): Android 13+ pide permiso.
+    // Se pregunta una vez al conectarse; si lo deniega, ya no se insiste (se puede dar en los ajustes del sistema)
+    val settingsNow by repo.settings.flow.collectAsStateWithLifecycle()
+    val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(settingsNow.server) {
+        val prefs = ctx.getSharedPreferences("push", android.content.Context.MODE_PRIVATE)
+        if (settingsNow.server && android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("permisoPedido", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) { prefs.edit().putBoolean("permisoPedido", true).apply(); notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
     // número en "Más": peticiones pendientes (sólo los administradores las tienen)
     val pendingReqs by repo.pendingRequests.collectAsStateWithLifecycle()
 

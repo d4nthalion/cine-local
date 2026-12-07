@@ -206,7 +206,7 @@ class Repository(private val context: Context) {
         CineServer(url).login(user, password, otp)
     }
 
-    suspend fun serverLogout() = withContext(Dispatchers.IO) { server().logout() }
+    suspend fun serverLogout() = withContext(Dispatchers.IO) { Push.unregister(context, server()); server().logout() }
 
     // La biblioteca, los metadatos, el progreso y las listas de la carpeta de red se guardan aparte mientras se usa
     // el servidor (y al revés), para que cambiar de origen no mezcle ni pierda nada
@@ -273,6 +273,7 @@ class Repository(private val context: Context) {
         news.value = r.news
         wrapped.value = r.wrapped
         upcoming.value = r.upcoming
+        Push.sync(context)   // apunta el móvil para los avisos push (sólo la primera vez o si algo cambia)
         val now = System.currentTimeMillis()
         val lastSync = library.value.scannedAt
         val lang = settings.value.metaLang
