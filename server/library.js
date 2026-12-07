@@ -11,6 +11,7 @@ const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
 const { applyListOp, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
+const { WatchHistory } = require('./history');
 const { Calendar } = require('./calendar');
 const { Discover } = require('./discover');
 
@@ -126,6 +127,8 @@ class Library extends EventEmitter {
     // lo pone el servidor: a los administradores no se les limita nada
     this.isAdmin = () => false;
     this.users = new Map();
+    // lo visto por cada uno, con fecha y para siempre (el Wrapped: server/history.js y server/wrapped.js)
+    this.history = new WatchHistory(dataDir);
     this.fetching = false;
     this.fetchAgain = false;
     this.scanning = null;
@@ -788,6 +791,8 @@ class Library extends EventEmitter {
       collectionsSeenAt: this.collectionsSeenAt(userName),
       // avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones)
       news: this.announcementsFor(userName).filter(a => a.popup),
+      // el último Wrapped publicado en el que sale (server/wrapped.js), con si ya lo ha abierto
+      wrapped: this.wrapped?.mine(userName)[0] || null,
       mpv: 'web',            // en la web no hace falta mpv: no mostrar el aviso
       hasKey: !!this.settings.data.tmdbKey,
       fetching: this.fetching
@@ -1199,31 +1204,72 @@ class Library extends EventEmitter {
 
   // ---------- estado del usuario ----------
   /** Progreso que envía el reproductor web (ruta del archivo como clave, igual que en la app de escritorio) */
-  reportProgress(userName, id, pos, dur) {
+  reportProgress(userName, id, pos, dur, { client = '' } = {}) {
     const f = this.file(id);
     if (!f || !(dur > 0)) return null;
     const u = this.user(userName);
     const prev = u.data.progress[f.path] || {};
     const watched = pos / dur >= 0.92 || (dur - pos < 120 && dur > 600);
     u.data.progress[f.path] = { pos: watched ? 0 : pos, dur, watched: watched || (prev.watched && pos < 30), at: Date.now() };
-    if (watched && !prev.watched) this.dropFromWatchlist(userName, [f]);
+    const snap = this.historySnap(f, dur);
+    this.history.progress(userName, snap, pos, { client });
+    if (watched && !prev.watched) {
+      this.history.finish(userName, snap, 'play');
+      this.dropFromWatchlist(userName, [f]);
+    }
     u.save();
     return u.data.progress;
+  }
+
+  /**
+   * Lo que se guarda en el historial de cada vídeo: su ficha tal como está ahora (en el idioma principal), para que el
+   * Wrapped no dependa de que el archivo siga ahí. f: entrada del índice ({ path, item, episode? })
+   */
+  historySnap(f, dur = 0) {
+    const it = f.item, m = this.metaOf(it.id) || {}, e = f.episode;
+    const tmdb = this.metadata.data[it.id]?.tmdbId || m.tmdbId || null;
+    const em = e && m.seasons?.[e.season]?.episodes?.[e.episode];
+    const people = a => (a || []).slice(0, 6).map(p => ({ id: p.id || null, name: p.name, photo: p.photo || null }));
+    const runtime = (e ? em?.runtime || m.runtime : m.runtime) || (dur > 0 ? Math.round(dur / 60) : null);
+    return {
+      file: f.path,
+      item: it.id,
+      key: tmdb ? `${it.type}:${tmdb}` : 'id:' + it.id,
+      type: it.type,
+      title: m.title || it.title,
+      year: m.year || it.year || null,
+      poster: this.custom.data[it.id]?.poster?.startsWith('https:') ? this.custom.data[it.id].poster : m.poster || null,
+      backdrop: m.backdrop || null,
+      genres: m.genres || [],
+      ...(it.type === 'movie' ? { directors: people(m.directors) } : { creators: m.creators || '' }),
+      cast: people(m.cast),
+      runtime,
+      ...(e && { season: e.season, episode: e.episode, epTitle: em?.name || null })
+    };
   }
 
   /**
    * Marcar como visto o no visto. keepWatchlist: no tocar la Watchlist (lo marcado automáticamente con lo visto en
    * Letterboxd, que no es haberla visto ahora en CineLocal)
    */
-  markProgress(userName, { paths, watched }, { keepWatchlist = false } = {}) {
+  markProgress(userName, { paths, watched, source }, { keepWatchlist = false } = {}) {
     const u = this.user(userName);
     const byPath = new Map([...this.index.values()].map(f => [f.path, f]));
     const newlyWatched = [];
-    for (const p of paths || []) {
+    const known = (paths || []).filter(p => byPath.has(p));
+    for (const p of known) {
       const f = byPath.get(p);
-      if (!f) continue;
-      if (watched && !u.data.progress[p]?.watched) newlyWatched.push(f);
-      if (watched) u.data.progress[p] = { pos: 0, dur: u.data.progress[p]?.dur || 0, watched: true, at: Date.now() };
+      const was = u.data.progress[p];
+      if (watched && !was?.watched) {
+        newlyWatched.push(f);
+        // al historial: lo de Letterboxd no es haberlo visto ahora; el «visto» que manda la app al llegar a los créditos
+        // de lo que se estaba viendo (o, desde Android 0.17.2, con source: 'player') es haberlo visto entero
+        const how = keepWatchlist || source === 'letterboxd' ? 'letterboxd'
+          : source === 'player' || this.history.playing(userName, p) ? 'play' : 'manual';
+        this.history.finish(userName, this.historySnap(f, was?.dur), how, how === 'manual' ? { batch: known.length } : {});
+      }
+      if (!watched && was?.watched) this.history.unmark(userName, p);
+      if (watched) u.data.progress[p] = { pos: 0, dur: was?.dur || 0, watched: true, at: Date.now() };
       else delete u.data.progress[p];
     }
     if (!keepWatchlist) this.dropFromWatchlist(userName, newlyWatched);

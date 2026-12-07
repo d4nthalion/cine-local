@@ -66,6 +66,9 @@ import com.cinelocal.android.ui.theme.Dur
 import com.cinelocal.android.ui.theme.EaseEmphasized
 import com.cinelocal.android.ui.theme.EaseExit
 import com.cinelocal.android.ui.screens.BrowseKind
+import com.cinelocal.android.ui.screens.WrappedAdminScreen
+import com.cinelocal.android.ui.screens.WrappedNews
+import com.cinelocal.android.ui.screens.WrappedScreen
 import com.cinelocal.android.ui.screens.BrowseScreen
 import com.cinelocal.android.ui.screens.ListsScreen
 import com.cinelocal.android.ui.screens.DetailScreen
@@ -182,6 +185,8 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun users() = nav.navigate("users") { launchSingleTop = true }
     fun user(name: String) = nav.navigate("user/" + android.net.Uri.encode(name))
     fun announce() = nav.navigate("announce") { launchSingleTop = true }
+    /** El Wrapped de una temporada; [user]: el de otro (vista previa de los administradores) */
+    fun wrapped(id: String, user: String? = null) = nav.navigate("wrapped/" + android.net.Uri.encode(id) + (user?.let { "?user=" + android.net.Uri.encode(it) } ?: ""))
     fun posters(itemId: String) = nav.navigate("posters/" + android.net.Uri.encode(itemId))
     fun open(url: String) = ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
     fun tab(route: String) = nav.navigate(route) {
@@ -216,7 +221,7 @@ private fun sectionOf(route: String?): String? = route?.let { r ->
         "collection", "editcoll", "watchlist" -> "list"
         "saga", "person", "director" -> "movies"
         "search" -> "home"
-        "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "settings", "downloads" -> "more"
+        "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "wrappedadmin", "settings", "downloads" -> "more"
         else -> null
     }
 }
@@ -333,6 +338,11 @@ private fun App() {
             composable("users") { UsersScreen(nav) }
             composable("user/{name}") { entry -> UserScreen(entry.arguments?.getString("name").orEmpty(), nav) }
             composable("announce") { AnnounceScreen(nav) }
+            composable("wrappedadmin") { WrappedAdminScreen(nav) }
+            composable(
+                "wrapped/{id}?user={user}",
+                arguments = listOf(androidx.navigation.navArgument("user") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry -> WrappedScreen(entry.arguments?.getString("id").orEmpty(), entry.arguments?.getString("user"), nav) }
             composable("posters/{id}") { entry -> PostersScreen(entry.arguments?.getString("id").orEmpty(), nav) }
             composable("series") { BrowseScreen(BrowseKind.SERIES, nav) }
             composable("list") { ListsScreen(nav) }
@@ -343,7 +353,8 @@ private fun App() {
             composable("detail/{id}") { entry -> DetailScreen(entry.arguments?.getString("id").orEmpty(), nav) }
         }
         // colecciones nuevas desde la última vez: el aviso, encima de lo que haya
-        CollectionNews(nav)
+        // el Wrapped recién publicado va antes que nada (una vez); después, las novedades
+        if (!WrappedNews(nav)) CollectionNews(nav)
     }
 }
 

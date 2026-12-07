@@ -212,6 +212,8 @@ fun HomeScreen(nav: Nav) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 28.dp)) {
             if (hero != null) item(key = "hero") { HeroCarousel(heroes, listState, nav) }
             else item(key = "pad") { Spacer(Modifier.height(100.dp)) }
+            // el Wrapped de la temporada, cuando sale
+            item(key = "wrapped") { WrappedBanner(nav) }
 
             var first = true
             fun isFirst() = first.also { first = false }

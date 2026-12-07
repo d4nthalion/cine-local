@@ -171,6 +171,24 @@ class AdminApi(private val sv: CineServer) {
     }
     fun deleteCollection(id: String) { sv.rawPost("/api/collections", buildJsonObject { put("op", "delete"); put("id", id) }.toString()) }
 
+    // ---------------------------------------------------------------- Wrapped (temporadas)
+
+    @Serializable data class WrappedSeason(
+        val id: String, val name: String = "", val start: String = "", val end: String? = null, val publishAt: String? = null,
+        val builtAt: Long? = null, val publishedAt: Long? = null, val includeBulk: List<String> = emptyList(),
+        /** counting · closed · built · published */
+        val status: String = "counting"
+    )
+    @Serializable data class WrappedSeasons(val seasons: List<WrappedSeason> = emptyList())
+    @Serializable data class WrappedUser(val name: String, val minutes: Int = 0, val movies: Int = 0, val episodes: Int = 0, val bulk: Int = 0, val includeBulk: Boolean = false)
+    @Serializable data class WrappedUsers(val users: List<WrappedUser> = emptyList())
+
+    fun wrappedSeasons(): List<WrappedSeason> = json.decodeFromString<WrappedSeasons>(sv.rawGet("/api/wrapped")).seasons
+    fun wrappedUsers(id: String): List<WrappedUser> = json.decodeFromString<WrappedUsers>(sv.rawGet("/api/wrapped/${enc(id)}/users")).users
+    /** start · close · reopen · edit · build · publish · unpublish · bulk · delete (server/wrapped.js). Devuelve todas */
+    fun wrappedOp(op: String, id: String? = null, fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}): List<WrappedSeason> =
+        json.decodeFromString<WrappedSeasons>(sv.rawPost("/api/wrapped", buildJsonObject { put("op", op); id?.let { put("id", it) }; fill() }.toString())).seasons
+
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     companion object {

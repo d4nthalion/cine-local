@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.serialization.json.put
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1090,4 +1091,154 @@ fun TvLinkDialog(onClose: () -> Unit) {
         },
         dismissButton = { if (!done) TextAction("Cancelar", onClick = onClose) }
     )
+}
+
+// ------------------------------------------------------------------------------------------------ Wrapped
+
+/** Elegir un día con el calendario de Android; day: 'AAAA-MM-DD' de partida */
+private fun pickDay(ctx: android.content.Context, day: String?, onPick: (String) -> Unit) {
+    val d = runCatching { java.time.LocalDate.parse(day) }.getOrNull() ?: java.time.LocalDate.now()
+    android.app.DatePickerDialog(ctx, { _, y, m, dd -> onPick(java.time.LocalDate.of(y, m + 1, dd).toString()) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+}
+
+/**
+ * Las temporadas del Wrapped (como Administración → Wrapped en la web): comenzar una, cerrar el contador, construir,
+ * publicar o retirar, cuándo se publica sola, y quién sale (con la vista previa de cada uno y si se le cuenta lo
+ * marcado de golpe).
+ */
+@Composable
+fun WrappedAdminScreen(nav: Nav) {
+    val repo = LocalContext.current.repo
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var seasons by remember { mutableStateOf<List<AdminApi.WrappedSeason>?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var users by remember { mutableStateOf<Map<String, List<AdminApi.WrappedUser>>>(emptyMap()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    var newStart by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var closeOn by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    fun loadUsers(id: String) = scope.launch { attempt { users = users + (id to repo.admin { wrappedUsers(id) }) } }
+    fun op(op: String, id: String? = null, fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) = scope.launch {
+        error = attempt { seasons = repo.admin { wrappedOp(op, id, fill) } }
+        if (op == "start") open = seasons?.firstOrNull { it.status == "counting" }?.id
+        open?.let { loadUsers(it) }
+    }
+    LaunchedEffect(Unit) {
+        error = attempt { seasons = repo.admin { wrappedSeasons() } }
+        if (open == null) open = seasons?.firstOrNull()?.id
+        open?.let { loadUsers(it) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        BackTopBar("Administración", onBack = { nav.back() })
+        AdminTabs("wrappedadmin", nav)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "El resumen de la temporada de cada uno. Cuenta lo visto en CineLocal (también lo marcado a mano, salvo si se marcan muchas cosas de golpe) y nunca lo que llega de Letterboxd. Cada uno ve sólo lo suyo.",
+                style = MaterialTheme.typography.bodySmall, color = CL.text3
+            )
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CL.error) }
+            val list = seasons ?: return@Column
+            if (list.none { it.status == "counting" }) AdminCard {
+                Text("Comenzar temporada", style = MaterialTheme.typography.titleMedium, color = CL.text)
+                Text("Ahora mismo no se está contando nada para ningún Wrapped.", Modifier.padding(top = 2.dp, bottom = 10.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                FormField(newName, { newName = it }, "Nombre (por ejemplo, Wrapped ${java.time.LocalDate.now().year + 1})")
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Desde el ${wrDay(newStart, true)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = CL.text2)
+                    TextAction("Cambiar", CL.accentText) { pickDay(ctx, newStart) { newStart = it } }
+                }
+                AccentButton("Comenzar", Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    op("start") { put("name", newName); put("start", newStart) }
+                }
+            }
+            list.forEach { s ->
+                val isOpen = open == s.id
+                AdminCard {
+                    Row(Modifier.fillMaxWidth().tapFade { open = if (isOpen) null else s.id; if (!isOpen && s.id !in users) loadUsers(s.id) }, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, style = MaterialTheme.typography.titleMedium, color = CL.text)
+                            Text(
+                                listOfNotNull(
+                                    "Desde el ${wrDay(s.start, true)}",
+                                    s.end?.let { "hasta el ${wrDay(wrPrevDay(it), true)}" } ?: "sigue contando",
+                                    s.publishedAt?.let { "publicado ${ago(it)}" } ?: s.builtAt?.let { "construido ${ago(it)}" }
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = CL.text3
+                            )
+                        }
+                        when (s.status) {
+                            "counting" -> StatusPill("Contando", okC)
+                            "closed" -> StatusPill("Cerrado", warnC)
+                            "built" -> StatusPill("Construido", warnC)
+                            else -> StatusPill("Publicado", okC)
+                        }
+                    }
+                    if (!isOpen) return@AdminCard
+                    if (s.status != "published") Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.publishAt?.let { "Se publica solo el ${wrDay(it, true)}" } ?: "Sin fecha: sólo se publica a mano",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = CL.text2)
+                        TextAction("Cambiar", CL.accentText) { pickDay(ctx, s.publishAt) { d -> op("edit", s.id) { put("publishAt", d) } } }
+                    }
+                    Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when (s.status) {
+                            "counting" -> {
+                                TextAction("Cierre: ${wrDay(closeOn)}", CL.text2) { pickDay(ctx, closeOn) { closeOn = it } }
+                                SecondaryButton("Cerrar contador") {
+                                    confirm = Triple("Cerrar el contador", "Lo que se vea desde el ${wrDay(closeOn, true)} (incluido) ya no cuenta para «${s.name}». Para que se cuente en otro, comienza después una temporada nueva.") { op("close", s.id) { put("end", closeOn) } }
+                                }
+                            }
+                            "closed" -> {
+                                SecondaryButton("Reabrir contador") { op("reopen", s.id) }
+                                AccentButton("Construir") { op("build", s.id) }
+                            }
+                            "built" -> {
+                                SecondaryButton("Reabrir") { op("reopen", s.id) }
+                                SecondaryButton("Reconstruir") { op("build", s.id) }
+                                AccentButton("Publicar") {
+                                    confirm = Triple("Publicar el Wrapped", "Cada uno verá el suyo: en Inicio y, la primera vez, como aviso al abrir la app.") { op("publish", s.id) }
+                                }
+                            }
+                            else -> SecondaryButton("Retirar") {
+                                confirm = Triple("Retirar el Wrapped", "Dejará de verse hasta que lo publiques otra vez.") { op("unpublish", s.id) }
+                            }
+                        }
+                        if (s.status != "published") TextAction("Borrar", CL.error) {
+                            confirm = Triple("Borrar la temporada", "Se borra la temporada (el historial de lo visto se queda). No se puede deshacer.") { op("delete", s.id) }
+                        }
+                    }
+                    GroupHead("Quién sale")
+                    val us = users[s.id]
+                    when {
+                        us == null -> Text("Cargando…", style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                        us.isEmpty() -> Text("Nadie ha visto nada todavía en esta temporada.", style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                        else -> us.forEach { u ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(u.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text)
+                                        Text("${u.minutes / 60} h · ${u.movies} películas · ${u.episodes} episodios", style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                                    }
+                                    TextAction("Ver", CL.accentText) { nav.wrapped(s.id, u.name) }
+                                }
+                                if (u.bulk > 0 || u.includeBulk) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Contar ${u.bulk} marcados de golpe", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = CL.text2)
+                                    GradSwitch(u.includeBulk) { on -> op("bulk", s.id) { put("user", u.name); put("on", on) } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    confirm?.let { (title, text, ok) ->
+        AlertDialog(
+            onDismissRequest = { confirm = null }, containerColor = CL.bg3, shape = RoundedCornerShape(12.dp),
+            title = { Text(title, style = MaterialTheme.typography.headlineSmall, color = CL.text) },
+            text = { Text(text, style = MaterialTheme.typography.bodyMedium, color = CL.text2) },
+            confirmButton = { TextAction("Aceptar", CL.accentText) { confirm = null; ok() } },
+            dismissButton = { TextAction("Volver") { confirm = null } }
+        )
+    }
 }

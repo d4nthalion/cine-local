@@ -256,7 +256,7 @@ class Repository(private val context: Context) {
         progressSent[path] = now
         val id = serverId(path) ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { if (p.watched) server().mark(listOf(path), true) else server().reportProgress(id, p.pos, p.dur) }
+            runCatching { if (p.watched) server().mark(listOf(path), true, source = "player") else server().reportProgress(id, p.pos, p.dur) }
                 .onFailure { if (p.watched) watchedSent.remove(path) }   // sin conexión: se reintenta en el siguiente
         }
     }
@@ -271,6 +271,7 @@ class Repository(private val context: Context) {
         collections.value = r.collections
         collectionsSeenAt.value = r.collectionsSeenAt
         news.value = r.news
+        wrapped.value = r.wrapped
         val now = System.currentTimeMillis()
         val lastSync = library.value.scannedAt
         val lang = settings.value.metaLang
@@ -573,6 +574,14 @@ class Repository(private val context: Context) {
     val collectionsSeenAt = MutableStateFlow(0L)
     /** Avisos de los administradores que salen al abrir la app */
     val news = MutableStateFlow<List<CineServer.Notif>>(emptyList())
+
+    /** El último Wrapped publicado en el que sale (la tarjeta de Inicio y el aviso la primera vez) */
+    val wrapped = MutableStateFlow<CineServer.WrappedInfo?>(null)
+    suspend fun loadWrapped(id: String, user: String? = null) = withContext(Dispatchers.IO) { server().wrapped(id, user) }
+    suspend fun wrappedSeen(id: String) = withContext(Dispatchers.IO) {
+        runCatching { server().wrappedSeen(id) }
+        wrapped.value = wrapped.value?.let { if (it.id == id) it.copy(seen = true) else it }
+    }
 
     suspend fun collectionsSeen() = withContext(Dispatchers.IO) {
         runCatching { server().collectionsSeen() }

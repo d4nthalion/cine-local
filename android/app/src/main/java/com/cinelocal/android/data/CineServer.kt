@@ -60,8 +60,48 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val lists: List<UserList> = emptyList(),
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
         /** avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones) */
-        val news: List<Notif> = emptyList()
+        val news: List<Notif> = emptyList(),
+        /** el último Wrapped publicado en el que sale (server/wrapped.js) */
+        val wrapped: WrappedInfo? = null
     )
+
+    // ---------------------------------------------------------------- Wrapped (el resumen de la temporada)
+
+    /** Un Wrapped publicado: fechas 'AAAA-MM-DD' (end, sin incluir) y si ya lo ha abierto */
+    @Serializable data class WrappedInfo(
+        val id: String, val name: String = "", val start: String = "", val end: String = "", val publishedAt: Long? = null, val seen: Boolean = false
+    )
+    @Serializable data class WCard(
+        val key: String = "", val type: String = "", val title: String = "", val year: Int? = null, val poster: String? = null,
+        val backdrop: String? = null, val minutes: Int = 0, val views: Int = 0, val episodes: Int = 0
+    )
+    @Serializable data class WPerson(val id: Int? = null, val name: String = "", val photo: String? = null, val count: Int = 0, val titles: List<WCard> = emptyList())
+    @Serializable data class WTotals(val minutes: Int = 0, val movies: Int = 0, val movieViews: Int = 0, val series: Int = 0, val episodes: Int = 0, val days: Int = 0)
+    @Serializable data class WGenre(val name: String = "", val share: Int = 0)
+    @Serializable data class WMonth(val month: String = "", val name: String = "", val minutes: Int = 0)
+    @Serializable data class WDay(val day: String = "", val minutes: Int = 0)
+    @Serializable data class WStreak(val days: Int = 0, val from: String = "", val to: String = "")
+    @Serializable data class WBinge(val day: String = "", val episodes: Int = 0, val title: String = "", val poster: String? = null, val backdrop: String? = null)
+    @Serializable data class WDecade(val decade: Int = 0, val count: Int = 0)
+    @Serializable data class WFirst(val at: Long = 0, val title: String = "", val poster: String? = null, val type: String = "", val season: Int? = null, val episode: Int? = null)
+    @Serializable data class WClient(val name: String = "", val minutes: Int = 0)
+    @Serializable data class WPersona(val id: String = "", val name: String = "", val text: String = "")
+    @Serializable data class WSeason(val id: String = "", val name: String = "", val start: String = "", val end: String = "")
+    /** Las cifras de un usuario en una temporada (las calcula el servidor) */
+    @Serializable data class Wrapped(
+        val user: String = "", val season: WSeason = WSeason(), val totals: WTotals = WTotals(),
+        val topMovies: List<WCard> = emptyList(), val topSeries: List<WCard> = emptyList(), val genres: List<WGenre> = emptyList(),
+        val directors: List<WPerson> = emptyList(), val actors: List<WPerson> = emptyList(), val months: List<WMonth> = emptyList(),
+        val topHour: Int? = null, val topWeekday: Int? = null, val biggestDay: WDay? = null, val streak: WStreak? = null,
+        val binge: WBinge? = null, val rewatch: WCard? = null, val oldest: WCard? = null, val decades: List<WDecade> = emptyList(),
+        val first: WFirst? = null, val clients: List<WClient> = emptyList(), val posters: List<String> = emptyList(),
+        val persona: WPersona = WPersona()
+    )
+
+    fun wrapped(id: String, user: String? = null): Wrapped = json.decodeFromString(get(
+        "/api/wrapped/" + java.net.URLEncoder.encode(id, "UTF-8") + (user?.let { "?user=" + java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") } ?: "")
+    ))
+    fun wrappedSeen(id: String) { request(post("/api/wrapped/seen", """{"id":${json.encodeToString(id)}}""")) }
 
     /** Colección hecha por un administrador: títulos de la biblioteca (ids) en el orden que eligió */
     @Serializable data class Coll(
@@ -84,7 +124,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val items: List<LibraryItem>, val meta: Map<String, Meta>, val links: Map<String, String>,
         val progress: Map<String, Progress>, val favorites: List<String>, val lists: List<UserList>, val error: String?,
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
-        val news: List<Notif> = emptyList()
+        val news: List<Notif> = emptyList(),
+        val wrapped: WrappedInfo? = null
     )
 
     // ---------------------------------------------------------------- peticiones
@@ -127,15 +168,17 @@ class CineServer(url: String, private val token: String = "", private val http: 
         }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
-        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif))
+        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped)
     }
 
     fun reportProgress(id: String, pos: Double, dur: Double) {
         request(post("/api/progress", """{"id":${json.encodeToString(id)},"pos":$pos,"dur":$dur}"""))
     }
 
-    fun mark(paths: List<String>, watched: Boolean) {
-        request(post("/api/progress/mark", """{"paths":${json.encodeToString(paths)},"watched":$watched}"""))
+    /** source: «player» si lo manda el reproductor al llegar a los créditos (para el Wrapped: visto entero, no marcado a mano) */
+    fun mark(paths: List<String>, watched: Boolean, source: String? = null) {
+        val src = source?.let { ""","source":${json.encodeToString(it)}""" } ?: ""
+        request(post("/api/progress/mark", """{"paths":${json.encodeToString(paths)},"watched":$watched$src}"""))
     }
 
     fun toggleFavorite(id: String) {

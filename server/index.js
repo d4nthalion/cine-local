@@ -13,6 +13,7 @@ const media = require('./media');
 const { store } = require('./store');
 const { Videoclub } = require('./videoclub');
 const { TvLink } = require('./tvlink');
+const { Wrapped } = require('./wrapped');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
@@ -46,6 +47,9 @@ const auth = new Auth({
 library.isAdmin = u => auth.isAdmin(u);
 if (auth.devUser) console.warn(`¡Atención! CINELOCAL_AUTH=none: no se pide contraseña (usuario «${auth.devUser}»). Sólo para desarrollo.`);
 const requests = new Requests(DATA);
+// Wrapped: el resumen de lo visto por cada uno en la temporada (server/wrapped.js)
+const wrapped = new Wrapped(DATA, library);
+library.wrapped = wrapped;
 const lbUsers = new LetterboxdUsers(DATA, library);
 const access = new AccessLog(DATA, { months: +env.CINELOCAL_LOG_MONTHS || 12 });
 const introDb = new IntroDB({ fetch: globalThis.fetch, store: store(DATA, 'introdb.json', { entries: {} }), userAgent: `CineLocal-Server/${VERSION}` });
@@ -147,6 +151,8 @@ function indexHtml() {
     // rutas absolutas: la misma página se sirve en /peliculas/…, /series/…, etc. (ver la navegación de app.js)
     .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/web/web.css"><link rel="icon" href="/web/icon.svg">')
     .replace('<script src="filename.js"></script>', '<script src="/filename.js"></script>')
+    .replace('<link rel="stylesheet" href="wrapped.css">', '<link rel="stylesheet" href="/wrapped.css">')
+    .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
 }
 
@@ -437,7 +443,7 @@ route('POST', '/api/play', async (req, res, { user }) => {
 });
 route('POST', '/api/progress', async (req, res, { user }) => {
   const { id, pos, dur } = await readBody(req);
-  const prog = library.reportProgress(user, id, +pos, +dur);
+  const prog = library.reportProgress(user, id, +pos, +dur, { client: clientOf(req) });
   if (prog) broadcastProgress(user, prog);
   json(res, 200, { ok: !!prog });
 });
@@ -533,6 +539,42 @@ route('POST', '/api/announcements', async (req, res, { user }) => {
   else act(req, user, 'announce-' + b.op);
   json(res, 200, { ok: true, item: a });
 }, { admin: true });
+// ---------- Wrapped (server/wrapped.js) ----------
+// los suyos publicados; a los administradores, además, todas las temporadas
+route('GET', '/api/wrapped', (req, res, { user }) => json(res, 200, { mine: wrapped.mine(user), ...(auth.isAdmin(user) && { seasons: wrapped.adminView() }) }));
+// las cifras de una temporada: las suyas si está publicada; los administradores, las de cualquiera y en cualquier momento
+route('GET', '/api/wrapped/:id', (req, res, { p, q, user }) => {
+  const s = wrapped.season(p.id);
+  const admin = auth.isAdmin(user);
+  if (!s || (!s.publishedAt && !admin)) throw httpError(404, 'No existe ese Wrapped');
+  const who = admin && q.get('user') ? q.get('user') : user;
+  const r = wrapped.stats(s, who);
+  if (!r || r.empty) throw httpError(404, admin ? `«${who}» no ha visto nada en esta temporada` : 'No has visto nada en esta temporada');
+  json(res, 200, r);
+});
+route('GET', '/api/wrapped/:id/users', (req, res, { p }) => {
+  const s = wrapped.season(p.id);
+  if (!s) throw httpError(404, 'No existe esa temporada');
+  json(res, 200, { users: wrapped.users(s) });
+}, { admin: true });
+route('POST', '/api/wrapped/seen', async (req, res, { user }) => json(res, 200, { ok: wrapped.seen(user, (await readBody(req)).id) }));
+route('POST', '/api/wrapped', async (req, res, { user }) => {
+  const b = await readBody(req);
+  let s;
+  try { s = wrapped.op(b); }
+  catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'wrapped-' + b.op, s?.name || null, b.op === 'close' ? `Hasta el ${s.end}` : b.op === 'start' ? `Desde el ${s.start}` : null);
+  if (b.op === 'publish' || b.op === 'unpublish') wrappedChanged();
+  json(res, 200, { ok: true, seasons: wrapped.adminView() });
+}, { admin: true });
+/** Publicado o retirado: las apps abiertas recargan la biblioteca (ahí va el aviso del Wrapped) */
+function wrappedChanged() { library.emit('library'); }
+wrapped.onPublish = wrappedChanged;
+// lo visto antes de que hubiera historial (una sola vez), cuando ya están la biblioteca y el registro
+setTimeout(() => {
+  try { wrapped.backfill(access, name => lbUsers.service(name).store.data.marked || []); }
+  catch (e) { console.error('Wrapped (recuperar lo visto):', e.message); }
+}, 3000).unref();
 route('POST', '/api/notifications/seen', (req, res, { user }) => json(res, 200, { seenAt: library.notificationsSeen(user) }));
 // ---------- Letterboxd de cada usuario (server/letterboxd.js) ----------
 const sameUser = name => u => u.toLowerCase() === name;
@@ -810,5 +852,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
   for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store, videoclub.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
+  library.history.closeIdle(true);
+  wrapped.store.flushSync();
   process.exit(0);
 });

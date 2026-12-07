@@ -34,6 +34,13 @@ contextBridge.exposeInMainWorld('api', {
   notifications: { get: () => ipcRenderer.invoke('notifications:get'), seen: () => ipcRenderer.invoke('notifications:seen'), dismiss: (q) => ipcRenderer.invoke('notifications:dismiss', q) },
   announcements: { list: () => ipcRenderer.invoke('announcements:list'), op: (q) => ipcRenderer.invoke('announcements:op', q) },
   accessLog: (q) => ipcRenderer.invoke('access:list', q),
+  wrapped: {
+    list: () => ipcRenderer.invoke('wrapped:list'),
+    get: (id, user) => ipcRenderer.invoke('wrapped:get', { id, user }),
+    users: (id) => ipcRenderer.invoke('wrapped:users', id),
+    op: (q) => ipcRenderer.invoke('wrapped:op', q),
+    seen: (id) => ipcRenderer.invoke('wrapped:seen', id)
+  },
   users: { list: () => ipcRenderer.invoke('users:list'), get: (name) => ipcRenderer.invoke('users:get', name), set: (q) => ipcRenderer.invoke('users:set', q), folders: (q) => ipcRenderer.invoke('users:folders', q) },
   logError: (e) => ipcRenderer.invoke('log:error', e),
   identify: (q) => ipcRenderer.invoke('meta:identify', q),

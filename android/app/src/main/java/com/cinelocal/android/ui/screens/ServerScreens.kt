@@ -455,7 +455,7 @@ fun AdminTabs(selected: String, nav: Nav) {
     val tabs = buildList {
         add("requests" to "Peticiones")
         if (me?.downloads == true) add("amule" to "Descargas")
-        add("users" to "Usuarios"); add("announce" to "Avisos"); add("access" to "Registro")
+        add("users" to "Usuarios"); add("announce" to "Avisos"); add("wrappedadmin" to "Wrapped"); add("access" to "Registro")
     }
     TextTabs(
         tabs.map { it.second }, tabs.indexOfFirst { it.first == selected }, { i -> if (tabs[i].first != selected) nav.swap(tabs[i].first) },

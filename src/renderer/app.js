@@ -685,6 +685,8 @@ function viewHome() {
   const today = new Date().toDateString();   // las filas «al azar» cambian cada día, no en cada visita
 
   let rows = '';
+  // el Wrapped de la temporada, cuando sale (src/renderer/wrapped.js)
+  if (typeof wrappedBanner === 'function') rows += wrappedBanner();
   rows += row('Continuar viendo', cont.map(wideCard).join(''), 'cont');
   rows += row('Añadido recientemente', recent.map(card).join(''), 'recent');
   if (wlist.length) rows += row('Watchlist', wlist.slice(0, 30).map(listEntryCard).join(''), 'wl', 'list:' + WL);
@@ -1363,6 +1365,8 @@ function showNews(list, onSeen = () => {}) {
 /** Lo nuevo desde la última vez: colecciones de otros y avisos emergentes de los administradores, una sola vez */
 function maybeCollectionNews() {
   if (!S.lib.collectionsSeenAt || $('#modalRoot').innerHTML || ['collection-edit', 'announce'].includes(S.route.name)) return;
+  // el Wrapped recién publicado va antes que nada (una sola vez)
+  if (typeof maybeWrappedTeaser === 'function' && maybeWrappedTeaser()) return;
   const me = (S.me?.user || '').toLowerCase();
   const since = S.lib.collectionsSeenAt;
   const fresh = [
@@ -1917,12 +1921,13 @@ function accessListHTML() {
  * Administración (sólo administradores): Peticiones, Usuarios, Registro y Descargas son pestañas de una sola sección,
  * para no llenar la barra de arriba
  */
-const ADMIN_ROUTES = ['requests', 'users', 'user', 'announce', 'access', 'downloads'];
+const ADMIN_ROUTES = ['requests', 'users', 'user', 'announce', 'wrapped', 'access', 'downloads'];
 function adminTabList() {
   return [
     hasRequests() && ['requests', 'Peticiones', S.requests.pending],
     hasRequests() && window.api.users && ['users', 'Usuarios'],
     hasRequests() && window.api.announcements && ['announce', 'Avisos'],
+    hasRequests() && window.api.wrapped && ['wrapped', 'Wrapped'],
     hasRequests() && window.api.accessLog && ['access', 'Registro'],
     isAdmin() && emuleOn() && ['downloads', 'Descargas', activeDownloads().length]
   ].filter(Boolean);
@@ -3519,6 +3524,7 @@ function render(keepScroll = false) {
     case 'access': html = viewAccess(); break;
     case 'users': html = viewUsers(); break;
     case 'announce': html = viewAnnounce(); break;
+    case 'wrapped': html = viewWrappedAdmin(); break;
     case 'user': html = viewUser(r.id); break;
     case 'title': html = viewTitle(r.type, r.id); break;
     case 'collections': html = viewCollections(); break;
@@ -3543,6 +3549,7 @@ function render(keepScroll = false) {
   if (r.name === 'access' && !keepScroll) loadAccess();
   if (r.name === 'users' && !keepScroll) loadUsers();
   if (r.name === 'announce' && !keepScroll) loadAnnouncements();
+  if (r.name === 'wrapped' && !keepScroll) loadWrappedAdmin();
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
   if (r.name !== 'director' && r.name !== 'actor') S.filters.filmo = 'all';
 
@@ -3614,6 +3621,7 @@ function pathFor(r) {
     case 'users': return '/usuarios';
     case 'user': return `/usuarios/${e(r.id)}`;
     case 'announce': return '/anuncios';
+    case 'wrapped': return '/wrapped';
     default: return '/';
   }
 }
@@ -3637,7 +3645,7 @@ function routeFromPath(pathname, search) {
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
-  const simple = { listas: 'list', watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce' }[a];
+  const simple = { listas: 'list', watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
   return { name: simple || 'home' };
 }
 /** El título de la pestaña (y de cada paso en el historial del navegador) */
@@ -3645,7 +3653,7 @@ function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && allDirectors().find(x => x.key === r.id), c = r.name === 'collection' && collById(r.id);
   const name = it ? T(it) : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
-    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios' }[r.name];
+    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
 }
 /** La entrada del historial de esta pantalla: una nueva (al ir a otra) o la misma, cambiada (búsqueda que se escribe) */

@@ -23,6 +23,7 @@
       "src/**/*",
       "server/library.js",
       "server/store.js",
+      "server/history.js",
       "server/calendar.js",
       "server/discover.js",
       "build/icon.png",

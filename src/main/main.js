@@ -592,7 +592,7 @@ function markLetterboxdWatched() {
     if (!paths.length) return;
     try {
       let p = prog;
-      for (let i = 0; i < paths.length; i += 200) p = await api().post('/api/progress/mark', { paths: paths.slice(i, i + 200), watched: true });
+      for (let i = 0; i < paths.length; i += 200) p = await api().post('/api/progress/mark', { paths: paths.slice(i, i + 200), watched: true, source: 'letterboxd' });
       if (remoteView) remoteView.progress = p;
       send('progress:updated', p);
       lbStore.data = { ...lbStore.data, marked: { ...marked, [account]: [...done, ...paths] } };
@@ -777,6 +777,16 @@ ipcMain.handle('announcements:op', (_e, q) => api().post('/api/announcements', q
 ipcMain.handle('notifications:seen', () => api().post('/api/notifications/seen', {}));
 ipcMain.handle('requests:op', (_e, q) => api().post('/api/requests', q));
 ipcMain.handle('access:list', (_e, q) => api().get('/api/access?' + new URLSearchParams(q)));
+// Wrapped de la temporada (server/wrapped.js)
+ipcMain.handle('wrapped:list', () => api().get('/api/wrapped'));
+ipcMain.handle('wrapped:get', (_e, { id, user }) => api().get('/api/wrapped/' + encodeURIComponent(id) + (user ? '?user=' + encodeURIComponent(user) : '')));
+ipcMain.handle('wrapped:users', (_e, id) => api().get('/api/wrapped/' + encodeURIComponent(id) + '/users'));
+ipcMain.handle('wrapped:op', (_e, q) => api().post('/api/wrapped', q));
+ipcMain.handle('wrapped:seen', async (_e, id) => {
+  const r = await api().post('/api/wrapped/seen', { id });
+  if (remoteView?.wrapped?.id === id) remoteView.wrapped.seen = true;
+  return r;
+});
 // usuarios (administradores): quién entra y qué puede ver cada uno
 ipcMain.handle('users:list', () => api().get('/api/users'));
 ipcMain.handle('users:get', (_e, name) => api().get('/api/users/' + encodeURIComponent(name)));

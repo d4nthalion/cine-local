@@ -54,6 +54,14 @@
     setSettings: patch => post('/api/settings', patch),
     testKey: key => post('/api/tmdb/test', { key }),
     getLibrary: () => get('/api/library?slim=1'),
+    // Wrapped de la temporada (server/wrapped.js)
+    wrapped: {
+      list: () => get('/api/wrapped'),
+      get: (id, user) => get('/api/wrapped/' + encodeURIComponent(id) + (user ? '?user=' + encodeURIComponent(user) : '')),
+      users: id => get('/api/wrapped/' + encodeURIComponent(id) + '/users'),
+      op: q => post('/api/wrapped', q),
+      seen: id => post('/api/wrapped/seen', { id })
+    },
     getItem: id => get('/api/item/' + encodeURIComponent(id)),
     scan: () => post('/api/scan'),
     refreshMeta: () => post('/api/meta/refresh'),
