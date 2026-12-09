@@ -32,10 +32,19 @@ function text(s, max = 128) {
   return s.length < 2 ? s + '​' : s;   // «M» (1931) sin año: Discord rechaza textos de 1 carácter
 }
 
+/**
+ * El título original («Cléo de 5 à 7», no «Cleo from 5 to 7»), como en Letterboxd; si va en otro alfabeto
+ * (japonés, ruso, coreano…), el del idioma de las fichas, que se puede leer.
+ */
+function shownTitle(m) {
+  const orig = m.originalTitle && String(m.originalTitle).trim();
+  return orig && !/(?![\p{Script=Latin}])\p{L}/u.test(orig) ? orig : m.title;
+}
+
 /** Datos de un elemento de la biblioteca que necesita la actividad (se guardan en cada entrada de la lista de reproducción) */
 function mediaInfo(item, ep, lbSlug) {
   const m = item.meta || {};
-  const base = { title: m.title || item.title, poster: m.poster || null, tmdbId: m.tmdbId || null };
+  const base = { title: shownTitle(m) || item.title, poster: m.poster || null, tmdbId: m.tmdbId || null };
   if (item.type === 'movie') {
     return { ...base, kind: 'movie', year: m.year || item.year || null, directors: (m.directors || []).map(d => d.name).filter(Boolean), lbSlug: lbSlug || null };
   }
@@ -66,7 +75,7 @@ function buildActivity({ media, pos = 0, dur = 0, paused = false, at = Date.now(
     if (icon) { assets.large_image = icon; assets.large_text = 'CineLocal'; }
   } else {
     details = movie && media.year ? `${media.title} (${media.year})` : media.title;
-    if (movie) state = media.directors?.length ? `Película de ${media.directors.slice(0, 2).join(' y ')}` : 'Película';
+    if (movie) state = media.directors?.length ? `Dirigida por ${media.directors.slice(0, 2).join(' y ')}` : 'Película';
     else state = `T${media.season}:E${media.episode}` + (media.episodeName ? ` · ${media.episodeName}` : '');
     if (media.poster && /^https:\/\//.test(media.poster) && media.poster.length <= 256) {
       assets.large_image = media.poster;

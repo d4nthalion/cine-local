@@ -29,7 +29,7 @@ async function unit() {
     const a = buildActivity({ media: mediaInfo(movieItem, null, 'mulholland-drive'), pos: 600, dur: 8820, at });
     assert.strictEqual(a.type, 3);
     assert.strictEqual(a.details, 'Mulholland Drive (2001)');
-    assert.strictEqual(a.state, 'Película de David Lynch');
+    assert.strictEqual(a.state, 'Dirigida por David Lynch');
     assert.strictEqual(a.assets.large_image, movieItem.meta.poster);
     assert.strictEqual(a.assets.large_text, 'Mulholland Drive (2001)');
     assert.strictEqual(a.assets.small_image, ICON_KEY);
