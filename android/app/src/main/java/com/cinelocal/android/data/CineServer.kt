@@ -8,6 +8,8 @@ import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.UserList
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -58,6 +60,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val items: List<Item> = emptyList(), val error: String? = null,
         val progress: Map<String, Progress> = emptyMap(), val favorites: List<String> = emptyList(),
         val lists: List<UserList> = emptyList(),
+        /** quitados a mano de «Continuar viendo» (servidor 1.23.10) */
+        val contHidden: Map<String, Long> = emptyMap(),
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
         /** avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones) */
         val news: List<Notif> = emptyList(),
@@ -128,7 +132,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
         val news: List<Notif> = emptyList(),
         val wrapped: WrappedInfo? = null,
-        val upcoming: List<Upcoming> = emptyList()
+        val upcoming: List<Upcoming> = emptyList(),
+        val contHidden: Map<String, Long> = emptyMap()
     )
 
     // ---------------------------------------------------------------- peticiones
@@ -171,7 +176,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
         }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
-        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) })
+        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) }, v.contHidden)
     }
 
     fun reportProgress(id: String, pos: Double, dur: Double) {
@@ -186,6 +191,12 @@ class CineServer(url: String, private val token: String = "", private val http: 
 
     fun toggleFavorite(id: String) {
         request(post("/api/favorites/toggle", """{"id":${json.encodeToString(id)}}"""))
+    }
+
+    /** Quitar un título de «Continuar viendo» (undo: volver a ponerlo). Devuelve todos los quitados */
+    fun hideContinue(itemId: String, undo: Boolean = false): Map<String, Long> {
+        val body = "{\"itemId\":${json.encodeToString(itemId)},\"undo\":$undo}"
+        return json.decodeFromString(MapSerializer(String.serializer(), Long.serializer()), request(post("/api/continue/hide", body)))
     }
 
     /** Listas propias: create · rename · delete · toggle (src/main/lists.js en el servidor). Devuelve todas */

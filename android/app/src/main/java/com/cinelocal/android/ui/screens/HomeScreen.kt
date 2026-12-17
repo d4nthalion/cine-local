@@ -176,7 +176,7 @@ fun HomeScreen(nav: Nav) {
     }
     val hero = heroes.firstOrNull()
     // con miles de títulos, recalcular las filas en cada recomposición (cada cambio de progreso o de listas) se nota
-    val cont = remember(titles, progress) { continueList(titles, progress) }
+    val cont = remember(titles, progress, user.contHidden) { continueList(titles, progress, user.contHidden) }
     val recent = remember(titles) { sortTitles(titles, Sort.ADDED).take(24) }
     val series = remember(titles) { sortTitles(titles.filter { !it.isMovie }, Sort.ADDED).take(30) }
     val movies = remember(titles) { sortTitles(titles.filter { it.isMovie }, Sort.ADDED).take(30) }
@@ -229,13 +229,15 @@ fun HomeScreen(nav: Nav) {
                             em?.still ?: t.meta?.backdrop, t.name,
                             (if (st.mode == SeriesMode.NEXT) "Siguiente: " else "") + c.ep.label + (em?.title?.let { " · $it" } ?: ""),
                             c.p?.let { fmtLeft(it.dur - it.pos) },
-                            fraction(c.p)
+                            fraction(c.p),
+                            onHide = { repo.hideContinue(t) }
                         ) { nav.play(t.id, c.ep.id) }
                     } else {
                         WideCard(
                             t.meta?.backdrop, t.name, t.name,
                             c.p?.let { fmtLeft(it.dur - it.pos) } ?: listOfNotNull(t.year?.toString(), fmtRuntime(t.meta?.runtime).ifEmpty { null }).joinToString(" · "),
-                            fraction(c.p)
+                            fraction(c.p),
+                            onHide = { repo.hideContinue(t) }
                         ) { nav.play(t.id) }
                     }
                 }

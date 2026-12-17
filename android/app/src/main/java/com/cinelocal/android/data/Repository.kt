@@ -284,7 +284,7 @@ class Repository(private val context: Context) {
         progress.set(r.progress + newer)
         // lo visto sin conexión (descargado) sube ahora
         for ((k, v) in newer) syncProgress(k, v, force = true)
-        userState.update { it.copy(favorites = r.favorites, lists = r.lists) }
+        userState.update { it.copy(favorites = r.favorites, lists = r.lists, contHidden = r.contHidden) }
         loadServerExtras()
     }
 
@@ -501,6 +501,25 @@ class Repository(private val context: Context) {
         } catch (e: Exception) {
             if (seq == listSeq.get()) userState.update { it.copy(lists = before) }
             throw e
+        }
+    }
+
+    /**
+     * Quitar un título de «Continuar viendo» (undo: volver a ponerlo). Se ve al momento; con servidor se guarda allí
+     * (vale también en la web y el escritorio) y, si falla, se deshace con el motivo
+     */
+    fun hideContinue(t: Title, undo: Boolean = false) {
+        val before = userState.value.contHidden
+        userState.update { it.copy(contHidden = if (undo) it.contHidden - t.id else it.contHidden + (t.id to System.currentTimeMillis())) }
+        if (!settings.value.server) return
+        scope.launch {
+            try {
+                val h = withContext(Dispatchers.IO) { server().hideContinue(t.id, undo) }
+                userState.update { it.copy(contHidden = h) }
+            } catch (e: Exception) {
+                userState.update { it.copy(contHidden = before) }
+                _status.update { it.copy(message = "No se ha podido quitar de Continuar viendo: ${e.message}") }
+            }
         }
     }
 

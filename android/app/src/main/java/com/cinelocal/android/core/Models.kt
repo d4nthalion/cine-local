@@ -139,7 +139,9 @@ data class UserList(val id: String, val name: String, val items: List<ListEntry>
 data class UserState(
     val favorites: List<String> = emptyList(),
     val lists: List<UserList> = emptyList(),      // la Watchlist (la primera) y las listas propias
-    val requested: Map<String, Long> = emptyMap()   // películas pedidas por ntfy: clave de Letterboxd (o "tmdb:<id>" si se buscó en TMDB) → cuándo
+    val requested: Map<String, Long> = emptyMap(),   // películas pedidas por ntfy: clave de Letterboxd (o "tmdb:<id>" si se buscó en TMDB) → cuándo
+    /** quitados a mano de «Continuar viendo»: id del título → cuándo (vuelven al ver algo suyo después) */
+    val contHidden: Map<String, Long> = emptyMap()
 )
 
 @Serializable

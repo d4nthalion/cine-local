@@ -58,15 +58,17 @@ fun offlineSeriesState(t: Title, st: SeriesState, progress: Map<String, Progress
 
 data class ContinueEntry(val title: Title, val at: Long, val p: Progress?, val ep: Episode?)
 
-fun continueList(titles: List<Title>, progress: Map<String, Progress>): List<ContinueEntry> {
+/** hidden: los quitados a mano (id → cuándo); no salen hasta que se ve algo suyo después de quitarlos */
+fun continueList(titles: List<Title>, progress: Map<String, Progress>, hidden: Map<String, Long> = emptyMap()): List<ContinueEntry> {
     val out = mutableListOf<ContinueEntry>()
+    fun shown(t: Title, at: Long): Boolean = (hidden[t.id] ?: return true) < at
     for (t in titles) {
         if (t.isMovie) {
             val p = progress[t.item.path]
-            if (p != null && !p.watched && p.pos > 30) out += ContinueEntry(t, p.at, p, null)
+            if (p != null && !p.watched && p.pos > 30 && shown(t, p.at)) out += ContinueEntry(t, p.at, p, null)
         } else if (t.item.episodes.isNotEmpty()) {
             val st = seriesState(t, progress)
-            if (st.mode == SeriesMode.RESUME || st.mode == SeriesMode.NEXT) out += ContinueEntry(t, st.at, st.p, st.ep)
+            if ((st.mode == SeriesMode.RESUME || st.mode == SeriesMode.NEXT) && shown(t, st.at)) out += ContinueEntry(t, st.at, st.p, st.ep)
         }
     }
     return out.sortedByDescending { it.at }

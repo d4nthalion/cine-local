@@ -278,10 +278,22 @@ fun RankedPosterCard(rank: Int, t: Title, watched: Boolean, progress: Float, lb:
     }
 }
 
-/** Tarjeta horizontal de "Continuar viendo": 230 × 130, el título sobre la imagen y, debajo, el episodio y lo que queda */
+/**
+ * Tarjeta horizontal de "Continuar viendo": 230 × 130, el título sobre la imagen y, debajo, el episodio y lo que queda.
+ * onHide: manteniéndola pulsada sale el menú con «Quitar de Continuar viendo»
+ */
 @Composable
-fun WideCard(image: String?, title: String, caption: String, sub: String?, progress: Float, onClick: () -> Unit) {
-    Column(Modifier.width(230.dp).tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) {}) {
+fun WideCard(image: String?, title: String, caption: String, sub: String?, progress: Float, onHide: (() -> Unit)? = null, onClick: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val tap = if (onHide == null) Modifier.tapScale(0.96f, onClick = onClick)
+        else @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) Modifier.combinedClickable(
+            onLongClickLabel = "Quitar de Continuar viendo", onLongClick = { menu = true }, onClick = onClick)
+    Column(Modifier.width(230.dp).then(tap).semantics(mergeDescendants = true) {}) {
+        if (onHide != null) Box {
+            AppMenu(menu, { menu = false }) {
+                AppMenuItem("Quitar de Continuar viendo") { menu = false; onHide() }
+            }
+        }
         Box(Modifier.fillMaxWidth().height(130.dp).clip(cardShape).posterHairline()) {
             Artwork(image, title, null, Modifier.fillMaxSize(), placeholderSize = 18)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to CL.veil(0.85f))))

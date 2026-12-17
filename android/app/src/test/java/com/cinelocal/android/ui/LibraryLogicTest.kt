@@ -36,6 +36,16 @@ class LibraryLogicTest {
         assertEquals(1 to 3, st.ep.season to st.ep.episode)
     }
 
+    @Test fun quitadosDeContinuarViendo() {
+        val p = seen("Serie/S1E1.mkv", at = 100)
+        assertEquals(listOf("bsg"), continueList(listOf(serie), p).map { it.title.id })
+        // quitada después de lo último visto: no sale
+        assertTrue(continueList(listOf(serie), p, mapOf("bsg" to 200L)).isEmpty())
+        // se sigue viendo después de quitarla: vuelve a salir
+        val later = p + seen("Serie/S1E2.mkv", at = 300)
+        assertEquals(listOf("bsg"), continueList(listOf(serie), later, mapOf("bsg" to 200L)).map { it.title.id })
+    }
+
     @Test fun archivosDeUnEpisodio() {
         assertEquals(listOf("Serie/S1E2.mkv", "Serie/S1E2-dual.mkv"), episodePaths(serie, serie.item.episodes[1]))
         assertFalse(isWatched(serie, seen("Serie/S1E2.mkv")))
