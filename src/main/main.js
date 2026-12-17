@@ -803,6 +803,11 @@ ipcMain.handle('lists:op', async (_e, q) => {
   if (remoteView) remoteView.lists = lists;
   return lists;
 });
+ipcMain.handle('continue:hide', async (_e, q) => {
+  const h = await api().post('/api/continue/hide', q);
+  if (remoteView) remoteView.contHidden = h;
+  return h;
+});
 ipcMain.handle('favorites:toggle', async (_e, id) => {
   const f = await api().post('/api/favorites/toggle', { id });
   if (remoteView) remoteView.favorites = f;

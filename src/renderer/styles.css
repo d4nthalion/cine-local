@@ -239,6 +239,16 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 .card .play-hint span { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.95); display: grid; place-items: center; color: #000; }
 .card .play-hint svg { width: 26px; height: 26px; fill: currentColor; margin-left: 3px; }
 .card.wide:hover .play-hint { opacity: 1; }
+/* quitar de «Continuar viendo»: arriba a la derecha, al pasar por encima (o con el foco del teclado) */
+.card .cont-hide {
+  position: absolute; top: 8px; right: 8px; z-index: 4; width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; cursor: pointer; color: #fff; background: rgba(0,0,0,.65); backdrop-filter: blur(4px);
+  opacity: 0; transition: opacity .2s, background .15s;
+}
+.card .cont-hide svg { width: 16px; height: 16px; fill: currentColor; }
+.card .cont-hide:hover { background: rgba(0,0,0,.9); }
+.card.wide:hover .cont-hide, .card.wide:focus-within .cont-hide, .card .cont-hide:focus-visible { opacity: 1; }
+@media (hover: none) { .card .cont-hide { opacity: 1; } }
 .card .tag {
   z-index: 3; position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
   padding: 3px 7px; border-radius: 4px; background: rgba(0,0,0,.7); backdrop-filter: blur(4px);

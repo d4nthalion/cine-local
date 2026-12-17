@@ -890,6 +890,8 @@ class Library extends EventEmitter {
       error: this.library.data.error,
       nas: null,
       progress: u.progress,
+      // quitados a mano de «Continuar viendo»: { [id del título]: cuándo } (hideContinue)
+      contHidden: u.contHidden || {},
       favorites: this.favoritesOf(u),
       lists: u.lists || [],
       collections: this.collectionsView(userName),
@@ -1387,6 +1389,22 @@ class Library extends EventEmitter {
    * Marcar como visto o no visto. keepWatchlist: no tocar la Watchlist (lo marcado automáticamente con lo visto en
    * Letterboxd, que no es haberla visto ahora en CineLocal)
    */
+  /**
+   * Quitar un título de «Continuar viendo» (undo: volver a ponerlo). Se guarda cuándo se quitó: vuelve a salir solo
+   * en cuanto se ve algo suyo después (lo calculan las apps comparando con el progreso)
+   */
+  hideContinue(userName, { itemId, undo } = {}) {
+    const known = new Set(this.library.data.items.map(i => i.id));
+    if (typeof itemId !== 'string' || !known.has(itemId)) throw new Error('Elemento no encontrado');
+    const u = this.user(userName);
+    const h = { ...(u.data.contHidden || {}) };
+    if (undo) delete h[itemId]; else h[itemId] = Date.now();
+    // de paso, fuera los de títulos que ya no están en la biblioteca
+    u.data.contHidden = Object.fromEntries(Object.entries(h).filter(([id]) => known.has(id)));
+    u.save();
+    return u.data.contHidden;
+  }
+
   markProgress(userName, { paths, watched, source }, { keepWatchlist = false } = {}) {
     const u = this.user(userName);
     const byPath = new Map([...this.index.values()].map(f => [f.path, f]));

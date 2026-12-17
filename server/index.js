@@ -533,6 +533,11 @@ route('POST', '/api/lists', async (req, res, { user }) => {
   const what = b.op === 'toggle' ? (after?.items.some(x => x.key === b.entry?.key) ? 'list-add' : 'list-remove') : 'list-' + b.op;
   act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»` : null);
 });
+route('POST', '/api/continue/hide', async (req, res, { user }) => {
+  const b = await readBody(req);
+  try { json(res, 200, library.hideContinue(user, b)); }
+  catch (e) { throw e.status ? e : httpError(400, e.message); }
+});
 // videoclub 3D: de momento, sólo para los administradores
 route('GET', '/api/videoclub', (req, res, { user }) => json(res, 200, videoclub.get(user)), { admin: true });
 route('POST', '/api/videoclub', async (req, res, { user }) => json(res, 200, videoclub.set(user, await readBody(req, 256 * 1024))), { admin: true });

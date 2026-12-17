@@ -236,13 +236,16 @@ function seriesState(it) {
 
 function continueList() {
   const out = [];
+  // los quitados a mano no salen hasta que se vea algo suyo después de quitarlos
+  const hidden = S.lib.contHidden || {};
+  const shown = (it, at) => !(hidden[it.id] >= (at || 0));
   for (const it of S.lib.items) {
     if (it.type === 'movie') {
       const p = prog(it.path);
-      if (p && !p.watched && p.pos > 30) out.push({ it, at: p.at, p });
+      if (p && !p.watched && p.pos > 30 && shown(it, p.at)) out.push({ it, at: p.at, p });
     } else {
       const st = seriesState(it);
-      if (st.mode === 'resume' || st.mode === 'next') out.push({ it, at: st.at, p: st.p, ep: st.ep });
+      if ((st.mode === 'resume' || st.mode === 'next') && shown(it, st.at)) out.push({ it, at: st.at, p: st.p, ep: st.ep });
     }
   }
   return out.sort((a, b) => b.at - a.at);
@@ -364,10 +367,20 @@ function wideCard({ it, p, ep }) {
       ${img ? (it.meta?.logo ? `<img class="wide-logo" src="${esc(it.meta.logo)}" alt="">` : `<div class="wide-title">${esc(T(it))}</div>`) : ''}
       ${label}
       <div class="play-hint"><span>${I.play}</span></div>
+      <button class="cont-hide" data-action="cont-hide" data-id="${it.id}" title="Quitar de Continuar viendo" aria-label="Quitar de Continuar viendo">${I.close}</button>
       ${bar}
     </div>
     <div class="cap"><div class="t">${esc(T(it))}</div><div class="s">${esc(sub)}</div></div>
   </div>`;
+}
+
+/** Quitar un título de «Continuar viendo» (vuelve solo al seguir viéndolo), con «Deshacer» en el aviso */
+async function hideContinue(itemId, undo = false) {
+  try {
+    S.lib.contHidden = await window.api.hideContinue({ itemId, undo });
+  } catch (e) { toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error'); return; }
+  if (S.route.name === 'home') render(true);
+  if (!undo) toast(`«${T(byId(itemId) || { title: '' })}» quitado de Continuar viendo · Deshacer`, '', () => hideContinue(itemId, true));
 }
 
 function row(title, inner, key, more) {
@@ -4238,6 +4251,7 @@ document.addEventListener('click', async (e) => {
   if (action) {
     const a = action.dataset.action;
     if (a === 'back') back();
+    else if (a === 'cont-hide') hideContinue(action.dataset.id);
     else if (a === 'coll-new') openCollectionEditor(null);
     else if (a === 'coll-edit') openCollectionEditor(action.dataset.id);
     else if (a === 'coll-save') saveCollection();
