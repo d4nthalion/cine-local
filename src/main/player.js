@@ -6,6 +6,9 @@ const path = require('path');
 const os = require('os');
 const EventEmitter = require('events');
 
+// Largo máximo de la línea de órdenes de mpv: el límite de Windows (32.767) con margen para el entrecomillado
+const MAX_CMDLINE = 30000;
+
 // Variantes de etiquetas de idioma que aparecen en los MKV/MP4
 const LANG_TAGS = {
   spa: ['spa', 'es', 'esp', 'es-ES', 'es-419', 'es-MX', 'cas', 'castellano', 'spanish', 'español'],
@@ -169,13 +172,24 @@ class Player extends EventEmitter {
       for (const a of String(settings.extraMpvArgs).split(/\s+(?=--)/)) if (a.trim()) args.push(a.trim());
     }
 
-    // Lista de reproducción con opciones por archivo (título y punto de reanudación)
+    // Lista de reproducción con opciones por archivo (título y punto de reanudación). Windows no admite una línea de
+    // órdenes de más de 32.767 caracteres: una serie larga con enlaces firmados (The Office, 188 episodios) no cabe
+    // entera y mpv no llegaba a abrirse. Van los episodios que caben; al acabarlos, se sigue desde la app.
+    const argLen = a => a.length + 3;   // comillas y espacio
+    let len = argLen(mpv) + args.reduce((n, a) => n + argLen(a), 0);
+    const fits = [];
     for (const item of playlist) {
-      args.push('--{');
-      if (item.title) args.push(`--force-media-title=${item.title}`);
-      if (item.start && item.start > 5) args.push(`--start=${Math.floor(item.start)}`);
-      args.push(item.path, '--}');
+      const a = ['--{'];
+      if (item.title) a.push(`--force-media-title=${item.title}`);
+      if (item.start && item.start > 5) a.push(`--start=${Math.floor(item.start)}`);
+      a.push(item.path, '--}');
+      const add = a.reduce((n, x) => n + argLen(x), 0);
+      if (fits.length && len + add > MAX_CMDLINE) break;
+      len += add;
+      fits.push(item);
+      args.push(...a);
     }
+    playlist = fits;
 
     this.embedded = !!wid;
     this.modernUi = !!uiDir;   // interfaz de CineLocal (cinelocal-osc.lua): botón «Saltar intro»
@@ -186,7 +200,10 @@ class Player extends EventEmitter {
     this.reqId = 100;
     this.pending = new Map();
     this.subsAdded = new Set();
-    const proc = spawn(mpv, args, { windowsHide: false, stdio: ['ignore', 'ignore', 'pipe'] });
+    let proc;
+    // algunos fallos de spawn (ENAMETOOLONG…) se lanzan aquí en vez de llegar por 'error': que también se avisen
+    try { proc = spawn(mpv, args, { windowsHide: false, stdio: ['ignore', 'ignore', 'pipe'] }); }
+    catch (err) { this.emit('error', err.message); this._cleanup(); return; }
     this.proc = proc;
     let stderr = '';
     proc.stderr.on('data', d => { stderr = (stderr + d.toString()).slice(-4000); });
