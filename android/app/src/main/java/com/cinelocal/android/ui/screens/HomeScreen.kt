@@ -295,9 +295,11 @@ fun HomeScreen(nav: Nav) {
 @Composable
 private fun HeroCarousel(list: List<Title>, listState: LazyListState, nav: Nav) {
     val pager = rememberPagerState { list.size }
-    if (list.size > 1) LaunchedEffect(pager.currentPage) {
+    // con settledPage y no currentPage: currentPage cambia a mitad del deslizamiento, eso reiniciaba este efecto y
+    // cancelaba la animación en marcha, y el carrusel se quedaba parado entre dos destacadas
+    if (list.size > 1) LaunchedEffect(pager.settledPage) {
         delay(10_000)
-        pager.animateScrollToPage((pager.currentPage + 1) % list.size)
+        pager.animateScrollToPage((pager.settledPage + 1) % list.size)
     }
     Box(Modifier.fillMaxWidth().aspectRatio(HERO_RATIO).clipToBounds()) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { i -> Hero(list[i], listState, nav) }
