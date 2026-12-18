@@ -181,7 +181,11 @@ async function sendStream(req, res, f, q, owner = '') {
   const copyAudio = a && !split && ['aac', 'mp3'].includes(a.codec) && q.get('acopy') === '1';
 
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
-  if (mode === 'transcode' && HWACCEL === 'vaapi') args.push('-hwaccel', 'vaapi', '-hwaccel_device', VAAPI_DEVICE, '-hwaccel_output_format', 'vaapi');
+  // la gráfica decodifica lo que sabe (H.264, HEVC…); lo que no (MPEG-4 de los AVI antiguos) lo decodifica ffmpeg y
+  // se sube a la gráfica para escalar y codificar (hwupload en el filtro). Sin eso, ffmpeg 5.1 falla con
+  // «Failed to inject frame into filter network» y el vídeo no llega a empezar
+  if (mode === 'transcode' && HWACCEL === 'vaapi') args.push('-init_hw_device', `vaapi=va:${VAAPI_DEVICE}`, '-filter_hw_device', 'va',
+    '-hwaccel', 'vaapi', '-hwaccel_device', 'va', '-hwaccel_output_format', 'vaapi');
   if (split) {
     // vídeo: desde el fotograma clave «start» (ver SEEK_PAD); audio: desde «start» exacto. Los dos empiezan en 0
     args.push('-itsoffset', String(SEEK_PAD), '-ss', (start + SEEK_PAD).toFixed(3), '-i', f.path);
@@ -195,7 +199,7 @@ async function sendStream(req, res, f, q, owner = '') {
     args.push('-c:v', 'copy');
     if (meta?.video?.codec === 'hevc') args.push('-tag:v', 'hvc1');   // Safari sólo reconoce HEVC en MP4 con esta etiqueta
   } else if (HWACCEL === 'vaapi') {
-    args.push('-vf', `scale_vaapi=w=-2:h='min(${maxH},ih)':format=nv12`, '-c:v', 'h264_vaapi', '-qp', '23', '-g', '48');
+    args.push('-vf', `format=nv12|vaapi,hwupload,scale_vaapi=w=-2:h='min(${maxH},ih)':format=nv12`, '-c:v', 'h264_vaapi', '-qp', '23', '-g', '48');
   } else {
     args.push('-vf', `scale=-2:'min(${maxH},ih)'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
       '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '48', '-threads', '0');
