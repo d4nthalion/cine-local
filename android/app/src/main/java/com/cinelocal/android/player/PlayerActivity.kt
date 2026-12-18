@@ -282,13 +282,16 @@ class PlayerActivity : ComponentActivity() {
 
     private fun start(src: Source, subs: List<Uri>) {
         val s = repo.settings.value
+        val avi = paths.getOrNull(index)?.endsWith(".avi", ignoreCase = true) == true
         val media = Media(libVlc, src.video).apply {
-            setHWDecoderEnabled(true, false)
+            // los AVI suelen ser Xvid/DivX (MPEG-4 «Advanced Simple», con fotogramas B): muchos decodificadores del
+            // móvil sólo saben el perfil sencillo y pintan bloques rotos a pocos fotogramas; por software va fino
+            setHWDecoderEnabled(!avi, false)
             Languages.vlcList(s.audioLang).takeIf { it.isNotEmpty() }?.let { addOption(":audio-language=$it") }
             if (pendingStartMs > 0) addOption(":start-time=${pendingStartMs / 1000.0}")
             // AVI por red: el audio va guardado por delante del vídeo y VLC vuelve atrás a por él cada segundo y pico;
             // con la lectura normal cada vuelta es una conexión nueva (tirones). cache_read guarda lo ya leído.
-            if (!src.local && paths.getOrNull(index)?.endsWith(".avi", ignoreCase = true) == true) addOption(":stream-filter=cache_read")
+            if (avi && !src.local) addOption(":stream-filter=cache_read")
         }
         player.media = media
         media.release()
