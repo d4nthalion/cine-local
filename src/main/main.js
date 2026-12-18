@@ -782,6 +782,7 @@ ipcMain.handle('access:list', (_e, q) => api().get('/api/access?' + new URLSearc
 ipcMain.handle('wrapped:list', () => api().get('/api/wrapped'));
 ipcMain.handle('wrapped:get', (_e, { id, user }) => api().get('/api/wrapped/' + encodeURIComponent(id) + (user ? '?user=' + encodeURIComponent(user) : '')));
 ipcMain.handle('wrapped:users', (_e, id) => api().get('/api/wrapped/' + encodeURIComponent(id) + '/users'));
+ipcMain.handle('wrapped:titles', (_e, { id, user, from }) => api().get('/api/wrapped/' + encodeURIComponent(id) + '/titles?' + (from ? 'from=' + encodeURIComponent(from) : 'user=' + encodeURIComponent(user))));
 ipcMain.handle('wrapped:op', (_e, q) => api().post('/api/wrapped', q));
 ipcMain.handle('wrapped:seen', async (_e, id) => {
   const r = await api().post('/api/wrapped/seen', { id });

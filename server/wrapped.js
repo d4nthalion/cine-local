@@ -271,9 +271,85 @@ class Wrapped {
   }
 
   computeFor(s, key) {
-    const { from, to } = this.range(s);
-    const r = compute(this.library.history.read(key, from, to), { includeBulk: (s.includeBulk || []).includes(key) });
+    const r = compute(this.eventsFor(s, key), { includeBulk: (s.includeBulk || []).includes(key) });
     return { ...r, user: key, season: this.publicSeason(s) };
+  }
+
+  /**
+   * Lo que cuenta para un usuario: su historial de la temporada, más lo que se le suma de otros (lo que vio con otro
+   * usuario) y menos lo que se le quita (un título entero o una temporada de una serie). s.adjust[usuario]:
+   * { exclude: ['series:123', 'series:123#1'], borrow: [{ from: 'otro', key: 'series:123', season: 2 | null }] }
+   */
+  eventsFor(s, key, { raw = false } = {}) {
+    const { from, to } = this.range(s);
+    const adj = s.adjust?.[key] || {};
+    let evs = this.library.history.read(key, from, to);
+    if (raw) return evs;
+    const borrowed = [];
+    for (const b of adj.borrow || []) {
+      for (const e of this.library.history.read(b.from, from, to)) {
+        if (e.key === b.key && (b.season == null || e.season === b.season)) borrowed.push({ ...e, borrowed: b.from });
+      }
+    }
+    if (borrowed.length) evs = [...evs, ...borrowed].sort((a, b) => a.at - b.at);
+    const ex = new Set(adj.exclude || []);
+    if (ex.size) evs = evs.filter(e => !e.key || !(ex.has(e.key) || (e.season != null && ex.has(e.key + '#' + e.season))));
+    return evs;
+  }
+
+  /**
+   * Los títulos de su historial en la temporada (sin ajustes), con sus temporadas, para elegir qué cuenta. Con
+   * adjust: también cómo están sus ajustes y lo que se le suma de otros
+   */
+  titles(s, userName, { adjust = true } = {}) {
+    const key = String(userName).toLowerCase();
+    const summarize = (evs, extra = {}) => {
+      // como en compute(): lo marcado a mano y desmarcado enseguida no cuenta, y no se enseña
+      const undone = new Set();
+      for (const u of evs.filter(e => e.kind === 'unmark')) {
+        const f = evs.filter(x => x.kind === 'finish' && x.file === u.file && x.how === 'manual' && x.at <= u.at && u.at - x.at < DAY && !undone.has(x)).pop();
+        if (f) undone.add(f);
+      }
+      const m = new Map();
+      for (const e of evs) {
+        if (!e.key || (e.kind !== 'watch' && e.kind !== 'finish') || e.how === 'letterboxd' || undone.has(e)) continue;
+        let t = m.get(e.key);
+        if (!t) m.set(e.key, t = { key: e.key, type: e.type, title: e.title, year: e.year || null, poster: e.poster || null, minutes: 0, seasons: new Map(), lastAt: 0, ...extra });
+        if (e.at >= t.lastAt) { t.title = e.title || t.title; t.poster = e.poster || t.poster; t.lastAt = e.at; }
+        if (e.kind === 'watch') t.minutes += (e.sec || 0) / 60;
+        if (e.season != null) {
+          const se = t.seasons.get(e.season) || new Set();
+          if (e.kind === 'finish') se.add(e.episode);
+          t.seasons.set(e.season, se);
+        }
+      }
+      return [...m.values()].sort((a, b) => b.lastAt - a.lastAt).map(t => ({
+        ...t, minutes: Math.round(t.minutes),
+        seasons: [...t.seasons.entries()].sort((a, b) => a[0] - b[0]).map(([n, eps]) => ({ season: n, episodes: eps.size }))
+      }));
+    };
+    const own = summarize(this.eventsFor(s, key, { raw: true }));
+    if (!adjust) return { titles: own };
+    const adj = s.adjust?.[key] || {};
+    const borrow = (adj.borrow || []).map(b => {
+      const t = summarize(this.library.history.read(b.from, this.range(s).from, this.range(s).to).filter(e => e.key === b.key && (b.season == null || e.season === b.season)))[0];
+      return { ...b, title: t?.title || b.title || b.key, poster: t?.poster || null, type: t?.type || null, episodes: t?.seasons.reduce((n, x) => n + x.episodes, 0) || 0, minutes: t?.minutes || 0 };
+    });
+    return { titles: own, exclude: adj.exclude || [], borrow };
+  }
+
+  /** Los demás usuarios con historial (para sumar lo visto con ellos) */
+  others(userName) {
+    const key = String(userName).toLowerCase();
+    return [...new Set([...this.library.history.users(), ...this.library.knownUsers()])].map(n => String(n).toLowerCase()).filter(n => n !== key).sort();
+  }
+
+  /** Rehace las cifras guardadas de un usuario si la temporada ya está construida */
+  rebuildUser(s, u) {
+    if (!s.builtAt) return;
+    const r = this.computeFor(s, u);
+    if (r.empty) fs.rmSync(this.fileOf(s, u), { force: true });
+    else fs.writeFileSync(this.fileOf(s, u), JSON.stringify(r));
   }
 
   fileOf(s, key) { return path.join(this.dir, s.id, key.replace(/[^a-z0-9._-]/g, '_') + '.json'); }
@@ -287,7 +363,9 @@ class Wrapped {
     const names = new Set([...this.library.history.users(), ...this.library.knownUsers()]);
     return [...names].map(n => {
       const r = this.stats(s, n);
-      return r && !r.empty ? { name: n, minutes: r.totals.minutes, movies: r.totals.movies, episodes: r.totals.episodes, bulk: r.bulk, includeBulk: (s.includeBulk || []).includes(n) } : null;
+      const adj = s.adjust?.[String(n).toLowerCase()];
+      return r && (!r.empty || adj) ? { name: n, minutes: r.totals.minutes, movies: r.totals.movies, episodes: r.totals.episodes, bulk: r.bulk, includeBulk: (s.includeBulk || []).includes(n),
+        adjusted: adj ? (adj.exclude?.length || 0) + (adj.borrow?.length || 0) : 0 } : null;
     }).filter(Boolean).sort((a, b) => b.minutes - a.minutes);
   }
 
@@ -310,7 +388,7 @@ class Wrapped {
 
   /**
    * Lo que hacen los administradores. op: start · close · reopen · edit (name, publishAt) · build · publish ·
-   * unpublish · bulk (user, on) · delete
+   * unpublish · bulk (user, on) · adjust (user, exclude, borrow) · delete
    */
   op(q = {}) {
     const all = this.seasons;
@@ -373,11 +451,24 @@ class Wrapped {
         const u = String(q.user || '').toLowerCase();
         s.includeBulk = (s.includeBulk || []).filter(x => x !== u).concat(q.on ? [u] : []);
         // si ya está construida, se rehace la suya
-        if (s.builtAt) {
-          const r = this.computeFor(s, u);
-          if (r.empty) fs.rmSync(this.fileOf(s, u), { force: true });
-          else fs.writeFileSync(this.fileOf(s, u), JSON.stringify(r));
-        }
+        this.rebuildUser(s, u);
+        save();
+        return s;
+      }
+      case 'adjust': {
+        // qué cuenta para un usuario: exclude (claves «tipo:tmdb» o «tipo:tmdb#temporada») y borrow (lo visto con otro)
+        const u = String(q.user || '').toLowerCase();
+        if (!u) throw new Error('Falta el usuario');
+        const okKey = k => typeof k === 'string' && /^(movie|series|id):[\w.-]{1,80}(#\d{1,3})?$/.test(k);
+        const exclude = [...new Set((Array.isArray(q.exclude) ? q.exclude : []).filter(okKey))].slice(0, 500);
+        const borrow = (Array.isArray(q.borrow) ? q.borrow : []).map(b => ({
+          from: String(b?.from || '').toLowerCase().slice(0, 80), key: String(b?.key || ''),
+          season: b?.season == null || b.season === '' ? null : Math.max(0, Math.floor(+b.season) || 0), title: String(b?.title || '').slice(0, 120) || undefined
+        })).filter(b => b.from && b.from !== u && okKey(b.key) && !b.key.includes('#')).slice(0, 100);
+        s.adjust = { ...(s.adjust || {}) };
+        if (exclude.length || borrow.length) s.adjust[u] = { exclude, borrow };
+        else delete s.adjust[u];
+        this.rebuildUser(s, u);
         save();
         return s;
       }

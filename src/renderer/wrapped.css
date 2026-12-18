@@ -168,3 +168,21 @@ body.wr-open { overflow: hidden; }
 .wr-adm-btns #wrNewName { width: min(100%, 300px); }
 /* en el resumen, las carátulas de fondo apenas se ven (se lee mejor y se parece a la imagen que se guarda) */
 .wr-slide.t-summary .wr-mosaic { opacity: .12; }
+
+/* Administración → Wrapped → «Qué cuenta» de un usuario */
+.modal:has(.wr-adj) { width: min(640px, 94vw); }
+.wr-adj { padding: 0 24px 8px; max-height: 62vh; overflow: auto; }
+.wr-adj .wr-adm-sub { margin: 14px 0 8px; }
+.wr-adj-list { display: flex; flex-direction: column; gap: 6px; }
+.wr-adj-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; background: var(--bg-3); }
+.wr-adj-row > img, .wr-adj-row > span:first-child { width: 36px; height: 54px; border-radius: 4px; object-fit: cover; background: var(--bg-2); flex: none; }
+.wr-adj-row.off > img { filter: grayscale(1); opacity: .45; }
+.wr-adj-row.off .wr-adj-t > b { color: var(--text-3); text-decoration: line-through; }
+.wr-adj-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wr-adj-t > b { font-size: 14px; }
+.wr-adj-t small { color: var(--text-2); font-size: 12px; }
+.wr-adj-seasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wr-adj-seasons .chip { height: 28px; padding: 0 10px; font-size: 12px; }
+.wr-adj-seasons .chip:not(.on) { text-decoration: line-through; opacity: .7; }
+.wr-adj-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.wr-adj-add select { width: auto; min-width: 140px; max-width: 100%; }

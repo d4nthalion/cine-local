@@ -611,13 +611,21 @@ route('GET', '/api/wrapped/:id/users', (req, res, { p }) => {
   if (!s) throw httpError(404, 'No existe esa temporada');
   json(res, 200, { users: wrapped.users(s) });
 }, { admin: true });
+// qué cuenta para un usuario: los títulos de su historial (con ?from=otro, los de otro para sumárselos) y sus ajustes
+route('GET', '/api/wrapped/:id/titles', (req, res, { p, q }) => {
+  const s = wrapped.season(p.id);
+  if (!s) throw httpError(404, 'No existe esa temporada');
+  const who = q.get('user') || '';
+  if (q.get('from')) return json(res, 200, wrapped.titles(s, q.get('from'), { adjust: false }));
+  json(res, 200, { ...wrapped.titles(s, who), others: wrapped.others(who) });
+}, { admin: true });
 route('POST', '/api/wrapped/seen', async (req, res, { user }) => json(res, 200, { ok: wrapped.seen(user, (await readBody(req)).id) }));
 route('POST', '/api/wrapped', async (req, res, { user }) => {
   const b = await readBody(req);
   let s;
   try { s = wrapped.op(b); }
   catch (e) { throw httpError(400, e.message); }
-  act(req, user, 'wrapped-' + b.op, s?.name || null, b.op === 'close' ? `Hasta el ${s.end}` : b.op === 'start' ? `Desde el ${s.start}` : null);
+  act(req, user, 'wrapped-' + b.op, s?.name || null, b.op === 'close' ? `Hasta el ${s.end}` : b.op === 'start' ? `Desde el ${s.start}` : b.op === 'adjust' ? `Qué cuenta para ${b.user}` : null);
   if (b.op === 'publish' || b.op === 'unpublish') wrappedChanged();
   json(res, 200, { ok: true, seasons: wrapped.adminView() });
 }, { admin: true });

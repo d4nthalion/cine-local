@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('api', {
     list: () => ipcRenderer.invoke('wrapped:list'),
     get: (id, user) => ipcRenderer.invoke('wrapped:get', { id, user }),
     users: (id) => ipcRenderer.invoke('wrapped:users', id),
+    titles: (id, user, from) => ipcRenderer.invoke('wrapped:titles', { id, user, from }),
     op: (q) => ipcRenderer.invoke('wrapped:op', q),
     seen: (id) => ipcRenderer.invoke('wrapped:seen', id)
   },

@@ -59,6 +59,7 @@
       list: () => get('/api/wrapped'),
       get: (id, user) => get('/api/wrapped/' + encodeURIComponent(id) + (user ? '?user=' + encodeURIComponent(user) : '')),
       users: id => get('/api/wrapped/' + encodeURIComponent(id) + '/users'),
+      titles: (id, user, from) => get('/api/wrapped/' + encodeURIComponent(id) + '/titles?' + (from ? 'from=' + encodeURIComponent(from) : 'user=' + encodeURIComponent(user))),
       op: q => post('/api/wrapped', q),
       seen: id => post('/api/wrapped/seen', { id })
     },

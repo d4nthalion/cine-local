@@ -383,6 +383,7 @@ function viewWrappedAdmin() {
           <span class="user-av">${esc(u.name[0].toUpperCase())}</span>
           <div class="wr-adm-u"><b>${esc(u.name)}</b><small>${wrHours(u.minutes).replace(/ y 0 minutos$/, '')} · ${u.movies} películas · ${u.episodes} episodios</small></div>
           ${u.bulk || u.includeBulk ? `<label class="wr-adm-bulk" title="Películas o episodios marcados como vistos de golpe (más de 12 seguidos): ponerse al día con lo visto en otra parte"><label class="switch"><input type="checkbox" data-wr-bulk="${esc(u.name)}" data-id="${s.id}" ${u.includeBulk ? 'checked' : ''}><span></span></label><span>Contar ${u.bulk} marcados de golpe</span></label>` : ''}
+          <button class="btn btn-ghost btn-sm" data-wr-adjust="${esc(u.name)}" data-id="${s.id}" title="Quitar lo que no debe contar o sumar lo visto con otro usuario">Qué cuenta${u.adjusted ? ` <span class="count">${u.adjusted}</span>` : ''}</button>
           <button class="btn btn-ghost btn-sm" data-wr-preview="${esc(u.name)}" data-id="${s.id}">Vista previa</button>
         </div>`).join('')}</div>`;
     return `<div class="wr-adm-season ${open ? 'open' : ''}">
@@ -426,6 +427,93 @@ async function wrAdminOp(q, confirmText) {
   } catch (e) { toast(errText(e), 'error'); }
 }
 
+/**
+ * Qué cuenta para un usuario en una temporada: quitar títulos o temporadas de una serie (lo marcado como visto que no se
+ * vio ahora) y sumar lo que vio con otro usuario (una serie entera o una temporada)
+ */
+async function wrAdjust(id, user) {
+  const season = WR.admin.seasons?.find(x => x.id === id);
+  let data;
+  try { data = await window.api.wrapped.titles(id, user); } catch (e) { toast(errText(e), 'error'); return; }
+  const st = { exclude: new Set(data.exclude || []), borrow: data.borrow || [], from: '', fromTitles: null, pick: '', pickSeason: '' };
+  const m = modal(`<div class="modal-head"><h2>Qué cuenta para ${esc(user)}</h2>
+      <p>${esc(season?.name || 'Wrapped')}. Quita lo que no se vio de verdad en la temporada (por ejemplo, una temporada marcada como vista para ponerse al día) y suma lo que vio con otro usuario.</p></div>
+    <div class="wr-adj" id="wrAdj"></div>
+    <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-r="0">Cancelar</button><button class="btn btn-accent btn-sm" data-r="1">Guardar</button></div>`);
+  const thumb = p => p ? `<img src="${esc(p)}" alt="" loading="lazy">` : '<span></span>';
+  const eps = n => n === 1 ? '1 episodio' : `${n} episodios`;
+  const paint = () => {
+    const own = data.titles.map(t => {
+      const off = st.exclude.has(t.key);
+      const seasons = t.type === 'series' && t.seasons.length ? `<div class="wr-adj-seasons">${t.seasons.map(x => {
+        const k = t.key + '#' + x.season, on = !off && !st.exclude.has(k);
+        return `<button class="chip ${on ? 'on' : ''}" data-adj-season="${esc(k)}" ${off ? 'disabled' : ''} title="${on ? 'Cuenta: tocar para quitarla' : 'No cuenta: tocar para que cuente'}">T${x.season} · ${x.episodes ? eps(x.episodes) : 'empezada'}</button>`;
+      }).join('')}</div>` : '';
+      const info = t.type === 'movie' ? `Película${t.minutes ? ` · ${t.minutes} min vistos aquí` : ' · marcada como vista'}` : `Serie · ${eps(t.seasons.reduce((n, x) => n + x.episodes, 0))}`;
+      return `<div class="wr-adj-row ${off ? 'off' : ''}">${thumb(t.poster)}
+        <div class="wr-adj-t"><b>${esc(t.title)}${t.year ? ` <small>(${t.year})</small>` : ''}</b><small>${info}</small>${seasons}</div>
+        <label class="switch" title="${off ? 'No cuenta' : 'Cuenta'}"><input type="checkbox" data-adj-title="${esc(t.key)}" ${off ? '' : 'checked'}><span></span></label></div>`;
+    }).join('') || '<p class="coll-hint">No tiene nada en su historial de esta temporada.</p>';
+    const borrowed = st.borrow.map((b, i) => `<div class="wr-adj-row">${thumb(b.poster)}
+        <div class="wr-adj-t"><b>${esc(b.title || b.key)}</b><small>${b.season != null ? `Temporada ${b.season}` : 'Todo'} · lo visto por ${esc(b.from)}${b.episodes ? ` · ${eps(b.episodes)}` : ''}</small></div>
+        <button class="btn btn-ghost btn-sm" data-adj-unborrow="${i}">Quitar</button></div>`).join('');
+    const ft = st.fromTitles, sel = ft?.find(t => t.key === st.pick);
+    const add = `<div class="wr-adj-add">
+        <select class="input" data-adj-from><option value="">Usuario…</option>${(data.others || []).map(n => `<option ${n === st.from ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        ${st.from ? !ft ? '<span class="coll-hint">Cargando…</span>' : !ft.length ? '<span class="coll-hint">No ha visto nada en esta temporada</span>'
+          : `<select class="input" data-adj-pick><option value="">Título…</option>${ft.map(t => `<option value="${esc(t.key)}" ${t.key === st.pick ? 'selected' : ''}>${esc(t.title)}${t.year ? ` (${t.year})` : ''}</option>`).join('')}</select>` : ''}
+        ${sel?.type === 'series' && sel.seasons.length ? `<select class="input" data-adj-season-pick><option value="">Todas las temporadas</option>${sel.seasons.map(x => `<option value="${x.season}" ${String(x.season) === st.pickSeason ? 'selected' : ''}>Temporada ${x.season} (${eps(x.episodes)})</option>`).join('')}</select>` : ''}
+        ${sel ? '<button class="btn btn-ghost btn-sm" data-adj-borrow>Sumar</button>' : ''}
+      </div>`;
+    $('#wrAdj', m).innerHTML = `<h3 class="wr-adm-sub">Lo que ha visto</h3><div class="wr-adj-list">${own}</div>
+      <h3 class="wr-adm-sub">Visto con otro usuario</h3>${borrowed ? `<div class="wr-adj-list">${borrowed}</div>` : '<p class="coll-hint">Lo que vio desde la cuenta de otro (una serie entera o una temporada) cuenta también para su Wrapped.</p>'}${add}`;
+  };
+  paint();
+  m.addEventListener('change', async e => {
+    const t = e.target;
+    if (t.dataset.adjTitle) { t.checked ? st.exclude.delete(t.dataset.adjTitle) : st.exclude.add(t.dataset.adjTitle); paint(); }
+    else if ('adjFrom' in t.dataset) {
+      st.from = t.value; st.fromTitles = null; st.pick = ''; st.pickSeason = ''; paint();
+      if (st.from) {
+        const from = st.from;
+        try { const r = await window.api.wrapped.titles(id, null, from); if (st.from === from) st.fromTitles = r.titles; }
+        catch (err) { toast(errText(err), 'error'); st.fromTitles = []; }
+        paint();
+      }
+    } else if ('adjPick' in t.dataset) { st.pick = t.value; st.pickSeason = ''; paint(); }
+    else if ('adjSeasonPick' in t.dataset) { st.pickSeason = t.value; }
+  });
+  m.addEventListener('click', async e => {
+    const t = e.target;
+    const sb = t.closest('[data-adj-season]');
+    if (sb && !sb.disabled) { const k = sb.dataset.adjSeason; st.exclude.has(k) ? st.exclude.delete(k) : st.exclude.add(k); paint(); return; }
+    const ub = t.closest('[data-adj-unborrow]');
+    if (ub) { st.borrow.splice(+ub.dataset.adjUnborrow, 1); paint(); return; }
+    if (t.closest('[data-adj-borrow]')) {
+      const sel = st.fromTitles?.find(x => x.key === st.pick);
+      if (!sel) return;
+      const season = st.pickSeason === '' ? null : +st.pickSeason;
+      const x = sel.seasons.find(y => y.season === season);
+      if (!st.borrow.some(b => b.from === st.from && b.key === sel.key && b.season === season)) {
+        st.borrow.push({ from: st.from, key: sel.key, season, title: sel.title, poster: sel.poster,
+          episodes: season == null ? sel.seasons.reduce((n, y) => n + y.episodes, 0) : x?.episodes || 0 });
+      }
+      st.pick = ''; st.pickSeason = ''; paint();
+      return;
+    }
+    const b = t.closest('[data-r]');
+    if (!b) return;
+    if (b.dataset.r === '0') { closeModal(); return; }
+    b.disabled = true;
+    try {
+      WR.admin.seasons = (await window.api.wrapped.op({ op: 'adjust', id, user, exclude: [...st.exclude], borrow: st.borrow.map(({ from, key, season, title }) => ({ from, key, season, title })) })).seasons;
+      closeModal();
+      toast('Guardado: el Wrapped de ' + user + ' ya cuenta así', 'ok');
+      loadWrappedUsers(id);
+    } catch (err) { b.disabled = false; toast(errText(err), 'error'); }
+  });
+}
+
 // ---------- eventos ----------
 document.addEventListener('click', e => {
   const t = e.target;
@@ -442,6 +530,8 @@ document.addEventListener('click', e => {
   }
   const open = t.closest('[data-wr-open]');
   if (open) { openWrapped(open.dataset.wrOpen); return; }
+  const adj = t.closest('[data-wr-adjust]');
+  if (adj) { wrAdjust(adj.dataset.id, adj.dataset.wrAdjust); return; }
   const prev = t.closest('[data-wr-preview]');
   if (prev) { openWrapped(prev.dataset.id, { user: prev.dataset.wrPreview }); return; }
   const op = t.closest('[data-wr-op]');
