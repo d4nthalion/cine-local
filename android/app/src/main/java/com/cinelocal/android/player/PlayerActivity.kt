@@ -286,6 +286,9 @@ class PlayerActivity : ComponentActivity() {
             setHWDecoderEnabled(true, false)
             Languages.vlcList(s.audioLang).takeIf { it.isNotEmpty() }?.let { addOption(":audio-language=$it") }
             if (pendingStartMs > 0) addOption(":start-time=${pendingStartMs / 1000.0}")
+            // AVI por red: el audio va guardado por delante del vídeo y VLC vuelve atrás a por él cada segundo y pico;
+            // con la lectura normal cada vuelta es una conexión nueva (tirones). cache_read guarda lo ya leído.
+            if (!src.local && paths.getOrNull(index)?.endsWith(".avi", ignoreCase = true) == true) addOption(":stream-filter=cache_read")
         }
         player.media = media
         media.release()
