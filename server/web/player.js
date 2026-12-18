@@ -287,10 +287,9 @@
    * Descarga el flujo que empieza en el segundo «at» de la película. Sin MediaSource abierta crea una; con ella
    * (reconexión) añade el flujo nuevo en su sitio, detrás de lo que ya había.
    */
-  async function openFeed(url, at) {
+  async function openFeed(url, at, fresh = at === P.offset) {
     const v = P.video;
     const feed = P.feed = { ctrl: new AbortController(), dead: false, lastData: Date.now() };
-    const fresh = at === P.offset;
     try {
       if (fresh) {
         P.ms = new MediaSource(); P.sb = null;
@@ -324,8 +323,21 @@
       if (fresh && v.buffered.length && v.currentTime < v.buffered.start(0)) v.currentTime = v.buffered.start(0);
       let pend = [], size = 0;
       for (;;) {
-        // lo bastante por delante: se espera (el servidor también se para) y se suelta lo ya visto
-        while (!feed.dead && aheadOf(v) > aheadLimit()) { await trim(feed, BEHIND); await sleep(500); }
+        // lo bastante por delante: se corta la conexión y se vuelve a pedir desde donde llegó cuando haga falta.
+        // Sólo dejar de leer no basta: Firefox sigue descargando por su cuenta (el remux va mucho más rápido que el
+        // vídeo: acababa bajándose la película entera), luego lo entregaba de golpe y, sin sitio, tiraba lo que venía
+        // por delante; el vídeo se paraba con «0 s cargados» y vuelta a empezar
+        if (aheadOf(v) > aheadLimit()) {
+          feed.ctrl.abort();
+          reader.cancel().catch(() => {});
+          while (!feed.dead && aheadOf(v) > Math.max(20, aheadLimit() / 2)) { await trim(feed, BEHIND); await sleep(500); }
+          if (feed.dead || !P || P.feed !== feed) return;
+          feed.dead = true;
+          if (sb.updating) await once(sb, 'updateend');
+          const k = await keyframe(P.offset + bufferedEnd(v));
+          if (!P || P.feed !== feed) return;
+          return openFeed(streamUrl(k, streamDiag('sigue')), k, false);
+        }
         const { done, value } = await reader.read();
         if (feed.dead) return;
         if (value) { pend.push(value); size += value.length; feed.lastData = Date.now(); }
@@ -338,7 +350,9 @@
           // bytes por segundo de vídeo, con lo que lleva este flujo (desde su segundo «at»)
           feed.bytes = (feed.bytes || 0) + buf.length;
           const span = bufferedEnd(v) - (at - P.offset);
-          if (span > 10) P.rate = feed.bytes / span;
+          // con pocos segundos sale de más (lo ya llegado del fragmento siguiente aún no cuenta como cargado): al
+          // volver a pedir el flujo se sigue con lo que ya se sabía hasta tener más
+          if (span > (P.rate ? 30 : 10)) P.rate = feed.bytes / span;
         }
         if (done) break;
       }
