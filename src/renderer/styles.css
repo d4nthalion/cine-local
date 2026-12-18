@@ -237,7 +237,7 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
   background: linear-gradient(to top, rgba(0,0,0,.65), rgba(0,0,0,.05));
 }
 .card .play-hint span { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.95); display: grid; place-items: center; color: #000; }
-.card .play-hint svg { width: 26px; height: 26px; fill: currentColor; margin-left: 3px; }
+.card .play-hint svg { width: 26px; height: 26px; fill: currentColor; margin-left: -1px; }
 .card.wide:hover .play-hint { opacity: 1; }
 /* quitar de «Continuar viendo»: arriba a la derecha, al pasar por encima (o con el foco del teclado) */
 .card .cont-hide {
