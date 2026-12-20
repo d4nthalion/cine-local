@@ -2450,26 +2450,27 @@ function tracksHTML(it) {
   if (!t.info || (!t.info.audio.length && !t.info.subs.length)) return `<div class="tracks" data-id="${it.id}"></div>`;
   const auto = autoTracks(t.info, t.pick.audio);
   const cur = { audio: t.pick.audio ?? auto.audio, sub: t.pick.sub ?? auto.sub };
-  // si hay dos del mismo idioma (castellano y latino, comentarios…), se distinguen por el nombre de la pista
+  // el nombre de la pista suele repetir el idioma («Spanish (Spain)»): de él sólo se saca lo que añade algo
+  // (para sordos, latino, comentarios…); el nombre entero, sólo si aun así quedan dos iguales
   const labels = (list, base) => {
-    const n = {};
-    list.forEach(x => { const k = langKey(x.lang) + (x.forced ? 'f' : ''); n[k] = (n[k] || 0) + 1; });
-    return list.map((x, i) => {
-      const k = langKey(x.lang) + (x.forced ? 'f' : '');
-      return [trackLang(x.lang) || `${base} ${i + 1}`, x.forced && 'forzados', base === 'Pista' && CHANNELS[x.channels], n[k] > 1 && x.title].filter(Boolean).join(' · ');
+    const parts = list.map((x, i) => {
+      const n = String(x.title || '');
+      return [trackLang(x.lang) || `${base} ${i + 1}`, x.forced && 'forzados',
+        /\b(sdh|cc)\b|sordos|hearing/i.test(n) && 'para sordos',
+        /latin|latino|\blat\b|m[eé]xic|419/i.test(n) && 'latino',
+        /coment|commentary/i.test(n) && 'comentarios',
+        base === 'Pista' && CHANNELS[x.channels]].filter(Boolean);
     });
+    const label = parts.map(p => p.join(' · '));
+    return list.map((x, i) => label.filter(l => l === label[i]).length > 1 && x.title ? `${label[i]} (${x.title})` : label[i]);
   };
   const aLabels = labels(t.info.audio, 'Pista'), sLabels = labels(t.info.subs, 'Subtítulos');
-  const pill = (kind, v, label, on, tip, off) => `<button class="track-pill${on ? ' on' : ''}" data-track-pick data-id="${it.id}" data-kind="${kind}" data-v="${esc(v)}"${tip ? ` title="${esc(tip)}"` : ''}${off ? ' disabled' : ''}>${esc(label)}</button>`;
-  const row = (title, items, kind) => items.length > 8
-    ? `<b>${title}</b><span><select class="select track-select" data-track="${kind}" data-id="${it.id}">${items.map(x => `<option value="${esc(x.v)}"${x.on ? ' selected' : ''}${x.off ? ' disabled' : ''}>${esc(x.label)}</option>`).join('')}</select></span>`
-    : `<b>${title}</b><span>${items.map(x => pill(kind, x.v, x.label, x.on, x.tip, x.off)).join('')}</span>`;
-  const audio = t.info.audio.map((x, i) => ({ v: i, label: aLabels[i], on: cur.audio === i, tip: [x.title, x.codec?.toUpperCase()].filter(Boolean).join(' · ') }));
-  const subs = [{ v: 'off', label: 'No', on: cur.sub === 'off' }].concat(t.info.subs.map((x, i) => ({
-    v: x.key, label: sLabels[i], on: cur.sub === x.key, off: !usableSub(x),
-    tip: [x.title, x.external && 'archivo aparte', !usableSub(x) && 'no se puede ver en el navegador'].filter(Boolean).join(' · ')
+  const pick = (title, items, kind) => `<label class="track-pick"><b>${title}</b><select class="select track-select" data-track="${kind}" data-id="${it.id}">${items.map(x => `<option value="${esc(x.v)}"${x.on ? ' selected' : ''}${x.off ? ' disabled' : ''}>${esc(x.label)}</option>`).join('')}</select></label>`;
+  const audio = t.info.audio.map((x, i) => ({ v: i, label: aLabels[i], on: cur.audio === i }));
+  const subs = [{ v: 'off', label: 'Desactivados', on: cur.sub === 'off' }].concat(t.info.subs.map((x, i) => ({
+    v: x.key, label: sLabels[i] + (usableSub(x) ? '' : ' (no se puede ver en el navegador)'), on: cur.sub === x.key, off: !usableSub(x)
   })));
-  return `<div class="tracks" data-id="${it.id}">${t.info.audio.length ? row('Audio', audio, 'audio') : ''}${row('Subtítulos', subs, 'sub')}</div>`;
+  return `<div class="tracks" data-id="${it.id}">${t.info.audio.length ? pick('Audio', audio, 'audio') : ''}${pick('Subtítulos', subs, 'sub')}</div>`;
 }
 
 function pickTrack(id, kind, v) {
@@ -4534,8 +4535,6 @@ document.addEventListener('click', async (e) => {
 
   const playEl = t.closest('[data-play]');
   if (playEl) { play(playEl.dataset.play, playEl.dataset.ep, playEl.dataset.fromStart); return; }
-  const trackEl = t.closest('[data-track-pick]');
-  if (trackEl) { pickTrack(trackEl.dataset.id, trackEl.dataset.kind, trackEl.dataset.v); return; }
 
   const actEl = t.closest('[data-actor]');
   if (actEl) { openActor(+actEl.dataset.actor || null, actEl.dataset.actorName); return; }

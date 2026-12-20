@@ -344,18 +344,15 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 .tagline { font-style: italic; color: var(--text-2); margin: -4px 0 14px; }
 .credits-line { color: var(--text-2); font-size: 14px; margin: -10px 0 26px; }
 .credits-line b { color: var(--text-3); font-weight: 500; margin-right: 6px; }
+.credits-line b::after { content: ':'; }
 .credits-line .credits-row { display: block; margin-top: 4px; }
 .credits-line .credits-row:first-child { margin-top: 0; }
 /* pistas de audio y subtítulos del archivo: la marcada es la que se pondrá al reproducir */
-.tracks { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 13px; margin: -12px 0 24px; }
+.tracks { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: -12px 0 24px; }
 .tracks:empty { display: none; }
-.tracks > b { color: var(--text-3); font-weight: 500; font-size: 14px; }
-.tracks > span { display: flex; flex-wrap: wrap; gap: 6px; }
-.track-pill { font: inherit; color: var(--text-2); padding: 4px 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); cursor: pointer; }
-.track-pill:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,.12); }
-.track-pill.on { color: #111; background: var(--text); border-color: var(--text); }
-.track-pill:disabled { opacity: .4; cursor: default; }
-.track-select { font-size: 13px; padding: 4px 8px; }
+.track-pick { display: inline-flex; align-items: center; gap: 8px; }
+.track-pick b { color: var(--text-3); font-weight: 500; font-size: 14px; }
+.track-select { font-size: 13px; max-width: 280px; }
 
 .detail-body { padding: 10px var(--gutter) 80px; }
 .section-title { font-size: 20px; font-weight: 700; margin: 34px 0 16px; display: flex; align-items: center; gap: 14px; }
