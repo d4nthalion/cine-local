@@ -237,22 +237,37 @@ class TMDB {
     const cr = d.content_ratings?.results || [];
     const cert = (cr.find(r => r.iso_3166_1 === this.region) || cr.find(r => r.iso_3166_1 === 'US'))?.rating || null;
 
+    const episode = e => ({
+      name: e.name,
+      overview: e.overview,
+      still: img(e.still_path, 'w500'),
+      runtime: e.runtime,
+      airDate: e.air_date,
+      rating: e.vote_average ? Math.round(e.vote_average * 10) / 10 : null
+    });
+    // en disco hay temporadas que TMDB no tiene (p. ej. el anime, que TMDB suele poner entero en una «temporada 1»):
+    // se usa un orden alternativo de TMDB por temporadas que sí las tenga todas
+    const tmdbSeasons = new Set((d.seasons || []).map(s => s.season_number));
+    const group = seasons.some(n => !tmdbSeasons.has(n)) ? await this.seasonGroup(id, seasons).catch(() => null) : null;
     const seasonData = {};
+    if (group) {
+      for (const g of group.groups) {
+        if (!seasons.includes(g.order)) continue;
+        const eps = [...g.episodes].sort((a, b) => a.order - b.order);
+        // los nombres de los órdenes alternativos no se traducen («Season 2»)
+        const name = this.language.startsWith('es') ? (g.order ? `Temporada ${g.order}` : 'Especiales') : g.name;
+        seasonData[g.order] = { name, overview: '', poster: null, episodes: Object.fromEntries(eps.map((e, i) => [i + 1, episode(e)])) };
+      }
+    }
     for (const n of seasons) {
+      if (seasonData[n]) continue;
       try {
         const s = await this.get(`/tv/${id}/season/${n}`, { language: this.language });
         seasonData[n] = {
           name: s.name,
           overview: s.overview,
           poster: img(s.poster_path, 'w342'),
-          episodes: Object.fromEntries((s.episodes || []).map(e => [e.episode_number, {
-            name: e.name,
-            overview: e.overview,
-            still: img(e.still_path, 'w500'),
-            runtime: e.runtime,
-            airDate: e.air_date,
-            rating: e.vote_average ? Math.round(e.vote_average * 10) / 10 : null
-          }]))
+          episodes: Object.fromEntries((s.episodes || []).map(e => [e.episode_number, episode(e)]))
         };
       } catch { /* temporada inexistente en TMDB */ }
     }
@@ -280,6 +295,24 @@ class TMDB {
       recs: recsOf(d.recommendations),
       seasons: seasonData
     };
+  }
+
+  /**
+   * Orden alternativo por temporadas de TMDB («episode group») que tenga todas las temporadas de disco: el de nombre
+   * «Seasons»/«Temporadas» antes que otros (p. ej. «TV Cours»), y el que más de ellas cubre (con los especiales)
+   */
+  async seasonGroup(id, seasons) {
+    const list = (await this.get(`/tv/${id}/episode_groups`)).results || [];
+    const need = seasons.filter(n => n > 0);
+    const tried = [];
+    for (const x of list.filter(x => x.type === 6 || x.type === 7)) {
+      const g = await this.get(`/tv/episode_group/${x.id}`, { language: this.language }).catch(() => null);
+      const orders = new Set((g?.groups || []).filter(gr => gr.episodes?.length).map(gr => gr.order));
+      if (!g || !need.every(n => orders.has(n))) continue;
+      tried.push({ g, named: /season|temporada/i.test(x.name), covers: seasons.filter(n => orders.has(n)).length });
+    }
+    tried.sort((a, b) => b.named - a.named || b.covers - a.covers);
+    return tried[0]?.g || null;
   }
 }
 
