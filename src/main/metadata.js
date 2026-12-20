@@ -188,6 +188,7 @@ class TMDB {
       certification: cert,
       director: (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name).join(', '),
       directors: (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => ({ id: c.id, name: c.name, photo: img(c.profile_path, 'w342') })),
+      writers: writersOf(d.credits),
       cast: castOf(d.credits),
       trailer: trailerOf(d.videos),
       collection: d.belongs_to_collection ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name, poster: img(d.belongs_to_collection.poster_path, 'w342'), backdrop: img(d.belongs_to_collection.backdrop_path, 'w1280') } : null,
@@ -314,6 +315,18 @@ class TMDB {
     tried.sort((a, b) => b.named - a.named || b.covers - a.covers);
     return tried[0]?.g || null;
   }
+}
+
+/**
+ * Guionistas: los del guion («Screenplay», «Writer»); si no hay, los del argumento o la novela de la que sale. Sin
+ * repetir a quien sale con dos créditos
+ */
+function writersOf(credits) {
+  const crew = (credits?.crew || []).filter(c => c.department === 'Writing');
+  const main = crew.filter(c => /^(screenplay|writer|teleplay)$/i.test(c.job));
+  const list = main.length ? main : crew.filter(c => /^(story|original story|novel|author)$/i.test(c.job));
+  const seen = new Set();
+  return list.filter(c => !seen.has(c.id) && seen.add(c.id)).map(c => ({ id: c.id, name: c.name }));
 }
 
 /** Ids de TMDB de lo que TMDB recomienda a partir de este título (para «Porque viste…») */

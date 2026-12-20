@@ -47,6 +47,9 @@ const LANG_RE = /^[a-z]{2}-[A-Z]{2}$/;
 const COLL_IMG = /^\/api\/collection-image\/([a-f0-9]{24}\.(?:jpg|png|webp))$/;
 // título que no está en la biblioteca, por su ficha de TMDB («movie:603», «series:1396»): en colecciones y con etiquetas
 const TMDB_KEY = /^(movie|series):(\d{1,9})$/;
+// etiqueta que se pone sola a las películas en versión original con subtítulos en español (Library.isVose)
+const VOSE = 'VOSE';
+const isSpanish = l => /^(spa|es|esp|cas)$|^es-/.test(String(l || '').toLowerCase());
 const TMDB_IMG = /^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/[\w.-]+$/;
 
 // al cambiar cómo se elige la ficha de TMDB (findBest / rankResults en metadata.js) se sube y se empareja todo de nuevo
@@ -121,6 +124,10 @@ class Library extends EventEmitter {
     this.people = store(dataDir, 'people.json', {});
     // carátulas elegidas a mano: { [id del título]: { poster } }; aparte de metadata.json para que no las borre recargar las fichas
     this.custom = store(dataDir, 'custom.json', {});
+    // idiomas de las pistas de cada película, para la etiqueta automática «VOSE»: { [id]: { key, audio, subs, ext } }
+    // (lo rellena indexTracks con this.probeTracks, que pone el servidor; sin él, como en la app sin servidor, no hay)
+    this.tracks = store(dataDir, 'tracks.json', {});
+    this.probeTracks = null;
     // colecciones hechas a mano por los administradores (las de TMDB salen solas de las fichas):
     // { items: [{ id, name, description, items: [ids de títulos], createdAt, createdBy, updatedAt }] }
     this.collections = store(dataDir, 'collections.json', { items: [] });
@@ -969,11 +976,56 @@ class Library extends EventEmitter {
     // las que se le pusieron cuando aún no estaba (en una colección, por su ficha de TMDB)
     const t = this.metadata.data[it.id]?.tmdbId;
     const early = t ? this.custom.data[`${it.type}:${t}`]?.tags : null;
-    const tags = early?.length ? [...new Set([...(own || []), ...early])] : own;
-    if (tags?.length) it = { ...it, tags };
+    let tags = early?.length ? [...new Set([...(own || []), ...early])] : own;
+    const vose = this.isVose(it);
+    if (vose && !tags?.includes(VOSE)) tags = [...(tags || []), VOSE];
+    if (tags?.length) it = { ...it, tags, ...(vose && { autoTags: [VOSE] }) };
     if (!poster) return it;
     const meta = it.meta && /^https:/.test(poster) ? { ...it.meta, poster } : it.meta;
     return { ...it, meta, poster };
+  }
+
+  /**
+   * Película sólo en versión original con subtítulos en español: ninguna pista de audio en español (y todas con su
+   * idioma puesto: si falta alguno no se sabe) y algún subtítulo en español, del archivo o aparte
+   */
+  isVose(it) {
+    const t = it.type === 'movie' && this.tracks.data[it.id];
+    if (!t?.audio?.length || t.audio.some(l => !l || /^(und|unk|mis|zxx)$/.test(l))) return false;
+    return !t.audio.some(isSpanish) && [...(t.subs || []), ...(t.ext || [])].some(isSpanish);
+  }
+
+  /**
+   * Repasa en segundo plano, de una en una, las películas nuevas o cambiadas (tras cada escaneo y al arrancar).
+   * Los subtítulos aparte se vuelven a mirar siempre en las que no tienen nada en español en el archivo.
+   */
+  async indexTracks() {
+    if (!this.probeTracks) return;
+    if (this.indexingTracks) { this.indexTracksAgain = true; return; }
+    this.indexingTracks = true;
+    let changed = 0;
+    try {
+      const movies = this.library.data.items.filter(it => it.type === 'movie');
+      const live = new Set(movies.map(it => it.id));
+      for (const id of Object.keys(this.tracks.data)) if (!live.has(id)) { delete this.tracks.data[id]; this.tracks.save(); }
+      for (const it of movies) {
+        const key = `${it.path}:${it.size}`;
+        const old = this.tracks.data[it.id];
+        const fresh = old?.key === key;
+        if (fresh && (old.audio.some(isSpanish) || old.subs.some(isSpanish))) continue;
+        const was = this.isVose(it);
+        try {
+          const t = await this.probeTracks(it, fresh ? old : null);
+          this.tracks.data[it.id] = { key, ...t };
+          this.tracks.save();
+        } catch {}   // archivo que no se puede leer ahora: en el próximo repaso
+        if (this.isVose(it) !== was && ++changed % 50 === 0) this.emit('library');
+      }
+    } finally {
+      this.indexingTracks = false;
+      if (changed % 50) this.emit('library');
+      if (this.indexTracksAgain) { this.indexTracksAgain = false; this.indexTracks(); }
+    }
   }
 
   /** Guarda lo elegido a mano de un título (carátula, etiquetas); sin nada, se borra la entrada */
@@ -991,13 +1043,16 @@ class Library extends EventEmitter {
   /** Etiquetas puestas por un administrador («VOSE», «4K», «IMAX»…): se ven en la carátula y en la ficha */
   setTags(id, tags) {
     const seen = new Set();
-    const list = (Array.isArray(tags) ? tags : []).map(t => String(t).replace(/\s+/g, ' ').trim().slice(0, 20)).filter(t => {
+    let list = (Array.isArray(tags) ? tags : []).map(t => String(t).replace(/\s+/g, ' ').trim().slice(0, 20)).filter(t => {
       const k = t.toLowerCase();
       if (!t || seen.has(k)) return false;
       seen.add(k);
       return true;
     }).slice(0, 8);
     if (TMDB_KEY.test(id)) return this.setCustom(id, { tags: list });
+    const lib = this.library.data.items.find(i => i.id === id);
+    // la automática no se guarda como puesta a mano (si un día tiene doblaje, se quita sola)
+    if (lib && this.isVose(lib)) list = list.filter(t => t.toUpperCase() !== VOSE);
     // ya en la biblioteca: las de antes de tenerlo pasan a ser suyas (y se pueden quitar)
     const t = this.metadata.data[id]?.tmdbId, it = this.library.data.items.find(i => i.id === id);
     const early = t && it ? `${it.type}:${t}` : null;
@@ -1104,6 +1159,7 @@ class Library extends EventEmitter {
     this.emit('library');
     if (added.length) this.announceNew(added);
     this.fetchMissingMetadata();
+    this.indexTracks();
   }
 
   async announceNew(added) {
@@ -1128,6 +1184,8 @@ class Library extends EventEmitter {
     if (!m.manual && m.matcher !== MATCHER_VERSION) return true;
     if (m.lang !== lang && !m.failed) return true;
     if (it.type === 'movie' && !m.failed && m.meta && !Array.isArray(m.meta.directors)) return true;
+    // fichas de antes de los guionistas
+    if (it.type === 'movie' && !m.failed && m.meta && !Array.isArray(m.meta.writers)) return true;
     // fichas de antes de las sagas y las recomendaciones
     if (!m.failed && m.meta && !Array.isArray(m.meta.recs)) return true;
     if (m.failed) return Date.now() - (m.at || 0) > 1000 * 60 * 60 * 24 * 3;

@@ -41,6 +41,21 @@ function probe(file) {
 
 const tag = (s, k) => s.tags?.[k] || s.tags?.[k.toUpperCase()] || '';
 
+/** Sólo los idiomas de las pistas de audio y subtítulos (para las etiquetas automáticas; no se guarda en probes) */
+function trackLangs(file) {
+  return new Promise((resolve, reject) => {
+    execFile(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=codec_type:stream_tags=language', file],
+      { maxBuffer: 4 * 1024 * 1024, timeout: 60000 }, (err, out) => {
+        if (err) return reject(new Error('No se pudo analizar el vídeo'));
+        try {
+          const st = JSON.parse(out).streams || [];
+          const of = type => st.filter(s => s.codec_type === type).map(s => tag(s, 'language').toLowerCase());
+          resolve({ audio: of('audio'), subs: of('subtitle') });
+        } catch (e) { reject(e); }
+      });
+  });
+}
+
 /** Lo que necesita el reproductor web para decidir cómo pedir el vídeo */
 async function info(f, root) {
   const p = await probe(f.path);
@@ -350,4 +365,4 @@ function ffmpegVtt(input) {
   });
 }
 
-module.exports = { info, sendFile, sendStream, keyframeBefore, sendSubs, externalSubs, sidecarSubs, HWACCEL };
+module.exports = { info, trackLangs, sendFile, sendStream, keyframeBefore, sendSubs, externalSubs, sidecarSubs, HWACCEL };

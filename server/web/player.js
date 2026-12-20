@@ -121,8 +121,11 @@
     if (token !== P.token) return;
     if (!info || info.error || !info.duration) return fail(info?.error || 'No se pudo abrir el vídeo');
     P.info = info;
-    P.audio = pickAudio(info);
-    P.sub = pickSub(info, info.audio[P.audio]);
+    // las pistas elegidas en la ficha; si no, las de las preferencias
+    const want = cur.tracks || {};
+    P.audio = Number.isInteger(want.audio) && info.audio[want.audio] ? want.audio : pickAudio(info);
+    const ws = want.sub && info.subs.find(s => s.key === want.sub && (s.text || s.image));
+    P.sub = want.sub === 'off' ? null : ws || pickSub(info, info.audio[P.audio]);
     start(cur.start || 0, 'inicio');
     if (P.sub) loadSubs(P.sub);
     if (cur.skip) {

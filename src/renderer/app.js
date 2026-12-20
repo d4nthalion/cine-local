@@ -2397,6 +2397,95 @@ async function searchTmdb(q) {
   if (S.route.name === 'search' && S.query.trim() === q) render(true);
 }
 
+/** «Guion» debajo de la dirección, en su propia línea */
+function writersLine(m) {
+  return m.writers?.length ? `<span class="credits-row"><b>Guion</b>${m.writers.map(w => esc(w.name)).join(', ')}</span>` : '';
+}
+
+// ---------------------------------------------------------------- pistas de audio y subtítulos de la ficha
+// Las del archivo (el servidor lo analiza con ffprobe al abrir la ficha); la que se elija aquí es la que se pone al
+// reproducir. Sin elegir nada, el reproductor sigue las preferencias de Ajustes, que es lo que sale marcado.
+const tracksOf = {};   // id de la película → { info, pick: { audio, sub } } (info: null mientras carga, false si no hay)
+const LANG_ALIAS = { es: 'spa', esp: 'spa', cas: 'spa', en: 'eng', fr: 'fre', fra: 'fre', de: 'ger', deu: 'ger', it: 'ita', pt: 'por', ja: 'jpn', ko: 'kor', ca: 'cat', eu: 'baq', gl: 'glg', zh: 'chi', zho: 'chi', ru: 'rus' };
+const langKey = l => { const x = String(l || '').toLowerCase().split(/[-_]/)[0]; return LANG_ALIAS[x] || x; };
+let langNames;
+function trackLang(l) {
+  if (!l || /^(und|unk|mis|zxx|mul)$/i.test(l)) return '';
+  try {
+    langNames = langNames || new Intl.DisplayNames(['es'], { type: 'language' });
+    const n = langNames.of(l);
+    if (n && n.toLowerCase() !== String(l).toLowerCase()) return n[0].toUpperCase() + n.slice(1);
+  } catch {}
+  return String(l).toUpperCase();
+}
+const CHANNELS = { 1: 'mono', 2: 'estéreo', 6: '5.1', 7: '6.1', 8: '7.1' };
+
+/** Lo que pondría el reproductor sin elegir nada (las mismas reglas que server/web/player.js) */
+function autoTracks(info, audio) {
+  const s = S.settings || {};
+  let a = audio ?? (s.audioLang && s.audioLang !== 'original' ? info.audio.findIndex(x => langKey(x.lang) === s.audioLang) : -1);
+  if (a < 0) a = info.audio.findIndex(x => x.def);
+  a = Math.max(0, a);
+  let sub = 'off';
+  const subs = info.subs.filter(x => usableSub(x) && langKey(x.lang) === s.subLang);
+  if (subs.length && s.subMode !== 'off' && s.subLang !== 'none') {
+    const full = subs.find(x => !x.forced), forced = subs.find(x => x.forced);
+    const pick = s.subMode === 'always' ? full || forced
+      : info.audio[a] && langKey(info.audio[a].lang) === s.subLang ? forced : full || forced;
+    if (pick) sub = pick.key;
+  }
+  return { audio: a, sub };
+}
+// la web sólo sabe dibujar subtítulos de texto y los de imagen de Blu-ray y DVD; mpv, todos
+const usableSub = x => !WEB || x.text || x.image;
+
+function tracksHTML(it) {
+  if (it.type !== 'movie') return '';
+  const t = tracksOf[it.id] || (tracksOf[it.id] = { info: null, pick: {} });
+  if (t.info === null && !t.loading) {
+    t.loading = true;
+    window.api.mediaInfo(it.id).then(i => { t.info = i?.audio ? i : false; }, () => { t.info = false; })
+      .finally(() => { t.loading = false; const el = $(`.tracks[data-id="${it.id}"]`); if (el) el.outerHTML = tracksHTML(it); });
+  }
+  if (!t.info || (!t.info.audio.length && !t.info.subs.length)) return `<div class="tracks" data-id="${it.id}"></div>`;
+  const auto = autoTracks(t.info, t.pick.audio);
+  const cur = { audio: t.pick.audio ?? auto.audio, sub: t.pick.sub ?? auto.sub };
+  // si hay dos del mismo idioma (castellano y latino, comentarios…), se distinguen por el nombre de la pista
+  const labels = (list, base) => {
+    const n = {};
+    list.forEach(x => { const k = langKey(x.lang) + (x.forced ? 'f' : ''); n[k] = (n[k] || 0) + 1; });
+    return list.map((x, i) => {
+      const k = langKey(x.lang) + (x.forced ? 'f' : '');
+      return [trackLang(x.lang) || `${base} ${i + 1}`, x.forced && 'forzados', base === 'Pista' && CHANNELS[x.channels], n[k] > 1 && x.title].filter(Boolean).join(' · ');
+    });
+  };
+  const aLabels = labels(t.info.audio, 'Pista'), sLabels = labels(t.info.subs, 'Subtítulos');
+  const pill = (kind, v, label, on, tip, off) => `<button class="track-pill${on ? ' on' : ''}" data-track-pick data-id="${it.id}" data-kind="${kind}" data-v="${esc(v)}"${tip ? ` title="${esc(tip)}"` : ''}${off ? ' disabled' : ''}>${esc(label)}</button>`;
+  const row = (title, items, kind) => items.length > 8
+    ? `<b>${title}</b><span><select class="select track-select" data-track="${kind}" data-id="${it.id}">${items.map(x => `<option value="${esc(x.v)}"${x.on ? ' selected' : ''}${x.off ? ' disabled' : ''}>${esc(x.label)}</option>`).join('')}</select></span>`
+    : `<b>${title}</b><span>${items.map(x => pill(kind, x.v, x.label, x.on, x.tip, x.off)).join('')}</span>`;
+  const audio = t.info.audio.map((x, i) => ({ v: i, label: aLabels[i], on: cur.audio === i, tip: [x.title, x.codec?.toUpperCase()].filter(Boolean).join(' · ') }));
+  const subs = [{ v: 'off', label: 'No', on: cur.sub === 'off' }].concat(t.info.subs.map((x, i) => ({
+    v: x.key, label: sLabels[i], on: cur.sub === x.key, off: !usableSub(x),
+    tip: [x.title, x.external && 'archivo aparte', !usableSub(x) && 'no se puede ver en el navegador'].filter(Boolean).join(' · ')
+  })));
+  return `<div class="tracks" data-id="${it.id}">${t.info.audio.length ? row('Audio', audio, 'audio') : ''}${row('Subtítulos', subs, 'sub')}</div>`;
+}
+
+function pickTrack(id, kind, v) {
+  const t = tracksOf[id];
+  if (!t?.info) return;
+  t.pick[kind] = kind === 'audio' ? +v : v;
+  const it = byId(id), el = $(`.tracks[data-id="${id}"]`);
+  if (it && el) el.outerHTML = tracksHTML(it);
+}
+
+/** Las pistas elegidas en la ficha, para el reproductor (sólo si se ha tocado algo) */
+function tracksFor(itemId) {
+  const p = tracksOf[itemId]?.pick;
+  return p && (p.audio != null || p.sub != null) ? { ...p } : null;
+}
+
 function viewDetail(id) {
   const it = byId(id);
   if (!it) return `<div class="page"><div class="empty"><h2>No encontrado</h2><button class="btn btn-ghost" data-action="back">Volver</button></div></div>`;
@@ -2404,7 +2493,7 @@ function viewDetail(id) {
   const keys = itemKeys(it);
   const wl = watchlistOf().items.some(x => keys.includes(x.key));
   const saved = listsOf().some(l => l.items.some(x => keys.includes(x.key)));
-  const credit = it.type === 'movie' ? (directorsOf(it).length ? `<b>Dirección</b>${directorsOf(it).map(d => `<a class="credit-link" data-director="${esc(dirKey(d))}">${esc(d.name)}</a>`).join(', ')}` : '')
+  const credit = it.type === 'movie' ? (directorsOf(it).length ? `<b>Dirección</b>${directorsOf(it).map(d => `<a class="credit-link" data-director="${esc(dirKey(d))}">${esc(d.name)}</a>`).join(', ')}` : '') + writersLine(m)
     : (m.creators ? `<b>Creada por</b>${esc(m.creators)}` : '') + (m.networks?.length ? `&nbsp;&nbsp;·&nbsp;&nbsp;<b>Cadena</b>${esc(m.networks.join(', '))}` : '');
   let restart = '';
   if (it.type === 'movie') {
@@ -2441,6 +2530,7 @@ function viewDetail(id) {
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
         ${lbLine(lbOf(it))}
+        ${tracksHTML(it)}
         <div class="actions">
           ${playButtonFor(it)}
           ${restart}
@@ -2501,7 +2591,7 @@ function viewTitle(type, id) {
   // sólo se enlaza al director si tiene alguna película en la biblioteca (su página sale de ahí)
   const known = new Set(type === 'movie' ? allDirectors().map(d => d.key) : []);
   const credit = type === 'movie'
-    ? (m.directors?.length ? `<b>Dirección</b>${m.directors.map(d => known.has('p' + d.id) ? `<a class="credit-link" data-director="p${d.id}">${esc(d.name)}</a>` : esc(d.name)).join(', ')}` : '')
+    ? (m.directors?.length ? `<b>Dirección</b>${m.directors.map(d => known.has('p' + d.id) ? `<a class="credit-link" data-director="p${d.id}">${esc(d.name)}</a>` : esc(d.name)).join(', ')}` : '') + writersLine(m)
     : (m.creators ? `<b>Creada por</b>${esc(m.creators)}` : '') + (m.networks?.length ? `&nbsp;&nbsp;·&nbsp;&nbsp;<b>Cadena</b>${esc(m.networks.join(', '))}` : '');
   let body = '';
   if (m.cast?.length) {
@@ -3804,7 +3894,8 @@ function onScroll() {
 
 // ---------------------------------------------------------------- acciones
 async function play(itemId, episodeId, fromStart) {
-  const r = await window.api.play({ itemId, episodeId, fromStart: !!fromStart });
+  const tracks = episodeId ? null : tracksFor(itemId);
+  const r = await window.api.play({ itemId, episodeId, fromStart: !!fromStart, ...(tracks && { tracks }) });
   if (!r.ok) {
     if (r.error === 'mpv-missing') mpvHelp();
     else toast(r.error, 'error');
@@ -3894,7 +3985,8 @@ function editTags(id) {
   const miss = byId(id) ? null : missingOf(id);
   const it = byId(id) || (miss && { title: miss.title, tags: miss.tags, meta: null });
   if (!it) return;
-  let tags = [...(it.tags || [])];
+  // las automáticas (VOSE) no se editan: las pone y las quita el servidor
+  let tags = (it.tags || []).filter(t => !it.autoTags?.includes(t));
   // las que ya hay en otros títulos, las más usadas primero
   const used = new Map();
   for (const x of S.lib.items) for (const t of x.tags || []) used.set(t, (used.get(t) || 0) + 1);
@@ -4442,6 +4534,8 @@ document.addEventListener('click', async (e) => {
 
   const playEl = t.closest('[data-play]');
   if (playEl) { play(playEl.dataset.play, playEl.dataset.ep, playEl.dataset.fromStart); return; }
+  const trackEl = t.closest('[data-track-pick]');
+  if (trackEl) { pickTrack(trackEl.dataset.id, trackEl.dataset.kind, trackEl.dataset.v); return; }
 
   const actEl = t.closest('[data-actor]');
   if (actEl) { openActor(+actEl.dataset.actor || null, actEl.dataset.actorName); return; }
@@ -4551,6 +4645,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.sort) { Object.assign(S.filters[t.dataset.sort], { sort: t.value, shown: 0, seed: Math.random() }); render(); }
   else if ('filmoSort' in t.dataset) { S.filters.filmoSort = t.value; render(true); }
   else if ('yearSort' in t.dataset) { S.yearSort = t.value; render(true); }
+  else if (t.dataset.track) pickTrack(t.dataset.id, t.dataset.track, t.value);
   else if (t.dataset.seasonSelect) { S.season[t.dataset.seasonSelect] = +t.value; render(true); }
   else if (t.dataset.set) {
     const v = t.type === 'checkbox' ? t.checked : t.value;

@@ -182,6 +182,14 @@ class Player extends EventEmitter {
       const a = ['--{'];
       if (item.title) a.push(`--force-media-title=${item.title}`);
       if (item.start && item.start > 5) a.push(`--start=${Math.floor(item.start)}`);
+      // pistas elegidas en la ficha («i3»: la cuarta de subtítulos del archivo; «x0»: el primer subtítulo externo,
+      // que se pone al añadirlo en _addExternalSubs)
+      const tr = item.tracks;
+      if (tr) {
+        if (Number.isInteger(tr.audio) && tr.audio >= 0) a.push(`--aid=${tr.audio + 1}`);
+        if (tr.sub === 'off' || /^x\d+$/.test(tr.sub)) a.push('--sid=no');
+        else if (/^i\d+$/.test(tr.sub)) a.push(`--sid=${+tr.sub.slice(1) + 1}`);
+      }
       a.push(item.path, '--}');
       const add = a.reduce((n, x) => n + argLen(x), 0);
       if (fits.length && len + add > MAX_CMDLINE) break;
@@ -288,9 +296,10 @@ class Player extends EventEmitter {
     const audioIsPref = audioLang && prefTags.includes(String(audioLang).toLowerCase());
     const alreadyGood = subLang && prefTags.includes(String(subLang).toLowerCase());
     let selected = false;
-    for (const sub of item.subs) {
+    const chosen = item.tracks?.sub;
+    for (const [i, sub] of item.subs.entries()) {
       const isPref = sub.lang && sub.lang === st.subLang;
-      const want = isPref && !selected && !alreadyGood && mode !== 'off' && st.subLang !== 'none' && !(mode === 'foreign' && audioIsPref);
+      const want = chosen != null ? chosen === 'x' + i : isPref && !selected && !alreadyGood && mode !== 'off' && st.subLang !== 'none' && !(mode === 'foreign' && audioIsPref);
       this._cmd('sub-add', sub.path, want ? 'select' : 'auto', sub.title || path.basename(sub.path), sub.lang || '');
       if (want) selected = true;
     }

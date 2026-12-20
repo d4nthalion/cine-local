@@ -51,6 +51,14 @@ const requests = new Requests(DATA);
 // Wrapped: el resumen de lo visto por cada uno en la temporada (server/wrapped.js)
 const wrapped = new Wrapped(DATA, library);
 library.wrapped = wrapped;
+// idiomas de las pistas de cada película para la etiqueta «VOSE» (Library.indexTracks); con «old» el archivo no ha
+// cambiado y sólo se vuelven a mirar los subtítulos aparte
+library.probeTracks = async (it, old) => {
+  const t = old ? { audio: old.audio, subs: old.subs } : await media.trackLangs(it.path);
+  const ext = media.externalSubs({ path: it.path, item: it }, rootOf(it.path)).map(x => String(x.lang || '').toLowerCase());
+  return { ...t, ext };
+};
+setTimeout(() => library.indexTracks(), 30000);
 const lbUsers = new LetterboxdUsers(DATA, library);
 const access = new AccessLog(DATA, { months: +env.CINELOCAL_LOG_MONTHS || 12 });
 const introDb = new IntroDB({ fetch: globalThis.fetch, store: store(DATA, 'introdb.json', { entries: {} }), userAgent: `CineLocal-Server/${VERSION}` });

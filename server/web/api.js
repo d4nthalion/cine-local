@@ -64,6 +64,7 @@
       seen: id => post('/api/wrapped/seen', { id })
     },
     getItem: id => get('/api/item/' + encodeURIComponent(id)),
+    mediaInfo: id => get('/api/media/' + encodeURIComponent(id) + '/info'),
     scan: () => post('/api/scan'),
     refreshMeta: () => post('/api/meta/refresh'),
     getPerson: id => get('/api/person/' + encodeURIComponent(id)),
@@ -80,6 +81,8 @@
     // en la web se reproduce en el navegador (web/player.js) en vez de con mpv
     play: async q => {
       const r = await post('/api/play', q);
+      // pistas elegidas en la ficha de la película
+      if (r.ok && q.tracks && r.playlist[0]) r.playlist[0].tracks = q.tracks;
       if (r.ok) window.webPlayer.open(r.playlist, r.prefs, () => emit('player:closed', {}));
       return { ok: r.ok, error: r.error, web: true };
     },
