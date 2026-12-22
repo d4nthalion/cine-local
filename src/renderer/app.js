@@ -5051,7 +5051,8 @@ async function boot() {
   // pantalla vacía, con la cabecera sola
   try { await boot(); }
   catch (e) {
-    reportError('Arranque: ' + (e?.message || e), e?.stack);
+    // aún no se sabe quién es (S.me), así que no vale reportError: directamente (el servidor sabe de quién es la sesión)
+    window.api.logError?.({ where: `${WEB ? 'Web' : 'Escritorio'} · arranque`, message: String(e?.message || e).slice(0, 500), stack: String(e?.stack || '').slice(0, 3000) }).catch(() => {});
     $('#view').innerHTML = `<div class="page"><div class="empty"><h2>No se ha podido cargar CineLocal</h2>
       <p>${esc(/NetworkError|Failed to fetch|Load failed|network/i.test(errText(e)) ? 'No se ha podido conectar con el servidor' : errText(e).replace(/\.$/, ''))}. Puede que el servidor se esté reiniciando: prueba otra vez en unos segundos.</p>
       <button class="btn btn-primary" id="bootRetry">Reintentar</button></div></div>`;

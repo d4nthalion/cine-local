@@ -366,6 +366,9 @@ route('GET', '/api/library', (req, res, { user, q }) => {
     libCache.set(key, gz);
   }
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  // si la conexión se corta antes de mandarla entera, que quede apuntado (a alguien le llegaba vacía)
+  const t0 = Date.now();
+  res.on('close', () => { if (!res.writableFinished) console.warn(`Biblioteca cortada: ${user} · ${clientIp(req)} · ${gz.length} bytes · ${Date.now() - t0} ms`); });
   if (/gzip/.test(req.headers['accept-encoding'] || '')) { res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }); return res.end(gz); }
   res.writeHead(200, headers);
   res.end(zlib.gunzipSync(gz));

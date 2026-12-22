@@ -16,10 +16,25 @@
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
     });
     if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('Sesión caducada'); }
-    const data = await res.json().catch(() => null);
+    // una respuesta cortada a mitad (conexión que se cae, proxy) no se toma por vacía: antes la biblioteca salía
+    // sin nada, sin ningún aviso
+    let text;
+    try { text = await res.text(); } catch { throw new Error(CUT); }
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); }
+      catch { if (res.ok && /^\s*[[{]/.test(text)) throw new Error(`${CUT} (${Math.round(text.length / 1024)} KB)`); }
+    }
     if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
     return data;
   }
+  const CUT = 'La respuesta del servidor ha llegado incompleta';
+  // la biblioteca es lo más grande que se pide (unos MB): si llega cortada, otra vez antes de dar el error
+  const getLib = url => call('GET', url).catch(e => {
+    if (!e.message.startsWith(CUT)) throw e;
+    call('POST', '/api/log', { where: 'Web · biblioteca', message: e.message + '; se vuelve a pedir' }).catch(() => {});
+    return call('GET', url);
+  });
   const get = url => call('GET', url);
   const post = (url, body) => call('POST', url, body);
 
@@ -53,7 +68,7 @@
     getSettings: () => get('/api/settings'),
     setSettings: patch => post('/api/settings', patch),
     testKey: key => post('/api/tmdb/test', { key }),
-    getLibrary: () => get('/api/library?slim=1'),
+    getLibrary: () => getLib('/api/library?slim=1'),
     // Wrapped de la temporada (server/wrapped.js)
     wrapped: {
       list: () => get('/api/wrapped'),
