@@ -9,18 +9,36 @@
   const emit = (ev, data) => { for (const cb of listeners[ev] || []) try { cb(data); } catch (e) { console.error(e); } };
 
   async function call(method, url, body, expect) {
+    const t0 = performance.now();
     const res = await fetch(url, {
       method,
       credentials: 'same-origin',
       headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CineLocal': '1' },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
     });
+    const tHead = performance.now();
     if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('Sesión caducada'); }
     // una respuesta cortada a mitad o vacía (conexión que se cae, proxy, antivirus) no se toma por buena: antes la
     // biblioteca salía sin nada, sin ningún aviso. Lo que llegó, para el registro
-    let text = '';
-    const what = () => `${Math.round(text.length / 1024)} KB · ${res.headers.get('content-encoding') || 'sin comprimir'} · anunciados ${res.headers.get('content-length') || '?'} · HTTP ${res.status}`;
-    try { text = await res.text(); } catch (e) { throw new Error(`${CUT} (${e.message || e} · ${what()})`); }
+    // con «expect» (la biblioteca, unos MB) se va contando lo que llega y cuánto tarda, para saber si una conexión es
+    // lenta o se corta a mitad (KB ya descomprimidos; los «anunciados» son los comprimidos)
+    let text = '', got = 0;
+    const secs = t => ((t - t0) / 1000).toFixed(1);
+    const what = () => `${Math.round(got / 1024)} KB en ${secs(performance.now())} s (empezó a llegar a los ${secs(tHead)} s) · ${res.headers.get('content-encoding') || 'sin comprimir'} · anunciados ${res.headers.get('content-length') || '?'} · HTTP ${res.status}`;
+    try {
+      if (expect && res.body?.getReader) {
+        const reader = res.body.getReader(), dec = new TextDecoder(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          got += value.length;
+          parts.push(dec.decode(value, { stream: true }));
+        }
+        parts.push(dec.decode());
+        text = parts.join('');
+      } else { text = await res.text(); got = text.length; }
+    } catch (e) { throw new Error(`${CUT} (${e.message || e} · ${what()})`); }
+    if (expect && res.ok && performance.now() - t0 > 8000) call('POST', '/api/log', { where: 'Web · biblioteca', message: 'Ha tardado mucho: ' + what() }).catch(() => {});
     let data = null;
     if (text) {
       try { data = JSON.parse(text); }
