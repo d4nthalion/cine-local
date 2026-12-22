@@ -9,7 +9,7 @@ const { scanLibraries, hashId } = require('../src/main/scanner');
 const { TMDB } = require('../src/main/metadata');
 const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
-const { applyListOp, withWatchlist, WATCHLIST } = require('../src/main/lists');
+const { applyListOp, cleanEntry, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
 const { WatchHistory } = require('./history');
 const { Calendar } = require('./calendar');
@@ -144,6 +144,11 @@ class Library extends EventEmitter {
     // i18n: { idioma: { title, poster, backdrop } } en cada idioma de fichas en uso: cada uno la ve en el suyo (upLook)
     this.announcements = store(dataDir, 'announcements.json', { items: [] });
     this.annVer = 0;
+    // lo social (sólo con el permiso; Library.canSocial): recomendaciones de unos usuarios a otros
+    // { recs: [{ id, from, to: [nombres en minúsculas], entry: { key, tmdb, type, title, year, poster }, text, at }] }
+    // Las listas compartidas van en la propia lista de su dueño: list.share = { to: [nombres], edit, at: { [nombre]: ms } }
+    this.social = store(dataDir, 'social.json', { recs: [] });
+    this.socialVer = 0;
     this.visCache = new Map();
     // lo pone el servidor: a los administradores no se les limita nada
     this.isAdmin = () => false;
@@ -284,7 +289,7 @@ class Library extends EventEmitter {
    * Cambia lo que puede ver: mode 'all' (todo), 'except' (todo menos items) u 'only' (sólo items), y si puede entrar.
    * Lo que no se envía se queda como estaba.
    */
-  setRule(userName, { mode, items, blocked, mod, dl, tv, folders } = {}) {
+  setRule(userName, { mode, items, blocked, mod, dl, tv, social, folders } = {}) {
     const key = String(userName || '').toLowerCase().trim();
     if (!key) throw new Error('Falta el usuario');
     const r = { ...(this.rules.data.users[key] || {}) };
@@ -309,6 +314,8 @@ class Library extends EventEmitter {
     if (!r.mod) delete r.dl;
     // vincular una tele con su sesión (por defecto, no)
     if (tv !== undefined) { if (tv) r.tv = true; else delete r.tv; }
+    // lo social: compartir listas y recomendar (por defecto, no; sin él no ve nada de eso)
+    if (social !== undefined) { if (social) r.social = true; else delete r.social; this.socialVer++; }
     // las carpetas privadas que puede ver (las demás, no)
     if (Array.isArray(folders)) {
       for (const f of this.privateFolders()) {
@@ -318,7 +325,7 @@ class Library extends EventEmitter {
       }
     }
     if (!r.mode) r.items = r.items || [];
-    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl && !r.tv) delete this.rules.data.users[key];
+    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl && !r.tv && !r.social) delete this.rules.data.users[key];
     else this.rules.data.users[key] = r;
     this.rulesVer++;
     this.rules.save();
@@ -331,7 +338,7 @@ class Library extends EventEmitter {
     const key = String(userName).toLowerCase();
     const r = this.rules.data.users[key] || {};
     return {
-      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv,
+      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv, social: !!r.social,
       folders: this.privateFolders().filter(f => f.users.includes(key)).map(f => f.path), seenAt: this.rules.data.seen?.[key] || null
     };
   }
@@ -490,6 +497,17 @@ class Library extends EventEmitter {
     }
     // los avisos de los administradores, sólo a las apps que saben mostrarlos (las de antes los tomarían por títulos)
     if (announcements) out.push(...this.announcementsFor(userName));
+    // lo social: recomendaciones y listas compartidas con él (también sólo a las que saben mostrarlas)
+    if (announcements && this.canSocial(userName)) {
+      for (const r of this.recsFor(userName)) {
+        if (!(r.at > since)) continue;
+        out.push({ kind: 'rec', id: r.id, at: r.at, by: r.from, text: r.text, type: r.entry.type, tmdb: r.entry.tmdb || null, target: r.itemId,
+          title: (r.itemId && this.metaOf(r.itemId, lang)?.title) || r.entry.title, year: r.entry.year || null, poster: small(r.entry.poster) });
+      }
+      for (const l of this.sharedWith(userName)) {
+        if (l.at > since) out.push({ kind: 'share', id: l.owner + '/' + l.id, at: l.at, by: l.owner, title: l.name, year: null, poster: small(l.items.find(e => e.poster)?.poster) });
+      }
+    }
     const kept = out.filter(n => n.at > clearedAt && !cleared.has(n.kind + ':' + n.id));
     kept.sort((a, b) => b.at - a.at);
     return { items: kept.slice(0, 40), seenAt: prefs.notifSeenAt };
@@ -910,6 +928,8 @@ class Library extends EventEmitter {
       upcoming: this.upcomingFor(userName),
       // el último Wrapped publicado en el que sale (server/wrapped.js), con si ya lo ha abierto
       wrapped: this.wrapped?.mine(userName)[0] || null,
+      // lo social (sólo con el permiso): lo que le han recomendado y las listas que otros comparten con él
+      ...(this.canSocial(userName) && { social: { recs: this.recsFor(userName), shared: this.sharedWith(userName) } }),
       mpv: 'web',            // en la web no hace falta mpv: no mostrar el aviso
       hasKey: !!this.settings.data.tmdbKey,
       fetching: this.fetching
@@ -943,7 +963,7 @@ class Library extends EventEmitter {
 
   /** Cambia si cambia algo de lo que lleva su /api/library: la biblioteca, su idioma o sus datos */
   cacheKey(userName) {
-    return `${this.gen}|${this.langOf(userName)}|${this.user(userName).ver}|${this.rulesVer}|${this.annVer}`;
+    return `${this.gen}|${this.langOf(userName)}|${this.user(userName).ver}|${this.rulesVer}|${this.annVer}|${this.socialVer}`;
   }
 
   /** Títulos de la biblioteca con su ficha (para dar por conseguidas las peticiones) */
@@ -1515,9 +1535,145 @@ class Library extends EventEmitter {
   /** Listas propias del usuario (src/main/lists.js): create · rename · delete · toggle */
   listOp(userName, q) {
     const u = this.user(userName);
+    const shared = u.data.lists.find(l => l.id === q.id)?.share;
     u.data.lists = applyListOp(u.data.lists, q);
     u.save();
+    // una lista compartida que cambia (o se borra): a los demás se les pone al día
+    if (shared?.to?.length) { this.socialVer++; this.emit('social', shared.to); }
     return u.data.lists;
+  }
+
+  // ---------- lo social: listas compartidas y recomendaciones (sólo con el permiso) ----------
+  /** Si tiene lo social: los administradores siempre; los demás, si se lo ha dado uno */
+  canSocial(userName) {
+    if (!userName) return false;
+    if (this.isAdmin(userName)) return true;
+    const r = this.rules.data.users[String(userName).toLowerCase()];
+    return !!r?.social && !r.blocked;
+  }
+
+  /** Con quién puede compartir y a quién recomendar: los demás que también lo tienen */
+  socialPeople(userName) {
+    const me = String(userName).toLowerCase();
+    return this.knownUsers().map(n => n.toLowerCase()).filter((n, i, a) => n !== me && a.indexOf(n) === i && this.canSocial(n)).sort((a, b) => a.localeCompare(b, 'es'));
+  }
+
+  /** Sólo los nombres de la lista que pueden recibirlo (se ignoran los demás sin decir nada) */
+  socialTo(userName, to) {
+    const ok = new Set(this.socialPeople(userName));
+    return [...new Set((Array.isArray(to) ? to : []).map(n => String(n).toLowerCase().trim()))].filter(n => ok.has(n));
+  }
+
+  /** «movie:123» → id del título de la biblioteca (una vez por consulta; idOfTmdb recorre toda la biblioteca) */
+  tmdbIds() {
+    const out = new Map();
+    for (const it of this.library.data.items) { const t = this.metadata.data[it.id]?.tmdbId; if (t) out.set(`${it.type}:${t}`, it.id); }
+    return out;
+  }
+
+  /** El id de la biblioteca de una entrada de lista (por su ficha de TMDB o, sin ella, el suyo), o null */
+  entryId(e, ids = this.tmdbIds()) {
+    return (e.tmdb ? ids.get(`${e.type}:${e.tmdb}`) : e.id) || null;
+  }
+
+  /** El título de la biblioteca de una entrada, si lo tiene y lo puede ver (si no, se enseña su ficha de TMDB) */
+  socialItem(userName, e, ids) {
+    const id = this.entryId(e, ids);
+    return id && this.canSee(userName, id) ? id : null;
+  }
+
+  /** Lo que le han recomendado en los últimos 180 días, sin lo que ha quitado; lo más nuevo primero */
+  recsFor(userName) {
+    const me = String(userName).toLowerCase();
+    const hidden = new Set(this.user(userName).data.prefs?.recHidden || []);
+    const since = Date.now() - 180 * 864e5;
+    const ids = this.tmdbIds();
+    // las de un título sin ficha de TMDB (un vídeo de la biblioteca) que no puede ver, fuera: sólo se sabría su nombre
+    return this.social.data.recs.filter(r => r.at > since && r.to.includes(me) && !hidden.has(r.id))
+      .map(r => ({ id: r.id, from: r.from, text: r.text, at: r.at, entry: r.entry, itemId: this.socialItem(userName, r.entry, ids) }))
+      .filter(r => r.entry.tmdb || r.itemId);
+  }
+
+  /** Las listas que otros comparten con él (sin las que ha quitado), con sólo los títulos que puede ver */
+  sharedWith(userName) {
+    const me = String(userName).toLowerCase();
+    const hidden = new Set(this.user(userName).data.prefs?.sharedHidden || []);
+    const out = [];
+    const ids = this.tmdbIds();
+    for (const owner of this.socialPeople(userName)) {
+      for (const l of this.user(owner).data.lists || []) {
+        if (!l.share?.to?.includes(me) || hidden.has(owner + '/' + l.id)) continue;
+        const items = l.items.filter(e => { const id = this.entryId(e, ids); return !id || this.canSee(userName, id); });
+        out.push({ owner, id: l.id, name: l.name, items, edit: !!l.share.edit, at: l.share.at?.[me] || 0 });
+      }
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
+  /**
+   * recommend { to, entry, text } · rec-hide { id } · share { id, to, edit } (to vacío: deja de compartirla) ·
+   * shared-toggle { owner, id, entry } (en una lista compartida que se puede editar) · shared-leave { owner, id }
+   */
+  socialOp(userName, q = {}) {
+    if (!this.canSocial(userName)) throw Object.assign(new Error('No disponible'), { status: 404 });
+    const me = String(userName).toLowerCase();
+    const u = this.user(userName);
+    const prefs = u.data.prefs || (u.data.prefs = {});
+    const done = (to = []) => { this.socialVer++; if (to.length) this.emit('social', to); return { ok: true }; };
+    if (q.op === 'recommend') {
+      const to = this.socialTo(userName, q.to);
+      if (!to.length) throw new Error('Elige a quién se la recomiendas');
+      const r = { id: 'r' + crypto.randomBytes(6).toString('hex'), from: me, to, entry: cleanEntry(q.entry), text: String(q.text || '').trim().slice(0, 300), at: Date.now() };
+      // si ya se la había recomendado a alguno de ellos, la nueva sustituye a la de antes (no salen dos)
+      const recs = this.social.data.recs;
+      for (const old of recs) if (old.from === me && old.entry.key === r.entry.key) old.to = old.to.filter(n => !to.includes(n));
+      this.social.data.recs = recs.filter(x => x.to.length);
+      this.social.data.recs.unshift(r);
+      this.social.data.recs.splice(2000);
+      this.social.save();
+      this.emit('recommend', r);
+      return done(to);
+    }
+    if (q.op === 'rec-hide') {
+      prefs.recHidden = [...new Set([...(prefs.recHidden || []), String(q.id)])].slice(-1000);
+      u.save();
+      return done();
+    }
+    if (q.op === 'share') {
+      const l = u.data.lists.find(x => x.id === q.id);
+      if (!l) throw new Error('Esa lista ya no existe');
+      if (l.id === WATCHLIST) throw new Error('La Watchlist no se puede compartir');
+      const to = this.socialTo(userName, q.to);
+      const before = l.share?.to || [];
+      if (!to.length) delete l.share;
+      else {
+        const at = Object.fromEntries(to.map(n => [n, l.share?.at?.[n] || Date.now()]));
+        l.share = { to, edit: !!q.edit, at };
+      }
+      u.save();
+      const fresh = to.filter(n => !before.includes(n));
+      if (fresh.length) this.emit('share', { from: me, to: fresh, name: l.name });
+      return done([...new Set([...before, ...to])]);
+    }
+    if (q.op === 'shared-toggle' || q.op === 'shared-leave') {
+      const owner = String(q.owner || '').toLowerCase();
+      const ou = this.socialPeople(userName).includes(owner) ? this.user(owner) : null;
+      const l = ou?.data.lists.find(x => x.id === q.id);
+      if (!l?.share?.to?.includes(me)) throw new Error('Esa lista ya no está compartida contigo');
+      if (q.op === 'shared-leave') {
+        prefs.sharedHidden = [...new Set([...(prefs.sharedHidden || []), owner + '/' + l.id])];
+        u.save();
+        return done();
+      }
+      if (!l.share.edit) throw new Error('Esa lista sólo se puede ver');
+      // lo que hay en la lista y él no ve (carpetas privadas) no le sale: tampoco lo puede quitar sin saberlo
+      const e = cleanEntry(q.entry), had = l.items.find(x => x.key === e.key);
+      if (had) { const id = this.entryId(had); if (id && !this.canSee(userName, id)) throw new Error('Ese título no lo puedes cambiar en esta lista'); }
+      ou.data.lists = applyListOp(ou.data.lists, { op: 'toggle', id: l.id, entry: q.entry });
+      ou.save();
+      return done([owner, ...l.share.to.filter(n => n !== me)]);
+    }
+    throw new Error('Operación no válida');
   }
 
   /** «Mi lista» de las apps de antes de la Watchlist: añade o quita el título de la Watchlist */

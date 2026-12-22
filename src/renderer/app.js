@@ -10,6 +10,8 @@ const I = {
   info: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm1 7v6h-2v-6zm0-4v2h-2V7z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M13 5v6h6v2h-6v6h-2v-6H5v-2h6V5z"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z"/></svg>',
+  send: '<svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M18 16.1c-.8 0-1.5.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2c.5.5 1.2.8 2 .8a3 3 0 1 0-3-3c0 .2 0 .5.1.7L8 9.8A3 3 0 0 0 6 9a3 3 0 1 0 2 5.2l7.1 4.2c-.1.2-.1.4-.1.6a2.9 2.9 0 1 0 3-2.9z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 17.3 6.2 3.7-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>',
@@ -703,6 +705,7 @@ function viewHome() {
   if (typeof wrappedBanner === 'function') rows += wrappedBanner();
   rows += row('Continuar viendo', cont.map(wideCard).join(''), 'cont');
   rows += row('Añadido recientemente', recent.map(card).join(''), 'recent');
+  rows += recsRow();
   // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
   const soon = S.lib.upcoming || [];
   if (soon.length) rows += row('Próximamente', soon.map(upcomingCard).join(''), 'soon');
@@ -1574,28 +1577,146 @@ function watchlistBody() {
 }
 
 /** Listas: la Watchlist, las propias y, con Letterboxd, su watchlist; una por pestaña */
+/** Todas las listas que se pueden abrir: la Watchlist, las tuyas y (con lo social) las que te comparten */
+function allLists() {
+  const shared = socialOn() ? sharedOf().map(l => ({ ...l, id: sharedTab(l), shared: l })) : [];
+  return [watchlistOf(), ...listsOf(), ...shared];
+}
+const lbListOn = () => watchlistEntries().length > 0 || (!WEB && !!S.settings.lbUser);
+
+/** Collage de hasta 4 carátulas de una lista (las de lo que tienes, si no la guardada) */
+function listCollage(entries) {
+  const posters = [];
+  for (const e of entries) {
+    const it = e.it || ownedOf(e);
+    const p = it ? posterOf(it) : e.poster || e.f?.poster;
+    if (p) posters.push(p);
+    if (posters.length === 4) break;
+  }
+  return `<div class="lc-art n${posters.length}">${posters.map(p => `<img loading="lazy" src="${esc(imgSrc(p))}" alt="">`).join('')}${posters.length ? '' : I.film}</div>`;
+}
+
+function listTile(l) {
+  const badge = l.id === WL ? `<span class="lc-badge">${I.bookmark}Watchlist</span>`
+    : l.shared ? `<span class="lc-badge">${I.share}de ${esc(l.shared.owner)}${l.shared.edit ? ' · editable' : ''}</span>`
+    : socialOn() && l.share?.to?.length ? `<span class="lc-badge">${I.share}Compartida</span>` : '';
+  return `<button class="list-card" data-nav="list:${esc(l.id)}">${listCollage(l.items)}${badge}
+    <div class="lc-cap"><div class="t">${esc(l.name)}</div><div class="s">${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}</div></div></button>`;
+}
+
 function viewList() {
-  const lists = [watchlistOf(), ...listsOf()];
-  // en la web, la del servidor (la sube la app de escritorio o la exportación .zip); en el escritorio, también con el perfil conectado aunque aún esté vacía
-  const lbOn = watchlistEntries().length > 0 || (!WEB && !!S.settings.lbUser);
-  const tab = S.listTab === 'lb' && lbOn ? 'lb' : (lists.find(x => x.id === S.listTab) || lists[0]).id;
-  const l = lists.find(x => x.id === tab);
-  const tabs = `<div class="list-tabs">
-      ${lists.map(x => `<button class="gchip ${x.id === tab ? 'on' : ''}" data-list-tab="${esc(x.id)}">${x.id === WL ? I.bookmark : ''}${esc(x.name)} <span class="n">${x.items.length}</span></button>`).join('')}
-      ${lbOn ? `<button class="gchip ${tab === 'lb' ? 'on' : ''}" data-list-tab="lb"><span class="lb-logo sm"><i></i><i></i><i></i></span>Watchlist de Letterboxd <span class="n">${watchlistEntries().length}</span></button>` : ''}
-      <button class="gchip add" data-action="list-new">${I.plus}Nueva lista</button>
+  const id = S.route.id;
+  if (!id) {
+    // mosaico: tus listas (la Watchlist la primera), las que te comparten y la watchlist de Letterboxd
+    const shared = allLists().filter(l => l.shared);
+    const lb = lbListOn() ? watchlistEntries() : null;
+    const sec = (title, inner) => `<h2 class="section-title">${title}</h2><div class="list-grid">${inner}</div>`;
+    return `<div class="page"><div class="list-top"><h1 class="page-title">Listas</h1><button class="btn btn-accent btn-sm" data-action="list-new">${I.plus}Nueva lista</button></div>
+      ${sec('Tus listas', [watchlistOf(), ...listsOf()].map(listTile).join('') + `<button class="list-card add" data-action="list-new"><div class="lc-art">${I.plus}</div><div class="lc-cap"><div class="t">Nueva lista</div></div></button>`)}
+      ${shared.length ? sec('Compartidas contigo', shared.map(listTile).join('')) : ''}
+      ${lb ? sec('Letterboxd', `<button class="list-card" data-nav="list:lb">${listCollage(lb)}<span class="lc-badge"><span class="lb-logo sm"><i></i><i></i><i></i></span>Letterboxd</span>
+        <div class="lc-cap"><div class="t">Watchlist de Letterboxd</div><div class="s">${lb.length} ${lb.length === 1 ? 'título' : 'títulos'}</div></div></button>`) : ''}
     </div>`;
-  if (tab === 'lb') return `<div class="page"><h1 class="page-title">Listas</h1>${tabs}${watchlistBody()}</div>`;
+  }
+  const backBtn = `<button class="back-btn inline" data-action="back">${I.back}Listas</button>`;
+  if (id === 'lb' && lbListOn()) return `<div class="page">${backBtn}<h1 class="page-title">Watchlist de Letterboxd</h1>${watchlistBody()}</div>`;
+  const l = allLists().find(x => x.id === id);
+  if (!l) return `<div class="page">${backBtn}<div class="empty"><h2>Esta lista ya no está</h2><p>Puede que se haya borrado o que hayan dejado de compartirla contigo.</p></div></div>`;
   const owned = l.items.filter(ownedOf).length;
   const isWl = l.id === WL;
-  return `<div class="page"><h1 class="page-title">Listas</h1>${tabs}
-    <div class="list-head"><div><h2>${esc(l.name)}</h2><p>${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}${l.items.length ? ` · ${owned} en tu biblioteca` : ''}</p></div>
-      ${isWl ? '' : `<div class="list-actions"><button class="btn btn-ghost btn-sm" data-action="list-rename" data-list="${esc(l.id)}">Renombrar</button>
+  return `<div class="page">${backBtn}
+    <div class="list-head"><div><h1 class="page-title">${esc(l.name)}</h1><p>${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}${l.items.length ? ` · ${owned} en tu biblioteca` : ''}${l.shared
+        ? ` · lista de <b>${esc(l.shared.owner)}</b> · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
+        : socialOn() && l.share?.to?.length ? ` · compartida con ${esc(l.share.to.join(', '))}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''}</p></div>
+      ${l.shared ? `<div class="list-actions"><button class="btn btn-ghost btn-sm" data-action="shared-leave" data-tab="${esc(l.id)}">Quitar de mis listas</button></div>`
+      : isWl ? '' : `<div class="list-actions">${socialOn() ? `<button class="btn btn-ghost btn-sm" data-action="list-share" data-list="${esc(l.id)}">${I.share}Compartir</button>` : ''}<button class="btn btn-ghost btn-sm" data-action="list-rename" data-list="${esc(l.id)}">Renombrar</button>
       <button class="btn btn-ghost btn-sm" data-action="list-delete" data-list="${esc(l.id)}">Eliminar</button></div>`}</div>
     ${l.items.length ? `<div class="grid filmo">${l.items.map(listEntryCard).join('')}</div>`
+      : l.shared ? `<div class="empty"><div class="big-ico">${I.share}</div><h2>Lista vacía</h2><p>${l.shared.edit ? 'Pulsa + en una película o serie y elige esta lista para añadirla.' : `Aún no tiene títulos; cuando ${esc(l.shared.owner)} añada alguno, saldrá aquí.`}</p></div>`
       : isWl ? `<div class="empty"><div class="big-ico">${I.bookmark}</div><h2>Tu Watchlist está vacía</h2><p>Pulsa «Watchlist» en cualquier película o serie, también en las que no tienes (en la filmografía de un director o al buscar), para apuntarla aquí.</p></div>`
       : `<div class="empty"><div class="big-ico">${I.plus}</div><h2>Lista vacía</h2><p>Pulsa + en una película o serie, o «Guardar en lista» en una película que no tengas (en la filmografía de un director o al buscar), y elige esta lista.</p></div>`}
   </div>`;
+}
+
+// ---------------------------------------------------------------- lo social (sólo con el permiso)
+// Recomendar un título a otros y compartir listas (solo para ver o para hacerlas entre varios). Quien no tiene el
+// permiso no ve nada de esto: el servidor no manda S.lib.social ni S.me.social, y no hay botones ni pestañas.
+const socialOn = () => !!S.me?.social && !!S.lib.social;
+const recsOf = () => S.lib.social?.recs || [];
+const sharedOf = () => S.lib.social?.shared || [];
+const sharedTab = l => `s:${l.owner}/${l.id}`;
+/** Quién le ha recomendado este título (por su clave de lista), lo más nuevo primero */
+const recsFor = key => recsOf().filter(r => r.entry.key === key);
+
+async function socialOp(q) {
+  try { await window.api.social.op(q); }
+  catch (e) { toast(errText(e), 'error'); return false; }
+  setLib(await window.api.getLibrary());
+  render(true);
+  return true;
+}
+
+/** Ventana para elegir personas (las que tienen lo social), con lo que añada «extra» debajo */
+async function pickPeople({ title, sub, chosen = [], extra = '', button }) {
+  let people;
+  try { people = (await window.api.social.people()).people; }
+  catch (e) { toast(errText(e), 'error'); return null; }
+  if (!people.length) { toast('Nadie más tiene esto activado todavía', 'error'); return null; }
+  return new Promise(resolve => {
+    const m = modal(`<div class="modal-head"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
+      <div class="modal-list social-people">${people.map(n => `<label class="lp-row"><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}><span class="user-av">${esc(n[0].toUpperCase())}</span><span class="lp-name">${esc(n)}</span></label>`).join('')}</div>
+      ${extra}
+      <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pp="cancel">Cancelar</button><button class="btn btn-accent btn-sm" data-pp="ok">${esc(button)}</button></div>`);
+    let settled = false;
+    const done = v => { if (settled) return; settled = true; const to = v ? [...m.querySelectorAll('.social-people input:checked')].map(i => i.value) : null; const vals = v ? Object.fromEntries([...m.querySelectorAll('[data-pp-val]')].map(i => [i.id, i.type === 'checkbox' ? i.checked : i.value])) : null; closeModal(); resolve(v ? { to, vals } : null); };
+    m.addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b) done(b.dataset.pp === 'ok'); });
+    m.parentElement.addEventListener('mousedown', e => { if (e.target === m.parentElement) { settled = true; resolve(null); } });
+  });
+}
+
+async function recommend(entry) {
+  const r = await pickPeople({ title: 'Recomendar', sub: `${entry.title}${entry.year ? ` (${entry.year})` : ''}`, button: 'Recomendar',
+    extra: '<div class="social-note"><textarea class="input" id="recText" data-pp-val maxlength="300" rows="2" placeholder="Un mensaje (opcional)"></textarea></div>' });
+  if (!r) return;
+  if (!r.to.length) return toast('Elige a quién se la recomiendas', 'error');
+  if (await socialOp({ op: 'recommend', to: r.to, entry, text: r.vals.recText || '' })) toast(`Recomendada a ${r.to.join(', ')}`, 'ok');
+}
+
+async function shareList(l) {
+  const r = await pickPeople({ title: 'Compartir lista', sub: l.name, chosen: l.share?.to || [], button: 'Guardar',
+    extra: `<div class="set-row social-edit"><div class="lbl"><div class="t">Pueden añadir y quitar títulos</div><div class="d">Si no, sólo la ven.</div></div>
+      <div class="ctl"><label class="switch"><input type="checkbox" id="shareEdit" data-pp-val ${l.share?.edit ? 'checked' : ''}><span></span></label></div></div>` });
+  if (!r) return;
+  if (await socialOp({ op: 'share', id: l.id, to: r.to, edit: !!r.vals.shareEdit })) toast(r.to.length ? `Compartida con ${r.to.join(', ')}` : 'Ya no está compartida', 'ok');
+}
+
+/** «ana te la recomienda: …», en la ficha, con la opción de quitarla de «Te han recomendado» */
+function recLine(key) {
+  const rs = socialOn() ? recsFor(key) : [];
+  if (!rs.length) return '';
+  return `<div class="rec-line">${I.send}<span>${rs.map(r => `<b>${esc(r.from)}</b> te la recomienda${r.text ? `: «${esc(r.text)}»` : ''}`).join(' · ')}</span>
+    <button class="link-btn" data-action="rec-hide" data-ids="${esc(rs.map(r => r.id).join(','))}">Quitar</button></div>`;
+}
+
+/** Fila «Te han recomendado» de Inicio: lo que aún no has visto, una vez cada título, con quién te lo recomienda */
+function recsRow() {
+  if (!socialOn()) return '';
+  const seen = new Set();
+  const cards = [];
+  for (const r of recsOf()) {
+    if (seen.has(r.entry.key)) continue;
+    seen.add(r.entry.key);
+    const it = r.itemId && byId(r.itemId);
+    const from = [...new Set(recsFor(r.entry.key).map(x => x.from))].join(', ');
+    if (it) {
+      if (it.type === 'movie' ? prog(it.path)?.watched : it.episodes.every(e => epSeen(it, e))) continue;
+      cards.push(card(it, `De ${from}`));
+    } else {
+      const e = r.entry;
+      cards.push(missingCard({ id: e.type === 'movie' ? e.tmdb : null, title: e.title, year: e.year, poster: e.poster }, { sub: `De ${from}`, entry: e }));
+    }
+  }
+  return cards.length ? row('Te han recomendado', cards.slice(0, 30).join(''), 'recs') : '';
 }
 
 // ---------------------------------------------------------------- elegir listas para un título
@@ -1621,6 +1742,7 @@ function paintListPicker() {
   const it = itemId ? byId(itemId) : null;
   const keys = it ? itemKeys(it) : [entry.key];
   box.innerHTML = [watchlistOf(), ...listsOf()].map(l => row(l.items.some(x => keys.includes(x.key)), `data-action="pick-list" data-list="${esc(l.id)}"`, l.name, l.items.length)).join('')
+    + (socialOn() ? sharedOf().filter(l => l.edit).map(l => row(l.items.some(x => keys.includes(x.key)), `data-action="pick-shared" data-tab="${esc(sharedTab(l))}"`, `${l.name} · de ${l.owner}`, l.items.length)).join('') : '')
     + (!listsOf().length ? '<p class="filmo-note">Para crear una lista, escribe un nombre abajo y pulsa Crear.</p>' : '');
 }
 
@@ -1867,7 +1989,7 @@ const ACCESS_KIND = {
   login: 'Inicio de sesión', 'login-failed': 'Intento fallido', logout: 'Cierre de sesión',
   open: 'Abrir reproductor', watched: 'Marcado como visto', unwatched: 'Marcado como no visto',
   'fav-add': 'Añadido a la Watchlist', 'fav-remove': 'Quitado de la Watchlist',
-  'list-create': 'Lista creada', 'list-rename': 'Lista renombrada', 'list-delete': 'Lista borrada', 'list-add': 'Añadido a una lista', 'list-remove': 'Quitado de una lista',
+  'list-create': 'Lista creada', 'list-rename': 'Lista renombrada', 'list-delete': 'Lista borrada', 'list-add': 'Añadido a una lista', 'list-remove': 'Quitado de una lista', 'rec-send': 'Recomendación', 'list-share': 'Lista compartida', 'shared-edit': 'Cambio en una lista compartida', 'shared-leave': 'Lista compartida quitada',
   'collection-create': 'Colección creada', 'collection-update': 'Colección cambiada', 'collection-delete': 'Colección borrada',
   'request-create': 'Petición', 'request-cancel': 'Petición cancelada', 'request-resolve': 'Petición resuelta', 'request-remove': 'Petición borrada',
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
@@ -2036,7 +2158,7 @@ async function loadUser(name) {
   } catch (e) { S.userEdit = { name, error: errText(e) }; }
   if (S.route.name === 'user') render(true);
 }
-const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), !!e.tv, [...(e.folders || [])].sort()]);
+const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), !!e.tv, !!e.social, [...(e.folders || [])].sort()]);
 const userDirty = e => userSnap(e) !== e.saved;
 
 const ACCESS_MODES = [
@@ -2085,6 +2207,9 @@ function viewUser(name) {
     <div class="set-row"><div class="lbl"><div class="t">Puede vincular una tele</div>
       <div class="d">Le sale <b>Vincular una tele</b> en Ajustes para abrir CineLocal en una tele con su usuario escribiendo el código que sale en pantalla.</div></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="uaccTv" ${e.tv ? 'checked' : ''}><span></span></label></div></div>
+    <div class="set-row"><div class="lbl"><div class="t">Puede compartir listas y recomendar</div>
+      <div class="d">Le salen <b>Recomendar</b> en las fichas, <b>Compartir</b> en sus listas y <b>Te han recomendado</b> en Inicio, con los demás que también lo tienen. Sin esto no ve nada de ello.</div></div>
+      <div class="ctl"><label class="switch"><input type="checkbox" id="uaccSocial" ${e.social ? 'checked' : ''}><span></span></label></div></div>
     ${(S.users.sources || []).length ? `<h2 class="coll-sec">Permisos</h2>
     ${S.users.sources.map(s => `<div class="set-row"><div class="lbl"><div class="t">Moderador de ${esc(s.label)}</div>
       <div class="d">Puede corregir las coincidencias con TMDB y cambiar las carátulas de las películas y series de ese NAS.</div></div>
@@ -2122,7 +2247,7 @@ async function saveUserAccess() {
   if (!e) return;
   try {
     // con «Todo» la selección se queda guardada en el servidor, por si se vuelve a limitar
-    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, tv: !!e.tv, folders: e.folders });
+    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, tv: !!e.tv, social: !!e.social, folders: e.folders });
     S.userEdit = { ...e, ...r, items: [...r.items], mod: [...(r.mod || [])], folders: [...(r.folders || [])] };
     S.userEdit.saved = userSnap(S.userEdit);
     toast(`${e.name}: ${r.blocked ? 'sin acceso' : accessSummary({ ...r, count: r.items.length }).toLowerCase()}`, 'ok');
@@ -2531,12 +2656,14 @@ function viewDetail(id) {
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
         ${lbLine(lbOf(it))}
+        ${recLine(entryOf(it).key)}
         ${tracksHTML(it)}
         <div class="actions">
           ${playButtonFor(it)}
           ${restart}
           <button class="round-btn ${wl ? 'on' : ''}" title="${wl ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist'}" data-action="wl-toggle" data-id="${it.id}">${wl ? I.bookmarkOn : I.bookmark}</button>
           <button class="round-btn ${saved ? 'on' : ''}" title="Guardar en una lista" data-action="lists-pick" data-id="${it.id}">${saved ? I.check : I.plus}</button>
+          ${socialOn() ? `<button class="round-btn" title="Recomendar" data-action="recommend" data-id="${it.id}">${I.send}</button>` : ''}
           ${it.type === 'movie' ? downloadLink(it.id, it.size, 'round-btn') : ''}
           ${m.trailer ? `<button class="round-btn" title="Ver tráiler" data-action="trailer" data-url="${esc(m.trailer)}">${I.yt}</button>` : ''}
           <div class="menu-wrap">
@@ -2622,11 +2749,13 @@ function viewTitle(type, id) {
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
         ${lbLine(lb)}
+        ${recLine(e.key)}
         <div class="actions">
           ${hasRequests() ? (req ? `<button class="btn btn-ghost" data-nav="requests">${I.check}${req.status === 'pending' ? 'Pedida' : REQ_STATUS[req.status]}</button>`
             : `<button class="btn btn-primary" data-action="request" data-entry="${esc(JSON.stringify(e))}">${I.download}Pedir</button>`) : ''}
           <button class="round-btn ${inWatchlist(e.key) ? 'on' : ''}" title="${inWatchlist(e.key) ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist'}" data-action="wl-toggle" data-entry="${esc(JSON.stringify(e))}">${inWatchlist(e.key) ? I.bookmarkOn : I.bookmark}</button>
           <button class="round-btn ${saved ? 'on' : ''}" title="Guardar en una lista" data-action="lists-pick" data-entry="${esc(JSON.stringify(e))}">${saved ? I.check : I.plus}</button>
+          ${socialOn() ? `<button class="round-btn" title="Recomendar" data-action="recommend" data-entry="${esc(JSON.stringify(e))}">${I.send}</button>` : ''}
           ${m.trailer ? `<button class="round-btn" title="Ver tráiler" data-action="trailer" data-url="${esc(m.trailer)}">${I.yt}</button>` : ''}
           ${emuleOn() ? `<button class="round-btn" title="Buscar en aMule" ${emuleFindAttrs(m.title, m.originalTitle, e)}>${I.download}</button>` : ''}
           ${isAdmin() && type === 'movie' ? (soon ? `<button class="round-btn on" title="Anunciada: llegará${soon.date ? ' el ' + esc(fmtDay(soon.date, true)) : ''} (se quita en Administración › Avisos)" data-nav="announce">${I.bell}</button>`
@@ -3795,7 +3924,7 @@ function pathFor(r) {
     case 'title': return `/${TYPE_SEG[r.type] || 'peliculas'}/tmdb/${r.id}`;
     case 'director': { const d = allDirectors().find(x => x.key === r.id); return `/directores/${e(r.id)}${d ? '/' + slug(d.name) : ''}`; }
     case 'actor': { const n = S.people[r.id]?.name || r.who; return `/reparto/${r.id}${n ? '/' + slug(n) : ''}`; }
-    case 'list': return '/listas';
+    case 'list': return r.id ? '/listas/' + e(r.id) : '/listas';
     case 'watchlist': return '/watchlist';
     case 'search': return '/buscar' + (r.q ? '?q=' + e(r.q) : '');
     case 'collections': return '/colecciones';
@@ -3833,13 +3962,15 @@ function routeFromPath(pathname, search) {
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
-  const simple = { listas: 'list', watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
+  if (a === 'listas') return b ? { name: 'list', id: b } : { name: 'list' };
+  const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
   return { name: simple || 'home' };
 }
 /** El título de la pestaña (y de cada paso en el historial del navegador) */
 function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && allDirectors().find(x => x.key === r.id), c = r.name === 'collection' && collById(r.id);
-  const name = it ? T(it) : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
+  const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
+  const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
@@ -3861,7 +3992,7 @@ if (WEB) window.addEventListener('popstate', e => {
 });
 
 function go(name, extra = {}) {
-  if (S.route.name === name && !extra.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (S.route.name === name && !extra.id && !S.route.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
   if (name === 'director' || name === 'actor') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
@@ -4304,8 +4435,9 @@ document.addEventListener('click', async (e) => {
   if (nav) {
     closeModal();
     // «Ver todo» de la fila de una lista: la página de Listas con esa pestaña
-    const [route, listId] = nav.dataset.nav.split(':');
-    if (route === 'list' && listId) S.listTab = listId;
+    const [route, ...rest] = nav.dataset.nav.split(':');
+    const listId = rest.join(':');   // las compartidas: «list:s:dueño/id»
+    if (route === 'list' && listId) { go('list', { id: listId }); return; }
     // Administración: la última pestaña que se abrió
     if (route === 'admin') { const tabs = adminTabList().map(x => x[0]); go(tabs.includes(S.adminTab) ? S.adminTab : tabs[0]); return; }
     if (route === 'videoclub') { openVideoclub(); return; }
@@ -4324,8 +4456,6 @@ document.addEventListener('click', async (e) => {
   const cal = t.closest('[data-cal], [data-cal-view], [data-cal-show], [data-cal-prov], [data-cal-week]');
   if (cal) { calAction(cal.dataset); return; }
 
-  const lt = t.closest('[data-list-tab]');
-  if (lt) { S.listTab = lt.dataset.listTab || null; render(true); return; }
   const rt = t.closest('[data-req-tab]');
   if (rt) { S.reqTab = rt.dataset.reqTab; render(true); return; }
   const at = t.closest('[data-access-type]');
@@ -4382,6 +4512,25 @@ document.addEventListener('click', async (e) => {
       const it = action.dataset.id ? byId(action.dataset.id) : null;
       toggleWatchlist(it ? entryIn(watchlistOf(), it) : JSON.parse(action.dataset.entry));
     }
+    else if (a === 'recommend') {
+      const it = action.dataset.id ? byId(action.dataset.id) : null;
+      recommend(it ? entryOf(it) : JSON.parse(action.dataset.entry));
+    }
+    else if (a === 'rec-hide') {
+      for (const id of action.dataset.ids.split(',')) await window.api.social.op({ op: 'rec-hide', id }).catch(() => {});
+      setLib(await window.api.getLibrary()); render(true);
+    }
+    else if (a === 'list-share') { const l = listsOf().find(x => x.id === action.dataset.list); if (l) shareList(l); }
+    else if (a === 'shared-leave') {
+      const l = sharedOf().find(x => sharedTab(x) === action.dataset.tab);
+      if (l && await confirmModal(`¿Quitar «${l.name}»?`, `Deja de salirte la lista de ${l.owner}. Si te la vuelve a compartir, no te saldrá; la lista sigue siendo suya.`, 'Quitar')
+        && await socialOp({ op: 'shared-leave', owner: l.owner, id: l.id })) back();
+    }
+    else if (a === 'pick-shared') {
+      const l = sharedOf().find(x => sharedTab(x) === action.dataset.tab);
+      const it = S.picker.itemId ? byId(S.picker.itemId) : null;
+      if (l && await socialOp({ op: 'shared-toggle', owner: l.owner, id: l.id, entry: it ? entryIn(l, it) : S.picker.entry })) paintListPicker();
+    }
     else if (a === 'lists-pick') {
       const it = action.dataset.id ? byId(action.dataset.id) : null;
       const entry = it ? entryOf(it) : JSON.parse(action.dataset.entry);
@@ -4398,7 +4547,7 @@ document.addEventListener('click', async (e) => {
     }
     else if (a === 'list-new') {
       const name = await askListName('Nueva lista');
-      if (name && await listOp({ op: 'create', name })) { S.listTab = listsOf()[listsOf().length - 1].id; render(true); }
+      if (name && await listOp({ op: 'create', name })) go('list', { id: listsOf()[listsOf().length - 1].id });
     }
     else if (a === 'list-rename') {
       const l = listsOf().find(x => x.id === action.dataset.list);
@@ -4408,7 +4557,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'list-delete') {
       const l = listsOf().find(x => x.id === action.dataset.list);
       if (l && await confirmModal(`¿Eliminar «${l.name}»?`, `Se borra la lista y sus ${l.items.length} títulos guardados en ella. Las películas y series de tu biblioteca no se tocan.`, 'Eliminar lista')
-        && await listOp({ op: 'delete', id: l.id })) { S.listTab = null; render(true); }
+        && await listOp({ op: 'delete', id: l.id })) back();
     }
     else if (a === 'upcoming') announceUpcoming(JSON.parse(action.dataset.entry));
     else if (a === 'request') {
@@ -4726,6 +4875,11 @@ document.addEventListener('change', (e) => {
     const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
     return;
   }
+  if (e.target.id === 'uaccSocial' && S.userEdit) {
+    S.userEdit.social = e.target.checked;
+    const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
+    return;
+  }
   if (e.target.id === 'uaccDl' && S.userEdit) {
     S.userEdit.dl = e.target.checked;
     const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
@@ -4828,6 +4982,8 @@ function notifText(n) {
     if (n.sub === 'upcoming') return n.arrived ? `Ya está en CineLocal: ${name}, que anunciamos` : `Próximamente en CineLocal: ${name} · ${upcomingWhen(n)}${n.text ? '. ' + n.text : ''}`;
     return `${n.title}${n.text ? ': ' + n.text : ''}`;
   }
+  if (n.kind === 'rec') return `${n.by} te recomienda ${name}${n.text ? ': ' + n.text : ''}`;
+  if (n.kind === 'share') return `${n.by} ha compartido contigo la lista «${n.title}»`;
   if (n.kind === 'watchlist') return `De tu watchlist: ${name} ya está en la biblioteca`;
   return `${n.type === 'series' ? 'Novedades en la biblioteca' : 'Nueva en la biblioteca'}: ${name}`;
 }
@@ -4884,6 +5040,8 @@ $('#notifPanel').addEventListener('click', e => {
     else if (n.sub === 'collection' && collById(n.target)) go('collection', { id: n.target });
     else { const entry = newsEntry(n); if (entry) showNews([entry]); }
   }
+  else if (n.kind === 'rec') { if (n.target && byId(n.target)) go('detail', { id: n.target }); else if (n.tmdb) go('title', { type: n.type || 'movie', id: n.tmdb }); }
+  else if (n.kind === 'share') go('list', { id: 's:' + n.id });
   else go('detail', { id: n.id });
 });
 document.addEventListener('click', () => { if (NOTIF.open) toggleNotifs(false); });

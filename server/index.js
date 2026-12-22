@@ -226,6 +226,8 @@ requests.on('resolved', r => {
 });
 // una película vista sale de su Watchlist: sus apps vuelven a pedir la biblioteca (lleva las listas)
 library.on('watchlist', name => sendTo(u => u.toLowerCase() === name, 'library:changed', () => ({})));
+// una recomendación o una lista compartida (o que cambia): a quien le toca se le vuelve a pedir la biblioteca
+library.on('social', names => { const to = new Set(names); sendTo(u => to.has(u.toLowerCase()), 'library:changed', () => ({})); });
 library.on('meta:progress', p => broadcast('meta:progress', p));
 library.on('toast', t => broadcast('toast', t));
 // títulos nuevos: a cada uno, sólo lo que puede ver (las carpetas privadas y los límites de cada usuario)
@@ -326,6 +328,8 @@ route('GET', '/api/me', (req, res, { user }) => json(res, 200, {
   downloads: amule.canUse(user),
   // vincular una tele: sólo a quien se lo da un administrador
   tvLink: library.canLinkTv(user),
+  // lo social (compartir listas, recomendar): sólo a quien se lo da un administrador; sin él no se enseña nada
+  social: library.canSocial(user),
   groups: auth.groupsActive() ? { admin: auth.adminGroup, user: auth.userGroup } : null
 }));
 
@@ -543,6 +547,18 @@ route('POST', '/api/lists', async (req, res, { user }) => {
   const after = library.user(user).data.lists.find(l => l.id === b.id);
   const what = b.op === 'toggle' ? (after?.items.some(x => x.key === b.entry?.key) ? 'list-add' : 'list-remove') : 'list-' + b.op;
   act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»` : null);
+});
+// lo social: con quién se puede compartir y las operaciones (Library.socialOp); sin el permiso, como si no existiera
+route('GET', '/api/social/people', (req, res, { user }) => {
+  if (!library.canSocial(user)) throw httpError(404, 'No encontrado');
+  json(res, 200, { people: library.socialPeople(user) });
+});
+route('POST', '/api/social', async (req, res, { user }) => {
+  const b = await readBody(req);
+  try { json(res, 200, library.socialOp(user, b)); }
+  catch (e) { throw e.status ? httpError(e.status, e.message) : httpError(400, e.message); }
+  const SOCIAL = { recommend: 'rec-send', share: 'list-share', 'shared-toggle': 'shared-edit', 'shared-leave': 'shared-leave' };
+  if (SOCIAL[b.op]) act(req, user, SOCIAL[b.op], b.entry?.title || b.name || null, b.to?.length ? 'Con ' + library.socialTo(user, b.to).join(', ') : b.owner ? 'Lista de ' + b.owner : null);
 });
 route('POST', '/api/continue/hide', async (req, res, { user }) => {
   const b = await readBody(req);
@@ -799,7 +815,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
   if (!name) throw httpError(400, 'Falta el usuario');
   if (auth.baseRole(name) === 'admin') throw httpError(400, 'A los administradores no se les puede limitar');
   const before = library.ruleView(name);
-  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, tv: b.tv, folders: b.folders }); }
+  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, tv: b.tv, social: b.social, folders: b.folders }); }
   catch (e) { throw httpError(400, e.message); }
   const after = library.ruleView(name);
   const MODES = { all: 'Ve todo', except: 'Todo menos lo elegido', only: 'Sólo lo elegido' };
@@ -808,6 +824,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
     : before.mod.join() !== after.mod.join() ? (after.mod.length ? 'Moderador de ' + after.mod.map(label).join(', ') : 'Ya no es moderador')
     : before.dl !== after.dl ? (after.dl ? 'Puede descargar con aMule en sus NAS' : 'Ya no puede descargar con aMule')
     : before.tv !== after.tv ? (after.tv ? 'Puede vincular una tele' : 'Ya no puede vincular una tele')
+    : before.social !== after.social ? (after.social ? 'Puede compartir listas y recomendar' : 'Ya no puede compartir listas ni recomendar')
     : `${MODES[after.mode]}${after.mode === 'all' ? '' : ` (${after.items.length} ${after.items.length === 1 ? 'título' : 'títulos'})`}`;
   act(req, user, 'user-access', name, detail);
   json(res, 200, { ...after, ...userRow(name), items: after.items });

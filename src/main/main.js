@@ -802,6 +802,14 @@ ipcMain.handle('log:error', (_e, e) => api().post('/api/log', e).catch(() => nul
 ipcMain.handle('collections:image', (_e, q) => api().post('/api/collections/image', q));
 ipcMain.handle('collections:op', (_e, q) => api().post('/api/collections', q));
 ipcMain.handle('collections:seen', () => api().post('/api/collections/seen', {}));
+// lo social (compartir listas, recomendar): sólo con CineLocal Server y con el permiso. Tras cada operación, la
+// biblioteca al día (lleva lo recomendado y las listas compartidas)
+ipcMain.handle('social:people', () => api().get('/api/social/people'));
+ipcMain.handle('social:op', async (_e, q) => {
+  const r = await api().post('/api/social', q);
+  await remoteFetch();
+  return r;
+});
 ipcMain.handle('lists:op', async (_e, q) => {
   const lists = await api().post('/api/lists', q);
   if (remoteView) remoteView.lists = lists;
