@@ -8,7 +8,7 @@
   };
   const emit = (ev, data) => { for (const cb of listeners[ev] || []) try { cb(data); } catch (e) { console.error(e); } };
 
-  async function call(method, url, body) {
+  async function call(method, url, body, expect) {
     const res = await fetch(url, {
       method,
       credentials: 'same-origin',
@@ -16,24 +16,27 @@
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
     });
     if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('Sesión caducada'); }
-    // una respuesta cortada a mitad (conexión que se cae, proxy) no se toma por vacía: antes la biblioteca salía
-    // sin nada, sin ningún aviso
-    let text;
-    try { text = await res.text(); } catch { throw new Error(CUT); }
+    // una respuesta cortada a mitad o vacía (conexión que se cae, proxy, antivirus) no se toma por buena: antes la
+    // biblioteca salía sin nada, sin ningún aviso. Lo que llegó, para el registro
+    let text = '';
+    const what = () => `${Math.round(text.length / 1024)} KB · ${res.headers.get('content-encoding') || 'sin comprimir'} · anunciados ${res.headers.get('content-length') || '?'} · HTTP ${res.status}`;
+    try { text = await res.text(); } catch (e) { throw new Error(`${CUT} (${e.message || e} · ${what()})`); }
     let data = null;
     if (text) {
       try { data = JSON.parse(text); }
-      catch { if (res.ok && /^\s*[[{]/.test(text)) throw new Error(`${CUT} (${Math.round(text.length / 1024)} KB)`); }
+      catch { if (res.ok && /^\s*[[{]/.test(text)) throw new Error(`${CUT} (${what()})`); }
     }
     if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
+    if (expect && !expect(data)) throw new Error(`${CUT} (${text ? 'sin lo esperado' : 'vacía'} · ${what()})`);
     return data;
   }
   const CUT = 'La respuesta del servidor ha llegado incompleta';
-  // la biblioteca es lo más grande que se pide (unos MB): si llega cortada, otra vez antes de dar el error
-  const getLib = url => call('GET', url).catch(e => {
+  // la biblioteca es lo más grande que se pide (unos MB): si no llega entera, otra vez antes de dar el error
+  const isLib = d => Array.isArray(d?.items);
+  const getLib = url => call('GET', url, undefined, isLib).catch(e => {
     if (!e.message.startsWith(CUT)) throw e;
     call('POST', '/api/log', { where: 'Web · biblioteca', message: e.message + '; se vuelve a pedir' }).catch(() => {});
-    return call('GET', url);
+    return call('GET', url, undefined, isLib);
   });
   const get = url => call('GET', url);
   const post = (url, body) => call('POST', url, body);
@@ -51,7 +54,7 @@
   let libTimer = null;
   function reloadLibrary() {
     clearTimeout(libTimer);
-    libTimer = setTimeout(() => get('/api/library?slim=1').then(v => emit('library:updated', v)).catch(() => {}), 300);
+    libTimer = setTimeout(() => getLib('/api/library?slim=1').then(v => emit('library:updated', v)).catch(() => {}), 300);
   }
   connect();
 

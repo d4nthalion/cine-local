@@ -1458,7 +1458,7 @@ function banners() {
     out += `<div class="banner"><div class="txt"><b>Añade tu API key de TMDB</b> para ver carátulas, sinopsis, reparto y nombres de episodios. Es gratuita.</div>
       <button class="btn btn-accent btn-sm" data-nav="settings">Configurar</button></div>`;
   }
-  if (!S.lib.mpv) {
+  if (!WEB && !S.lib.mpv) {   // en la web no hace falta mpv (aunque llegue mal la biblioteca)
     out += `<div class="banner"><div class="txt"><b>Falta el reproductor mpv.</b> CineLocal lo usa para reproducir cualquier formato y elegir audio y subtítulos automáticamente.</div>
       <button class="btn btn-ghost btn-sm" data-action="mpv-help">Cómo instalarlo</button></div>`;
   }
