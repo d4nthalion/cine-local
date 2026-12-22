@@ -997,7 +997,9 @@ class Library extends EventEmitter {
 
   /**
    * Repasa en segundo plano, de una en una, las películas nuevas o cambiadas (tras cada escaneo y al arrancar).
-   * Los subtítulos aparte se vuelven a mirar siempre en las que no tienen nada en español en el archivo.
+   * Los subtítulos aparte de las que no tienen nada en español en el archivo se vuelven a mirar una vez al día:
+   * buscarlos recorre la carpeta «Subtítulos» entera y es síncrono (cientos de películas bloqueaban el servidor
+   * casi un minuto en cada arranque). Entre película y película se para un poco, para que siga atendiendo.
    */
   async indexTracks() {
     if (!this.probeTracks) return;
@@ -1012,13 +1014,14 @@ class Library extends EventEmitter {
         const key = `${it.path}:${it.size}`;
         const old = this.tracks.data[it.id];
         const fresh = old?.key === key;
-        if (fresh && (old.audio.some(isSpanish) || old.subs.some(isSpanish))) continue;
+        if (fresh && (old.audio.some(isSpanish) || old.subs.some(isSpanish) || Date.now() - (old.extAt || 0) < 864e5)) continue;
         const was = this.isVose(it);
         try {
           const t = await this.probeTracks(it, fresh ? old : null);
-          this.tracks.data[it.id] = { key, ...t };
+          this.tracks.data[it.id] = { key, ...t, extAt: Date.now() };
           this.tracks.save();
         } catch {}   // archivo que no se puede leer ahora: en el próximo repaso
+        await new Promise(r => setTimeout(r, 150));
         if (this.isVose(it) !== was && ++changed % 50 === 0) this.emit('library');
       }
     } finally {

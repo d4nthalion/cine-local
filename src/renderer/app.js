@@ -5047,5 +5047,14 @@ async function boot() {
     S.session = await window.api.session.get();
     if (!S.session.loggedIn) { showLogin(); return; }
   }
-  await boot();
+  // si no llega la biblioteca (servidor reiniciándose u ocupado, conexión cortada), avisarlo en vez de dejar la
+  // pantalla vacía, con la cabecera sola
+  try { await boot(); }
+  catch (e) {
+    reportError('Arranque: ' + (e?.message || e), e?.stack);
+    $('#view').innerHTML = `<div class="page"><div class="empty"><h2>No se ha podido cargar CineLocal</h2>
+      <p>${esc(/NetworkError|Failed to fetch|Load failed|network/i.test(errText(e)) ? 'No se ha podido conectar con el servidor' : errText(e).replace(/\.$/, ''))}. Puede que el servidor se esté reiniciando: prueba otra vez en unos segundos.</p>
+      <button class="btn btn-primary" id="bootRetry">Reintentar</button></div></div>`;
+    $('#bootRetry').addEventListener('click', () => location.reload());
+  }
 })();
