@@ -815,6 +815,11 @@ ipcMain.handle('lists:op', async (_e, q) => {
   if (remoteView) remoteView.lists = lists;
   return lists;
 });
+ipcMain.handle('lists:image', async (_e, q) => {
+  const lists = await api().post('/api/lists/image', q);
+  if (remoteView) remoteView.lists = lists;
+  return lists;
+});
 ipcMain.handle('continue:hide', async (_e, q) => {
   const h = await api().post('/api/continue/hide', q);
   if (remoteView) remoteView.contHidden = h;

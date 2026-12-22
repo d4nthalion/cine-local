@@ -1108,19 +1108,25 @@ function viewCollectionEdit() {
           <button class="icon-btn sm" title="Después" data-coll-move="${i}:1" ${i === e.items.length - 1 ? 'disabled' : ''}>${I.right}</button>
           <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>`}
     </div>`;
+  const L = e.list, what = L ? 'lista' : 'colección';
+  // de una lista compartida sólo se cambian los títulos; de la Watchlist, todo menos el nombre
+  const full = !L?.shared;
+  const heading = L?.shared ? `${esc(e.name)} <span class="coll-by">· lista de ${esc(L.shared.owner)}</span>`
+    : e.id ? (L?.wl ? 'Editar Watchlist' : e.ranked ? 'Editar top' : `Editar ${what}`) : e.ranked ? 'Nuevo top' : L ? 'Nueva lista' : 'Nueva colección';
   return `<div class="page coll-edit">
     <button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Volver</button>
-    <h1 class="page-title">${e.id ? (e.ranked ? 'Editar top' : 'Editar colección') : e.ranked ? 'Nuevo top' : 'Nueva colección'}</h1>
-    <div class="cal-seg coll-type"><button class="${e.ranked ? '' : 'on'}" data-coll-ranked="0">Colección</button><button class="${e.ranked ? 'on' : ''}" data-coll-ranked="1">Top (ranking)</button></div>
+    <h1 class="page-title">${heading}</h1>
+    ${full ? `<div class="cal-seg coll-type"><button class="${e.ranked ? '' : 'on'}" data-coll-ranked="0">${L ? 'Lista' : 'Colección'}</button><button class="${e.ranked ? 'on' : ''}" data-coll-ranked="1">Top (ranking)</button></div>
     <p class="req-intro coll-type-hint">${e.ranked ? 'Un ranking: cada título lleva su puesto, del 1 en adelante. Ordénalos arrastrándolos o con las flechas.' : 'Una selección de títulos, en el orden que elijas.'}</p>
     <div class="coll-form">
-      <label>Nombre<input class="input" id="collName" maxlength="80" value="${esc(e.name)}" placeholder="Por ejemplo: Terror de los 80"></label>
+      ${L?.wl ? '' : `<label>Nombre<input class="input" id="collName" maxlength="${L ? 60 : 80}" value="${esc(e.name)}" placeholder="${L ? 'Por ejemplo: Para ver en Navidad' : 'Por ejemplo: Terror de los 80'}"></label>`}
       <label><div>Descripción <span>(opcional)</span></div><textarea class="input" id="collDesc" maxlength="600" rows="3" placeholder="De qué va, por qué verlas…">${esc(e.description)}</textarea></label>
     </div>
-    ${collImagePicker(e)}
-    <h2 class="coll-sec">En la colección <span class="count">${e.items.length}</span></h2>
+    ${collImagePicker(e)}` : ''}
+    <h2 class="coll-sec">En la ${what} <span class="count">${e.items.length}</span></h2>
     ${e.items.length ? (e.ranked ? `<div class="rank-list">${e.items.map(editItem).filter(Boolean).map((it, i) => row(it, i)).join('')}</div>`
-      : `<div class="coll-picks">${e.items.map(editItem).filter(Boolean).map((it, i) => mini(it, i)).join('')}</div>`) : '<p class="req-intro">Busca abajo y añade al menos dos títulos. Saldrán en este orden.</p>'}
+      : `<div class="coll-picks">${e.items.map(editItem).filter(Boolean).map((it, i) => mini(it, i)).join('')}</div>`)
+      : `<p class="req-intro">${L ? 'Busca abajo y añade los títulos que quieras.' : 'Busca abajo y añade al menos dos títulos.'} Saldrán en este orden.</p>`}
     <h2 class="coll-sec">Añadir títulos</h2>
     <input class="input coll-search" id="collSearch" placeholder="Busca películas o series, de la biblioteca o de TMDB" value="${esc(e.q || '')}">
     ${found.length ? `<div class="coll-picks">${found.map(it => mini(it)).join('')}</div>` : q.length >= 2 ? '<p class="coll-hint">Nada en la biblioteca con ese nombre.</p>' : ''}
@@ -1128,7 +1134,7 @@ function viewCollectionEdit() {
       ${tmdbFound.length ? `<div class="coll-picks">${tmdbFound.map(r => mini({ ...r, id: r.key, missing: true })).join('')}</div>`
         : `<p class="coll-hint">${e.tmdb?.q === e.q ? (e.tmdb.error ? esc(e.tmdb.error) : 'Nada más en TMDB con ese nombre.') : 'Buscando…'}</p>`}` : ''}
     <div class="coll-save"><button class="btn btn-ghost" data-action="back">Cancelar</button>
-      <button class="btn btn-accent" data-action="coll-save" ${e.items.length < 2 || !e.name.trim() ? 'disabled' : ''}>${e.id ? 'Guardar cambios' : e.ranked ? 'Crear top' : 'Crear colección'}</button></div>
+      <button class="btn btn-accent" data-action="${L ? 'list-save' : 'coll-save'}" ${collCanSave(e) ? '' : 'disabled'}>${e.id ? 'Guardar cambios' : e.ranked ? 'Crear top' : `Crear ${what}`}</button></div>
   </div>`;
 }
 /** Un título del editor de colecciones: el de la biblioteca o, si aún no está, lo que se sabe de él por TMDB */
@@ -1151,7 +1157,7 @@ async function searchCollTmdb() {
   } catch (err) { error = errText(err); }
   if (S.collEdit !== e || e.q !== asked) return;
   e.tmdb = { q: asked, results, error: results.length ? null : error };
-  if (S.route.name === 'collection-edit') paintCollectionEdit();
+  if (['collection-edit', 'list-edit'].includes(S.route.name)) paintCollectionEdit();
 }
 
 /** Imagen subida al servidor (/api/collection-image/…): en el escritorio hace falta la dirección del servidor */
@@ -1169,11 +1175,11 @@ function collImagePicker(e) {
       ${url ? `<img loading="lazy" src="${esc(url === 'upload' ? e[kind + 'Data'] : imgSrc(wide ? url.replace('/w1280/', '/w300/') : url))}" alt="">` : '<span>Automática</span>'}</button>`;
   // la subida (pendiente de guardar, o la que ya tiene la colección) va la primera tras «Automática»
   const own = kind => [e[kind + 'Data'] ? 'upload' : null, /^\/api\/collection-image\//.test(e[kind + 'Saved'] || '') ? e[kind + 'Saved'] : null].filter(Boolean);
-  const upload = (kind, wide) => `<button class="coll-img coll-upload ${wide ? 'wide' : ''}" data-coll-upload="${kind}">${I.plus}<span>Subir imagen</span></button>`;
+  const upload = (kind, wide) => LOCAL() ? '' : `<button class="coll-img coll-upload ${wide ? 'wide' : ''}" data-coll-upload="${kind}">${I.plus}<span>Subir imagen</span></button>`;
   return `<h2 class="coll-sec">Imagen</h2>
     <div class="coll-imgs-h">Portada <span>· en la tarjeta</span></div>
     <div class="coll-imgs">${upload('poster')}${opt('poster', '')}${own('poster').map(u => opt('poster', u)).join('')}${posters.map(u => opt('poster', u)).join('')}</div>
-    <div class="coll-imgs-h">Fondo <span>· en su página y en el aviso de colección nueva</span></div>
+    <div class="coll-imgs-h">Fondo <span>· ${e.list ? 'en su página' : 'en su página y en el aviso de colección nueva'}</span></div>
     <div class="coll-imgs">${upload('backdrop', true)}${opt('backdrop', '', true)}${own('backdrop').map(u => opt('backdrop', u, true)).join('')}${backs.map(u => opt('backdrop', u, true)).join('')}</div>`;
 }
 
@@ -1393,7 +1399,7 @@ function showNews(list, onSeen = () => {}) {
 
 /** Lo nuevo desde la última vez: colecciones de otros y avisos emergentes de los administradores, una sola vez */
 function maybeCollectionNews() {
-  if (!S.lib.collectionsSeenAt || $('#modalRoot').innerHTML || ['collection-edit', 'announce'].includes(S.route.name)) return;
+  if (!S.lib.collectionsSeenAt || $('#modalRoot').innerHTML || ['collection-edit', 'list-edit', 'announce'].includes(S.route.name)) return;
   // el Wrapped recién publicado va antes que nada (una sola vez)
   if (typeof maybeWrappedTeaser === 'function' && maybeWrappedTeaser()) return;
   const me = (S.me?.user || '').toLowerCase();
@@ -1600,7 +1606,8 @@ function listTile(l) {
   const badge = l.id === WL ? `<span class="lc-badge">${I.bookmark}Watchlist</span>`
     : l.shared ? `<span class="lc-badge">${I.share}de ${esc(l.shared.owner)}${l.shared.edit ? ' · editable' : ''}</span>`
     : socialOn() && l.share?.to?.length ? `<span class="lc-badge">${I.share}Compartida</span>` : '';
-  return `<button class="list-card" data-nav="list:${esc(l.id)}">${listCollage(l.items)}${badge}
+  const art = l.poster ? `<div class="lc-art n1"><img loading="lazy" src="${esc(imgSrc(l.poster))}" alt=""></div>` : listCollage(l.items);
+  return `<button class="list-card" data-nav="list:${esc(l.id)}">${art}${badge}${l.ranked ? '<span class="lc-top">Top</span>' : ''}
     <div class="lc-cap"><div class="t">${esc(l.name)}</div><div class="s">${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}</div></div></button>`;
 }
 
@@ -1618,24 +1625,109 @@ function viewList() {
         <div class="lc-cap"><div class="t">Watchlist de Letterboxd</div><div class="s">${lb.length} ${lb.length === 1 ? 'título' : 'títulos'}</div></div></button>`) : ''}
     </div>`;
   }
-  const backBtn = `<button class="back-btn inline" data-action="back">${I.back}Listas</button>`;
+  const backBtn = `<button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Listas</button>`;
   if (id === 'lb' && lbListOn()) return `<div class="page">${backBtn}<h1 class="page-title">Watchlist de Letterboxd</h1>${watchlistBody()}</div>`;
   const l = allLists().find(x => x.id === id);
   if (!l) return `<div class="page">${backBtn}<div class="empty"><h2>Esta lista ya no está</h2><p>Puede que se haya borrado o que hayan dejado de compartirla contigo.</p></div></div>`;
-  const owned = l.items.filter(ownedOf).length;
-  const isWl = l.id === WL;
-  return `<div class="page">${backBtn}
-    <div class="list-head"><div><h1 class="page-title">${esc(l.name)}</h1><p>${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}${l.items.length ? ` · ${owned} en tu biblioteca` : ''}${l.shared
-        ? ` · lista de <b>${esc(l.shared.owner)}</b> · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
-        : socialOn() && l.share?.to?.length ? ` · compartida con ${esc(l.share.to.join(', '))}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''}</p></div>
-      ${l.shared ? `<div class="list-actions"><button class="btn btn-ghost btn-sm" data-action="shared-leave" data-tab="${esc(l.id)}">Quitar de mis listas</button></div>`
-      : isWl ? '' : `<div class="list-actions">${socialOn() ? `<button class="btn btn-ghost btn-sm" data-action="list-share" data-list="${esc(l.id)}">${I.share}Compartir</button>` : ''}<button class="btn btn-ghost btn-sm" data-action="list-rename" data-list="${esc(l.id)}">Renombrar</button>
-      <button class="btn btn-ghost btn-sm" data-action="list-delete" data-list="${esc(l.id)}">Eliminar</button></div>`}</div>
-    ${l.items.length ? `<div class="grid filmo">${l.items.map(listEntryCard).join('')}</div>`
-      : l.shared ? `<div class="empty"><div class="big-ico">${I.share}</div><h2>Lista vacía</h2><p>${l.shared.edit ? 'Pulsa + en una película o serie y elige esta lista para añadirla.' : `Aún no tiene títulos; cuando ${esc(l.shared.owner)} añada alguno, saldrá aquí.`}</p></div>`
-      : isWl ? `<div class="empty"><div class="big-ico">${I.bookmark}</div><h2>Tu Watchlist está vacía</h2><p>Pulsa «Watchlist» en cualquier película o serie, también en las que no tienes (en la filmografía de un director o al buscar), para apuntarla aquí.</p></div>`
-      : `<div class="empty"><div class="big-ico">${I.plus}</div><h2>Lista vacía</h2><p>Pulsa + en una película o serie, o «Guardar en lista» en una película que no tengas (en la filmografía de un director o al buscar), y elige esta lista.</p></div>`}
+  const isWl = l.id === WL, n = l.items.length;
+  const owned = l.items.map(ownedOf).filter(Boolean), seen = owned.filter(isSeen).length;
+  const canEdit = !l.shared || l.shared.edit;
+  const info = [l.ranked ? `Top ${n}` : '', `${n} ${n === 1 ? 'título' : 'títulos'}`, n ? `${owned.length} en tu biblioteca` : '',
+    owned.length ? `${seen} de ${owned.length} vistos` : '',
+    l.shared ? `lista de ${l.shared.owner} · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
+      : socialOn() && l.share?.to?.length ? `compartida con ${l.share.to.join(', ')}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''].filter(Boolean).join(' · ');
+  const edit = canEdit ? `<button class="btn btn-ghost btn-sm" data-action="list-edit" data-list="${esc(l.id)}">${l.shared ? 'Añadir o quitar títulos' : 'Editar'}</button>` : '';
+  const actions = l.shared ? `${edit}<button class="btn btn-ghost btn-sm" data-action="shared-leave" data-tab="${esc(l.id)}">Quitar de mis listas</button>`
+    : `${edit}${!isWl && socialOn() ? `<button class="btn btn-ghost btn-sm" data-action="list-share" data-list="${esc(l.id)}">${I.share}Compartir</button>` : ''}${isWl ? ''
+      : `<button class="btn btn-ghost btn-sm danger" data-action="list-delete" data-list="${esc(l.id)}">Borrar</button>`}`;
+  const bg = listBackdrop(l);
+  const cells = l.items.map(listEntryCard);
+  return `<div class="page saga-page">
+    ${bg ? `<div class="saga-bg" style="background-image:url('${esc(imgSrc(bg))}')"></div>` : ''}
+    ${backBtn}
+    <div class="coll-head"><h1 class="page-title">${esc(l.name)}<span class="count">${n}</span></h1><div class="coll-admin">${actions}</div></div>
+    ${l.description ? `<p class="coll-desc">${esc(l.description)}</p>` : ''}
+    <p class="req-intro">${esc(info)}</p>
+    ${n ? `<div class="grid ${l.ranked ? 'ranked' : ''}">${l.ranked
+        ? cells.map((c, i) => c.replace('<div class="cap">', `<div class="cap"><span class="rank-num ${i < 3 ? 'podium' : ''}">${i + 1}</span>`)).join('')
+        : cells.join('')}</div>`
+      : `<div class="empty"><div class="big-ico">${isWl ? I.bookmark : l.shared ? I.share : I.plus}</div><h2>${isWl ? 'Tu Watchlist está vacía' : 'Lista vacía'}</h2>
+        <p>${!canEdit ? `Aún no tiene títulos; cuando ${esc(l.shared.owner)} añada alguno, saldrá aquí.`
+          : 'Añade títulos de la biblioteca o de TMDB (también los que no tienes) desde aquí, o con + en cualquier película o serie.'}</p>
+        ${canEdit ? `<button class="btn btn-accent btn-sm" data-action="list-edit" data-list="${esc(l.id)}">${I.plus}Añadir títulos</button>` : ''}</div>`}
   </div>`;
+}
+
+/** Fondo de la página de una lista: el elegido o, si no, el del primer título que lo tenga */
+function listBackdrop(l) {
+  if (l.backdrop) return l.backdrop;
+  for (const e of l.items) {
+    const b = ownedOf(e)?.meta?.backdrop?.replace('/original/', '/w1280/') || e.backdrop;
+    if (b) return b;
+  }
+  return null;
+}
+
+/** El editor de colecciones, para una lista (propia, la Watchlist o una compartida que se puede editar) */
+function listEditState(id) {
+  const l = id ? allLists().find(x => x.id === id) : null;
+  if (id && (!l || (l.shared && !l.shared.edit))) return null;
+  const items = [], extra = {};
+  for (const en of l?.items || []) {
+    const it = ownedOf(en);
+    const k = it ? it.id : en.key;
+    if (items.includes(k)) continue;
+    items.push(k);
+    if (!it) extra[k] = en;
+  }
+  return { list: { id: l?.id || null, wl: l?.id === WL, shared: l?.shared || null }, id: l?.id || null, name: l?.name || '', description: l?.description || '',
+    ranked: !!l?.ranked, items, extra, poster: l?.poster || '', backdrop: l?.backdrop || '', posterSaved: l?.poster || '', backdropSaved: l?.backdrop || '', q: '' };
+}
+function openListEditor(id) {
+  const e = listEditState(id);
+  if (!e) return;
+  S.collEdit = e;
+  go('list-edit', { id: id || '' });
+}
+/** Se puede guardar: una colección, con nombre y dos títulos; una lista, con nombre (la Watchlist y las compartidas no lo cambian) */
+const collCanSave = e => e.list ? (e.list.wl || !!e.list.shared || !!e.name.trim()) : e.items.length >= 2 && !!e.name.trim();
+async function saveListEdit() {
+  const e = S.collEdit, L = e.list;
+  // lo de la biblioteca, por su ficha (vale aunque cambie el archivo); lo que no tienes, con lo que se sabe de TMDB
+  const entries = e.items.map(x => {
+    const it = byId(x);
+    if (it) return entryOf(it);
+    const m = e.extra?.[x];
+    return m ? { tmdb: m.tmdb, id: m.id, type: m.type, title: m.title, year: m.year || null, poster: m.poster || null, backdrop: m.backdrop || null } : null;
+  }).filter(Boolean);
+  try {
+    let tab;
+    if (L.shared) {
+      await window.api.social.op({ op: 'shared-update', owner: L.shared.owner, id: L.shared.id, items: entries });
+      setLib(await window.api.getLibrary());
+      tab = sharedTab(L.shared);
+    } else {
+      if (!e.id) {
+        const r = await window.api.lists.op({ op: 'create', name: e.name });
+        e.id = r.find(x => !(S.lib.lists || []).some(y => y.id === x.id))?.id || r[r.length - 1].id;
+        S.lib.lists = r;
+      }
+      let lists = await window.api.lists.op({ op: 'update', id: e.id, name: e.name, description: e.description, ranked: !!e.ranked, items: entries,
+        // la subida pendiente va después (undefined: se queda la que tenga)
+        poster: e.poster === 'upload' ? undefined : e.poster || null, backdrop: e.backdrop === 'upload' ? undefined : e.backdrop || null });
+      for (const kind of ['poster', 'backdrop']) {
+        if (e[kind] === 'upload' && e[kind + 'Data']) lists = await window.api.lists.image({ id: e.id, kind, data: e[kind + 'Data'] });
+      }
+      S.lib.lists = lists;
+      tab = e.id;
+    }
+    S.collEdit = null;
+    if (!WEB) S.history.pop();   // no volver al editor con «Atrás»
+    S.route = { name: 'list', id: tab };
+    render();
+    if (WEB) replaceRoute();
+    toast(L.id ? 'Lista guardada' : 'Lista creada', 'ok');
+  } catch (err) { toast(errText(err), 'error'); }
 }
 
 // ---------------------------------------------------------------- lo social (sólo con el permiso)
@@ -1989,7 +2081,7 @@ const ACCESS_KIND = {
   login: 'Inicio de sesión', 'login-failed': 'Intento fallido', logout: 'Cierre de sesión',
   open: 'Abrir reproductor', watched: 'Marcado como visto', unwatched: 'Marcado como no visto',
   'fav-add': 'Añadido a la Watchlist', 'fav-remove': 'Quitado de la Watchlist',
-  'list-create': 'Lista creada', 'list-rename': 'Lista renombrada', 'list-delete': 'Lista borrada', 'list-add': 'Añadido a una lista', 'list-remove': 'Quitado de una lista', 'rec-send': 'Recomendación', 'list-share': 'Lista compartida', 'shared-edit': 'Cambio en una lista compartida', 'shared-leave': 'Lista compartida quitada',
+  'list-create': 'Lista creada', 'list-rename': 'Lista renombrada', 'list-update': 'Lista editada', 'list-delete': 'Lista borrada', 'list-add': 'Añadido a una lista', 'list-remove': 'Quitado de una lista', 'rec-send': 'Recomendación', 'list-share': 'Lista compartida', 'shared-edit': 'Cambio en una lista compartida', 'shared-leave': 'Lista compartida quitada',
   'collection-create': 'Colección creada', 'collection-update': 'Colección cambiada', 'collection-delete': 'Colección borrada',
   'request-create': 'Petición', 'request-cancel': 'Petición cancelada', 'request-resolve': 'Petición resuelta', 'request-remove': 'Petición borrada',
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
@@ -3847,7 +3939,13 @@ function render(keepScroll = false) {
     case 'collections': html = viewCollections(); break;
     case 'sagas': html = viewSagas(); break;
     case 'collection': html = viewCollection(r.id); break;
-    case 'collection-edit': html = S.collEdit ? viewCollectionEdit() : viewCollections(); break;
+    case 'collection-edit': html = S.collEdit && !S.collEdit.list ? viewCollectionEdit() : viewCollections(); break;
+    case 'list-edit': {
+      // al recargar (o volver con «Adelante») el editor se abre de nuevo con lo que hay en la lista
+      if (!S.collEdit?.list || (S.collEdit.list.id || '') !== (r.id || '')) S.collEdit = listEditState(r.id || null);
+      html = S.collEdit ? viewCollectionEdit() : viewList();
+      break;
+    }
     default: html = viewHome();
   }
   view.innerHTML = html;
@@ -3856,7 +3954,7 @@ function render(keepScroll = false) {
   // y Peticiones, Usuarios, Registro y Descargas, de Administración
   const section = ADMIN_ROUTES.includes(r.name) && adminOn() ? 'admin'
     : r.name === 'year' ? (r.type === 'movie' ? 'movies' : 'series')
-    : { directors: 'movies', director: 'movies', actor: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections' }[r.name] || r.name;
+    : { directors: 'movies', director: 'movies', actor: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections', 'list-edit': 'list' }[r.name] || r.name;
   if (section === 'admin' && r.name !== 'user') S.adminTab = r.name;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
   if (r.name === 'director') loadPerson(r.id);
@@ -3925,6 +4023,7 @@ function pathFor(r) {
     case 'director': { const d = allDirectors().find(x => x.key === r.id); return `/directores/${e(r.id)}${d ? '/' + slug(d.name) : ''}`; }
     case 'actor': { const n = S.people[r.id]?.name || r.who; return `/reparto/${r.id}${n ? '/' + slug(n) : ''}`; }
     case 'list': return r.id ? '/listas/' + e(r.id) : '/listas';
+    case 'list-edit': return r.id ? `/listas/${e(r.id)}/editar` : '/listas/nueva';
     case 'watchlist': return '/watchlist';
     case 'search': return '/buscar' + (r.q ? '?q=' + e(r.q) : '');
     case 'collections': return '/colecciones';
@@ -3962,7 +4061,7 @@ function routeFromPath(pathname, search) {
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
-  if (a === 'listas') return b ? { name: 'list', id: b } : { name: 'list' };
+  if (a === 'listas') return b === 'nueva' ? { name: 'list-edit', id: '' } : c === 'editar' ? { name: 'list-edit', id: b } : b ? { name: 'list', id: b } : { name: 'list' };
   const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
   return { name: simple || 'home' };
 }
@@ -3972,7 +4071,7 @@ function pageTitle(r) {
   const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
   const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
-    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
+    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
 }
 /** La entrada del historial de esta pantalla: una nueva (al ir a otra) o la misma, cambiada (búsqueda que se escribe) */
@@ -4545,10 +4644,9 @@ document.addEventListener('click', async (e) => {
       const input = $('[data-list-new-name]');
       if (input.value.trim() && await listOp({ op: 'create', name: input.value, entry: S.picker.entry })) { input.value = ''; paintListPicker(); render(true); }
     }
-    else if (a === 'list-new') {
-      const name = await askListName('Nueva lista');
-      if (name && await listOp({ op: 'create', name })) go('list', { id: listsOf()[listsOf().length - 1].id });
-    }
+    else if (a === 'list-new') openListEditor(null);
+    else if (a === 'list-edit') openListEditor(action.dataset.list);
+    else if (a === 'list-save') saveListEdit();
     else if (a === 'list-rename') {
       const l = listsOf().find(x => x.id === action.dataset.list);
       const name = l && await askListName('Renombrar lista', l.name);
@@ -4895,7 +4993,7 @@ document.addEventListener('input', (e) => {
     S.collEdit[k] = e.target.value;
     // el nombre y la descripción no cambian nada más que el botón; la búsqueda, los resultados
     if (k === 'q') { clearTimeout(collTimer); collTimer = setTimeout(() => { paintCollectionEdit(); searchCollTmdb(); }, 350); }
-    else { const b = $('[data-action="coll-save"]'); if (b) b.disabled = S.collEdit.items.length < 2 || !S.collEdit.name.trim(); }
+    else { const b = $('.coll-save .btn-accent'); if (b) b.disabled = !collCanSave(S.collEdit); }
     return;
   }
   if (e.target.id === 'annSearch' && S.annEdit) { S.annEdit.q = e.target.value; clearTimeout(collTimer); collTimer = setTimeout(paintCollectionEdit, 150); return; }
@@ -5052,7 +5150,7 @@ window.api.onLibrary((lib) => {
   setLib(lib);
   loadNotifs();
   // no re-renderizar ajustes ni descargas mientras el usuario escribe
-  if (['settings', 'downloads', 'announce', 'user', 'collection-edit'].includes(S.route.name) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  if (['settings', 'downloads', 'announce', 'user', 'collection-edit', 'list-edit'].includes(S.route.name) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
   render(true);
   setTimeout(maybeCollectionNews, 1200);
 });

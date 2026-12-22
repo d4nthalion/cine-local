@@ -124,7 +124,7 @@
     },
     markProgress: q => post('/api/progress/mark', q),
     toggleFavorite: id => post('/api/favorites/toggle', { id }),
-    lists: { op: q => post('/api/lists', q) },
+    lists: { op: q => post('/api/lists', q), image: q => post('/api/lists/image', q) },
     social: { people: () => get('/api/social/people'), op: q => post('/api/social', q) },
     hideContinue: q => post('/api/continue/hide', q),
     collections: { op: q => post('/api/collections', q), seen: () => post('/api/collections/seen', {}), image: q => post('/api/collections/image', q) },

@@ -11,11 +11,14 @@ const crypto = require('crypto');
 const MAX_LISTS = 50;
 const MAX_ITEMS = 5000;
 const MAX_NAME = 60;
+const MAX_DESC = 600;
 
 const WATCHLIST = 'watchlist';
 const cleanName = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 /** Nombres que no puede tener una lista propia */
 const reserved = n => ['watchlist', 'mi lista'].includes(n.toLowerCase());
+/** Imagen de TMDB o una subida al servidor (/api/collection-image/…); cualquier otra cosa, ninguna */
+const cleanImage = u => typeof u === 'string' && (/^https:\/\/image\.tmdb\.org\//.test(u) || /^\/api\/collection-image\/[a-f0-9]{24}\.(jpg|png|webp)$/.test(u)) ? u.slice(0, 300) : null;
 
 /** Sólo los campos conocidos y con valores razonables (lo que llega de la ventana o de otro dispositivo) */
 function cleanEntry(e) {
@@ -24,22 +27,26 @@ function cleanEntry(e) {
   const tmdb = Number.isInteger(+e.tmdb) && +e.tmdb > 0 ? +e.tmdb : null;
   const id = typeof e.id === 'string' && /^[\w-]{1,64}$/.test(e.id) ? e.id : null;
   if (!tmdb && !id) throw new Error('Falta el título');
-  const poster = typeof e.poster === 'string' && /^https:\/\/image\.tmdb\.org\//.test(e.poster) ? e.poster.slice(0, 300) : null;
+  const tmdbImg = u => typeof u === 'string' && /^https:\/\/image\.tmdb\.org\//.test(u) ? u.slice(0, 300) : null;
+  const poster = tmdbImg(e.poster), backdrop = tmdbImg(e.backdrop);
   return {
     key: tmdb ? `${type}:${tmdb}` : `id:${id}`,
     ...(tmdb ? { tmdb } : { id }),
     type,
     title: String(e.title || '').slice(0, 200),
     year: Number.isInteger(+e.year) && +e.year > 1800 ? +e.year : null,
-    poster
+    poster,
+    // el fondo, para la página de la lista (sólo si se sabe: lo de TMDB al añadirlo desde el editor)
+    ...(backdrop && { backdrop })
   };
 }
 
 /**
  * Aplica una operación y devuelve las listas nuevas (no modifica las de entrada).
- * op: create (name, entry opcional) · rename (id, name) · delete (id) · toggle (id, entry)
+ * op: create (name, entry opcional) · rename (id, name) · delete (id) · toggle (id, entry) ·
+ * update (id, name, description, ranked, poster, backdrop, items): la lista entera, desde su editor (como las colecciones)
  */
-function applyListOp(lists = [], { op, id, name, entry } = {}) {
+function applyListOp(lists = [], { op, id, name, entry, ...q } = {}) {
   const out = lists.map(l => ({ ...l, items: [...l.items] }));
   const find = () => {
     const l = out.find(x => x.id === id);
@@ -67,8 +74,35 @@ function applyListOp(lists = [], { op, id, name, entry } = {}) {
     const i = l.items.findIndex(x => x.key === e.key);
     if (i >= 0) l.items.splice(i, 1);
     else if (l.items.length < MAX_ITEMS) l.items.unshift(e);   // lo último añadido, primero (como Mi lista)
+  } else if (op === 'update') {
+    const l = find();
+    if (l.id !== WATCHLIST) {
+      const n = cleanName(name);
+      if (!n) throw new Error('Escribe un nombre para la lista');
+      if (sameName(n, l) || reserved(n)) throw new Error(`Ya tienes una lista llamada «${n}»`);
+      l.name = n;
+    }
+    const desc = String(q.description || '').replace(/\r/g, '').trim().slice(0, MAX_DESC);
+    if (desc) l.description = desc; else delete l.description;
+    if (q.ranked) l.ranked = true; else delete l.ranked;
+    // undefined: se queda la que tenga (la subida va aparte, después); null o '': automática
+    for (const k of ['poster', 'backdrop']) {
+      if (q[k] === undefined) continue;
+      const v = cleanImage(q[k]);
+      if (v) l[k] = v; else delete l[k];
+    }
+    if (Array.isArray(q.items)) l.items = cleanItems(q.items);
   } else {
     throw new Error('Operación de listas no válida');
+  }
+  return out;
+}
+
+/** Los títulos de una lista, en su orden, sin repetidos ni los que no valen */
+function cleanItems(items) {
+  const out = [], keys = new Set();
+  for (const e of items.slice(0, MAX_ITEMS)) {
+    try { const c = cleanEntry(e); if (!keys.has(c.key)) { keys.add(c.key); out.push(c); } } catch {}
   }
   return out;
 }
@@ -86,4 +120,4 @@ function withWatchlist(lists = [], entries = []) {
   return [{ id: WATCHLIST, name: 'Watchlist', items, created: Date.now() }, ...lists];
 }
 
-module.exports = { applyListOp, cleanEntry, withWatchlist, WATCHLIST };
+module.exports = { applyListOp, cleanEntry, cleanItems, withWatchlist, WATCHLIST };

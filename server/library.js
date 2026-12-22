@@ -9,7 +9,7 @@ const { scanLibraries, hashId } = require('../src/main/scanner');
 const { TMDB } = require('../src/main/metadata');
 const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
-const { applyListOp, cleanEntry, withWatchlist, WATCHLIST } = require('../src/main/lists');
+const { applyListOp, cleanEntry, cleanItems, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
 const { WatchHistory } = require('./history');
 const { Calendar } = require('./calendar');
@@ -1536,10 +1536,36 @@ class Library extends EventEmitter {
   listOp(userName, q) {
     const u = this.user(userName);
     const shared = u.data.lists.find(l => l.id === q.id)?.share;
+    const before = u.data.lists;
     u.data.lists = applyListOp(u.data.lists, q);
     u.save();
+    this.dropListImages(before, u.data.lists);
     // una lista compartida que cambia (o se borra): a los demás se les pone al día
     if (shared?.to?.length) { this.socialVer++; this.emit('social', shared.to); }
+    return u.data.lists;
+  }
+
+  /** Las imágenes subidas para listas que ya no usa ninguna (al cambiarlas, al volver a «Automática» o al borrar la lista) */
+  dropListImages(before, after) {
+    const used = new Set(after.flatMap(l => [l.poster, l.backdrop]));
+    for (const l of before) for (const u of [l.poster, l.backdrop]) if (u && !used.has(u)) this.removeCollectionImage(u);
+  }
+
+  /** Imagen subida para una lista propia (ya encuadrada en la app): portada o fondo; con las de las colecciones */
+  setListImage(userName, id, kind, buf, ext) {
+    const u = this.user(userName);
+    const l = u.data.lists.find(x => x.id === id);
+    if (!l) throw new Error('Esa lista ya no existe');
+    if (!['poster', 'backdrop'].includes(kind)) throw new Error('Imagen no válida');
+    const dir = path.join(this.dir, 'collection-images');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = crypto.randomBytes(12).toString('hex') + '.' + ext;
+    fs.writeFileSync(path.join(dir, file), buf);
+    const old = l[kind];
+    l[kind] = '/api/collection-image/' + file;
+    u.save();
+    if (old) this.removeCollectionImage(old);
+    if (l.share?.to?.length) { this.socialVer++; this.emit('social', l.share.to); }
     return u.data.lists;
   }
 
@@ -1604,7 +1630,9 @@ class Library extends EventEmitter {
       for (const l of this.user(owner).data.lists || []) {
         if (!l.share?.to?.includes(me) || hidden.has(owner + '/' + l.id)) continue;
         const items = l.items.filter(e => { const id = this.entryId(e, ids); return !id || this.canSee(userName, id); });
-        out.push({ owner, id: l.id, name: l.name, items, edit: !!l.share.edit, at: l.share.at?.[me] || 0 });
+        out.push({ owner, id: l.id, name: l.name, items, edit: !!l.share.edit, at: l.share.at?.[me] || 0,
+          ...(l.description && { description: l.description }), ...(l.ranked && { ranked: true }),
+          ...(l.poster && { poster: l.poster }), ...(l.backdrop && { backdrop: l.backdrop }) });
       }
     }
     return out.sort((a, b) => b.at - a.at);
@@ -1612,7 +1640,8 @@ class Library extends EventEmitter {
 
   /**
    * recommend { to, entry, text } · rec-hide { id } · share { id, to, edit } (to vacío: deja de compartirla) ·
-   * shared-toggle { owner, id, entry } (en una lista compartida que se puede editar) · shared-leave { owner, id }
+   * shared-toggle { owner, id, entry } · shared-update { owner, id, items } (en una lista compartida que se puede editar:
+   * un título o todos, desde el editor) · shared-leave { owner, id }
    */
   socialOp(userName, q = {}) {
     if (!this.canSocial(userName)) throw Object.assign(new Error('No disponible'), { status: 404 });
@@ -1655,7 +1684,7 @@ class Library extends EventEmitter {
       if (fresh.length) this.emit('share', { from: me, to: fresh, name: l.name });
       return done([...new Set([...before, ...to])]);
     }
-    if (q.op === 'shared-toggle' || q.op === 'shared-leave') {
+    if (q.op === 'shared-toggle' || q.op === 'shared-update' || q.op === 'shared-leave') {
       const owner = String(q.owner || '').toLowerCase();
       const ou = this.socialPeople(userName).includes(owner) ? this.user(owner) : null;
       const l = ou?.data.lists.find(x => x.id === q.id);
@@ -1666,6 +1695,19 @@ class Library extends EventEmitter {
         return done();
       }
       if (!l.share.edit) throw new Error('Esa lista sólo se puede ver');
+      if (q.op === 'shared-update') {
+        // lo que él no ve sigue en la lista, en su sitio (no lo puede quitar sin saberlo)
+        const ids = this.tmdbIds();
+        const hidden = l.items.filter(e => { const id = this.entryId(e, ids); return id && !this.canSee(userName, id); });
+        const mine = cleanItems(Array.isArray(q.items) ? q.items : []).filter(e => !hidden.some(h => h.key === e.key));
+        const items = [];
+        let k = 0;
+        l.items.forEach(e => { if (hidden.includes(e)) items.push(e); else if (k < mine.length) items.push(mine[k++]); });
+        items.push(...mine.slice(k));
+        ou.data.lists = applyListOp(ou.data.lists, { op: 'update', id: l.id, name: l.name, description: l.description, ranked: l.ranked, items });
+        ou.save();
+        return done([owner, ...l.share.to.filter(n => n !== me)]);
+      }
       // lo que hay en la lista y él no ve (carpetas privadas) no le sale: tampoco lo puede quitar sin saberlo
       const e = cleanEntry(q.entry), had = l.items.find(x => x.key === e.key);
       if (had) { const id = this.entryId(had); if (id && !this.canSee(userName, id)) throw new Error('Ese título no lo puedes cambiar en esta lista'); }

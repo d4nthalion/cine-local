@@ -774,8 +774,10 @@ code.path, .set-row code { background: var(--bg-3); padding: 2px 7px; border-rad
 .grid-more { display: flex; justify-content: center; padding: 28px 0 8px; }
 /* saga */
 .saga-page { position: relative; }
-.saga-bg { position: absolute; inset: -80px -48px auto; height: 420px; background-size: cover; background-position: center 30%; opacity: .28; pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent); mask-image: linear-gradient(to bottom, #000 30%, transparent); }
+.saga-bg { position: absolute; inset: -80px -48px auto; height: 520px; background-size: cover; background-position: center 25%; opacity: .55; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent); mask-image: linear-gradient(to bottom, #000 40%, transparent); }
+/* el texto sobre el fondo, legible aunque la imagen sea clara */
+.saga-page .coll-head .page-title, .saga-page .coll-desc, .saga-page > .req-intro { text-shadow: 0 1px 12px rgba(0,0,0,.75); }
 .saga-page > :not(.saga-bg) { position: relative; }
 .saga-back { margin-bottom: 18px; display: inline-flex; align-items: center; gap: 6px; }
 .saga-back svg { width: 16px; height: 16px; fill: currentColor; }
@@ -1245,5 +1247,6 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .lc-cap .t { font-weight: 600; font-size: 15px; line-height: 1.25; }
 .lc-cap .s { color: var(--text-3); font-size: 13px; margin-top: 2px; }
 .list-head .page-title { margin-bottom: 0; }
-.back-btn.inline { position: static; margin: 0 0 14px -8px; background: rgba(255,255,255,.07); }
-.back-btn.inline:hover { background: rgba(255,255,255,.14); }
+/* listas: «Top» en la tarjeta del mosaico (como en las colecciones) y de quién es una compartida en su editor */
+.lc-top { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 3px 8px; border-radius: 999px; background: var(--grad); color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
+.coll-by { color: var(--text-3); font-weight: 500; font-size: .6em; }

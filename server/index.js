@@ -540,13 +540,29 @@ route('GET', '/api/collection-image/:file', (req, res, { p }) => {
   fs.createReadStream(f).pipe(res);
 }, { public: true });
 route('POST', '/api/lists', async (req, res, { user }) => {
-  const b = await readBody(req);
+  const b = await readBody(req, 2 * 1024 * 1024);   // con «update» llega la lista entera
   const before = library.user(user).data.lists.find(l => l.id === b.id);
   try { json(res, 200, library.listOp(user, b)); }
   catch (e) { throw e.status ? e : httpError(400, e.message); }
   const after = library.user(user).data.lists.find(l => l.id === b.id);
   const what = b.op === 'toggle' ? (after?.items.some(x => x.key === b.entry?.key) ? 'list-add' : 'list-remove') : 'list-' + b.op;
-  act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»` : null);
+  act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»`
+    : b.op === 'update' ? `${after?.items.length || 0} títulos` : null);
+});
+// portada o fondo subidos para una lista propia (como los de las colecciones)
+route('POST', '/api/lists/image', async (req, res, { user }) => {
+  const b = await readBody(req, 8 * 1024 * 1024);
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(b.data || '');
+  if (!m) throw httpError(400, 'La imagen tiene que ser JPG, PNG o WebP');
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 5 * 1024 * 1024) throw httpError(413, 'La imagen es demasiado grande (máximo 5 MB)');
+  if (!IMG_MAGIC[ext].every((v, i) => buf[i] === v)) throw httpError(400, 'El archivo no es una imagen válida');
+  let lists;
+  try { lists = library.setListImage(user, b.id, b.kind, buf, ext); }
+  catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'list-update', lists.find(l => l.id === b.id)?.name, b.kind === 'poster' ? 'Portada subida' : 'Fondo subido');
+  json(res, 200, lists);
 });
 // lo social: con quién se puede compartir y las operaciones (Library.socialOp); sin el permiso, como si no existiera
 route('GET', '/api/social/people', (req, res, { user }) => {
@@ -554,10 +570,10 @@ route('GET', '/api/social/people', (req, res, { user }) => {
   json(res, 200, { people: library.socialPeople(user) });
 });
 route('POST', '/api/social', async (req, res, { user }) => {
-  const b = await readBody(req);
+  const b = await readBody(req, 2 * 1024 * 1024);
   try { json(res, 200, library.socialOp(user, b)); }
   catch (e) { throw e.status ? httpError(e.status, e.message) : httpError(400, e.message); }
-  const SOCIAL = { recommend: 'rec-send', share: 'list-share', 'shared-toggle': 'shared-edit', 'shared-leave': 'shared-leave' };
+  const SOCIAL = { recommend: 'rec-send', share: 'list-share', 'shared-toggle': 'shared-edit', 'shared-update': 'shared-edit', 'shared-leave': 'shared-leave' };
   if (SOCIAL[b.op]) act(req, user, SOCIAL[b.op], b.entry?.title || b.name || null, b.to?.length ? 'Con ' + library.socialTo(user, b.to).join(', ') : b.owner ? 'Lista de ' + b.owner : null);
 });
 route('POST', '/api/continue/hide', async (req, res, { user }) => {
