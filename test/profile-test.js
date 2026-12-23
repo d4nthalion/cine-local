@@ -103,6 +103,15 @@ assert.strictEqual(va.affinity.pct, Math.round(100 / Math.sqrt(3 * 2)), 'Peli 1 
 assert.strictEqual(va.wrapped, undefined, 'los Wrapped de otro no se enseñan');
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 20), end: at('2026-12-23', 20, 30), sec: 1800, ...ep(1, 5) });
 assert.strictEqual(pf.view('carlos', 'carlos', now).watching.label, 'T1 · E5');
+// una película terminada y los créditos que siguen contando después: no la está viendo
+history.append('carlos', { kind: 'watch', at: at('2026-12-23', 20, 40), end: at('2026-12-23', 21, 50), sec: 4200, ...movie(3) });
+history.append('carlos', { kind: 'finish', at: at('2026-12-23', 21, 50), how: 'play', ...movie(3) });
+history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 50) + 11e3, end: at('2026-12-23', 21, 56), sec: 334, ...movie(3) });
+assert.strictEqual(pf.view('carlos', 'carlos', now).watching.label, 'T1 · E5', 'lo de antes de la película, no ella');
+// a medias, sí
+history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 58), end: at('2026-12-23', 21, 59), sec: 60, ...movie(4) });
+history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 59), end: at('2026-12-23', 22), sec: 60, ...movie(4) });
+assert.strictEqual(pf.view('carlos', 'carlos', now).watching.title, 'Peli 4');
 
 // ---- guardar: nombre, frase, Letterboxd, favoritas con huecos, sin repetir, y la 5.ª casilla
 const fav = (n, extra = {}) => ({ tmdb: n, title: 'F' + n, year: 1990 + n, poster: 'https://image.tmdb.org/t/p/w500/f' + n + '.jpg', ...extra });

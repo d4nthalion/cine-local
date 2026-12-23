@@ -144,10 +144,10 @@ class Profiles {
       const w = all[i];
       if (w.kind !== 'watch') continue;
       if (now - w.end > 4 * DAY) return null;
-      if (fin.some(f => f.file === w.file && f.at >= w.at)) {
-        if (w.type === 'movie') continue;
-        // de una serie: lo que está viendo es la serie, aunque ese episodio esté terminado
-      }
+      // terminada en ese rato, después, o justo antes: lo que el reproductor sigue contando en los créditos tras el
+      // «terminada» se apunta como un rato nuevo (Sin perdón: terminada a las 16:15:35 y otro rato a las 16:15:46)
+      // de una serie, lo que está viendo es la serie, aunque ese episodio esté terminado
+      if (w.type === 'movie' && fin.some(f => f.file === w.file && f.at >= w.at - 30 * 60e3)) continue;
       const card = { key: w.key, type: w.type, item: w.item || null, title: w.title, year: w.year || null, poster: w.poster || null, backdrop: w.backdrop || null, at: w.end };
       if (w.type === 'series') return { ...card, label: `T${w.season} · E${w.episode}${w.epTitle ? ' · ' + w.epTitle : ''}` };
       return card;
