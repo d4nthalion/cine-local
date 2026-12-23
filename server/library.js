@@ -289,7 +289,7 @@ class Library extends EventEmitter {
    * Cambia lo que puede ver: mode 'all' (todo), 'except' (todo menos items) u 'only' (sólo items), y si puede entrar.
    * Lo que no se envía se queda como estaba.
    */
-  setRule(userName, { mode, items, blocked, mod, dl, tv, social, folders } = {}) {
+  setRule(userName, { mode, items, blocked, mod, dl, tv, social, profiles, folders } = {}) {
     const key = String(userName || '').toLowerCase().trim();
     if (!key) throw new Error('Falta el usuario');
     const r = { ...(this.rules.data.users[key] || {}) };
@@ -316,6 +316,8 @@ class Library extends EventEmitter {
     if (tv !== undefined) { if (tv) r.tv = true; else delete r.tv; }
     // lo social: compartir listas y recomendar (por defecto, no; sin él no ve nada de eso)
     if (social !== undefined) { if (social) r.social = true; else delete r.social; this.socialVer++; }
+    // lo social general: ver los perfiles de los demás que también lo tienen, y que ellos vean el suyo (por defecto, no)
+    if (profiles !== undefined) { if (profiles) r.profiles = true; else delete r.profiles; }
     // las carpetas privadas que puede ver (las demás, no)
     if (Array.isArray(folders)) {
       for (const f of this.privateFolders()) {
@@ -325,7 +327,7 @@ class Library extends EventEmitter {
       }
     }
     if (!r.mode) r.items = r.items || [];
-    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl && !r.tv && !r.social) delete this.rules.data.users[key];
+    if (!r.mode && !r.blocked && !r.items.length && !r.mod && !r.dl && !r.tv && !r.social && !r.profiles) delete this.rules.data.users[key];
     else this.rules.data.users[key] = r;
     this.rulesVer++;
     this.rules.save();
@@ -338,7 +340,7 @@ class Library extends EventEmitter {
     const key = String(userName).toLowerCase();
     const r = this.rules.data.users[key] || {};
     return {
-      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv, social: !!r.social,
+      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv, social: !!r.social, profiles: !!r.profiles,
       folders: this.privateFolders().filter(f => f.users.includes(key)).map(f => f.path), seenAt: this.rules.data.seen?.[key] || null
     };
   }
@@ -1576,6 +1578,14 @@ class Library extends EventEmitter {
     if (this.isAdmin(userName)) return true;
     const r = this.rules.data.users[String(userName).toLowerCase()];
     return !!r?.social && !r.blocked;
+  }
+
+  /** Lo social general (ver perfiles de otros y que vean el suyo): los administradores siempre; los demás, con el permiso */
+  canProfiles(userName) {
+    if (!userName) return false;
+    if (this.isAdmin(userName)) return true;
+    const r = this.rules.data.users[String(userName).toLowerCase()];
+    return !!r?.profiles && !r.blocked;
   }
 
   /** Con quién puede compartir y a quién recomendar: los demás que también lo tienen */

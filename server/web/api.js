@@ -125,6 +125,14 @@
     markProgress: q => post('/api/progress/mark', q),
     toggleFavorite: id => post('/api/favorites/toggle', { id }),
     lists: { op: q => post('/api/lists', q), image: q => post('/api/lists/image', q) },
+    // perfil (server/profile.js)
+    profile: {
+      people: () => get('/api/profiles'),
+      get: name => get('/api/profile/' + encodeURIComponent(name)),
+      set: q => post('/api/profile', q),
+      image: q => post('/api/profile/image', q),
+      goal: q => post('/api/profile/goal', q)
+    },
     social: { people: () => get('/api/social/people'), op: q => post('/api/social', q) },
     hideContinue: q => post('/api/continue/hide', q),
     collections: { op: q => post('/api/collections', q), seen: () => post('/api/collections/seen', {}), image: q => post('/api/collections/image', q) },

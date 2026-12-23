@@ -272,7 +272,10 @@ class Wrapped {
 
   computeFor(s, key) {
     const r = compute(this.eventsFor(s, key), { includeBulk: (s.includeBulk || []).includes(key) });
-    return { ...r, user: key, season: this.publicSeason(s) };
+    // sus objetivos del perfil tal como estaban al cerrar la temporada (server/profile.js)
+    let goals = null;
+    try { goals = this.library.profiles?.wrappedGoals(key, s) || null; } catch {}
+    return { ...r, user: key, season: this.publicSeason(s), ...(goals?.length && { goals }) };
   }
 
   /**
@@ -563,4 +566,4 @@ class Wrapped {
   }
 }
 
-module.exports = { Wrapped, compute, persona, parts, dayStart, defaultPublish };
+module.exports = { Wrapped, compute, persona, parts, dayStart, defaultPublish, BULK_SIZE, BULK_GAP };

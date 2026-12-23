@@ -14,6 +14,7 @@ const { store } = require('./store');
 const { Videoclub } = require('./videoclub');
 const { TvLink } = require('./tvlink');
 const { Wrapped } = require('./wrapped');
+const { Profiles } = require('./profile');
 const { Push } = require('./push');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
@@ -60,6 +61,9 @@ library.probeTracks = async (it, old) => {
 };
 setTimeout(() => library.indexTracks(), 30000);
 const lbUsers = new LetterboxdUsers(DATA, library);
+// perfil de cada uno: nombre, foto, fondo, favoritas, lo último visto y cifras (server/profile.js)
+const profiles = new Profiles(DATA, library, lbUsers);
+library.profiles = profiles;
 const access = new AccessLog(DATA, { months: +env.CINELOCAL_LOG_MONTHS || 12 });
 const introDb = new IntroDB({ fetch: globalThis.fetch, store: store(DATA, 'introdb.json', { entries: {} }), userAgent: `CineLocal-Server/${VERSION}` });
 // aMule en el NAS (otro contenedor): sólo con AMULE_URL y AMULE_PASSWORD; lo terminado se coloca en la biblioteca
@@ -162,6 +166,8 @@ function indexHtml() {
     .replace('<script src="filename.js"></script>', '<script src="/filename.js"></script>')
     .replace('<link rel="stylesheet" href="wrapped.css">', '<link rel="stylesheet" href="/wrapped.css">')
     .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
+    .replace('<link rel="stylesheet" href="profile.css">', '<link rel="stylesheet" href="/profile.css">')
+    .replace('<script src="profile.js"></script>', '<script src="/profile.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
 }
 
@@ -330,6 +336,10 @@ route('GET', '/api/me', (req, res, { user }) => json(res, 200, {
   tvLink: library.canLinkTv(user),
   // lo social (compartir listas, recomendar): sólo a quien se lo da un administrador; sin él no se enseña nada
   social: library.canSocial(user),
+  // lo social general: ver los perfiles de los demás (y que vean el suyo)
+  profiles: library.canProfiles(user),
+  // su nombre visible y su foto (el perfil propio lo tiene todo el mundo)
+  profile: profiles.card(user),
   groups: auth.groupsActive() ? { admin: auth.adminGroup, user: auth.userGroup } : null
 }));
 
@@ -548,6 +558,44 @@ route('POST', '/api/lists', async (req, res, { user }) => {
   const what = b.op === 'toggle' ? (after?.items.some(x => x.key === b.entry?.key) ? 'list-add' : 'list-remove') : 'list-' + b.op;
   act(req, user, what, b.op === 'toggle' ? b.entry?.title : b.name || before?.name, b.op === 'toggle' || b.op === 'rename' ? `Lista «${b.op === 'rename' ? before?.name : after?.name}»`
     : b.op === 'update' ? `${after?.items.length || 0} títulos` : null);
+});
+// perfil: el propio siempre; el de otro, si los dos tienen lo social (Profiles.canSee). Sin permiso, como si no existiera
+route('GET', '/api/profiles', (req, res, { user }) => json(res, 200, { people: profiles.people(user), me: profiles.card(user), names: profiles.names(user) }));
+route('GET', '/api/profile/:name', (req, res, { p, user }) => {
+  try { json(res, 200, profiles.view(user, p.name)); }
+  catch (e) { throw httpError(e.status || 400, e.message); }
+});
+route('POST', '/api/profile', async (req, res, { user }) => {
+  const b = await readBody(req, 256 * 1024);
+  try { profiles.update(user, b); }
+  catch (e) { throw httpError(400, e.message); }
+  const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : 'Favoritas';
+  act(req, user, 'profile', null, what);
+  json(res, 200, profiles.view(user, user));
+});
+// objetivos del perfil: guardar uno (nuevo o cambiado) o borrarlo
+route('POST', '/api/profile/goal', async (req, res, { user }) => {
+  const b = await readBody(req, 1024 * 1024);
+  let title = b.goal?.title || null;
+  try {
+    if (b.op === 'delete') { title = (profiles.raw(user).goals || []).find(g => g.id === b.id)?.title || null; profiles.dropGoal(user, b.id); }
+    else profiles.saveGoal(user, b.goal || {});
+  } catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'profile', title, b.op === 'delete' ? 'Objetivo borrado' : b.goal?.id ? 'Objetivo cambiado' : 'Objetivo nuevo');
+  json(res, 200, profiles.view(user, user));
+});
+route('POST', '/api/profile/image', async (req, res, { user }) => {
+  const b = await readBody(req, 8 * 1024 * 1024);
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(b.data || '');
+  if (!m) throw httpError(400, 'La imagen tiene que ser JPG, PNG o WebP');
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 5 * 1024 * 1024) throw httpError(413, 'La imagen es demasiado grande (máximo 5 MB)');
+  if (!IMG_MAGIC[ext].every((v, i) => buf[i] === v)) throw httpError(400, 'El archivo no es una imagen válida');
+  try { profiles.setImage(user, b.kind, buf, ext); }
+  catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'profile', null, b.kind === 'photo' ? 'Foto subida' : 'Fondo subido');
+  json(res, 200, profiles.view(user, user));
 });
 // portada o fondo subidos para una lista propia (como los de las colecciones)
 route('POST', '/api/lists/image', async (req, res, { user }) => {
@@ -831,7 +879,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
   if (!name) throw httpError(400, 'Falta el usuario');
   if (auth.baseRole(name) === 'admin') throw httpError(400, 'A los administradores no se les puede limitar');
   const before = library.ruleView(name);
-  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, tv: b.tv, social: b.social, folders: b.folders }); }
+  try { library.setRule(name, { mode: b.mode, items: b.items, blocked: b.blocked, mod: b.mod, dl: b.dl, tv: b.tv, social: b.social, profiles: b.profiles, folders: b.folders }); }
   catch (e) { throw httpError(400, e.message); }
   const after = library.ruleView(name);
   const MODES = { all: 'Ve todo', except: 'Todo menos lo elegido', only: 'Sólo lo elegido' };
@@ -840,6 +888,7 @@ route('POST', '/api/users', async (req, res, { user }) => {
     : before.mod.join() !== after.mod.join() ? (after.mod.length ? 'Moderador de ' + after.mod.map(label).join(', ') : 'Ya no es moderador')
     : before.dl !== after.dl ? (after.dl ? 'Puede descargar con aMule en sus NAS' : 'Ya no puede descargar con aMule')
     : before.tv !== after.tv ? (after.tv ? 'Puede vincular una tele' : 'Ya no puede vincular una tele')
+    : before.profiles !== after.profiles ? (after.profiles ? 'Puede ver perfiles de otros' : 'Ya no puede ver perfiles de otros')
     : before.social !== after.social ? (after.social ? 'Puede compartir listas y recomendar' : 'Ya no puede compartir listas ni recomendar')
     : `${MODES[after.mode]}${after.mode === 'all' ? '' : ` (${after.items.length} ${after.items.length === 1 ? 'título' : 'títulos'})`}`;
   act(req, user, 'user-access', name, detail);

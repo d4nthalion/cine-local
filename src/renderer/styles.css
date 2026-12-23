@@ -819,6 +819,7 @@ code.path, .set-row code { background: var(--bg-3); padding: 2px 7px; border-rad
 .crop-stage { position: relative; width: 300px; aspect-ratio: 2/3; overflow: hidden; border-radius: 8px; background: #000; cursor: grab; touch-action: none;
   box-shadow: 0 0 0 2px var(--accent), 0 10px 40px rgba(0,0,0,.5); }
 .crop-stage.wide { width: min(640px, 80vw); aspect-ratio: 16/9; }
+.crop-stage.square { width: 320px; aspect-ratio: 1; border-radius: 50%; }
 .crop-stage.dragging { cursor: grabbing; }
 .crop-img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; pointer-events: none; }
 .crop-zoom { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 24px; color: var(--text-3); font-weight: 700; }

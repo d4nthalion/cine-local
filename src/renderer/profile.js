@@ -1,0 +1,714 @@
+// Perfil de cada usuario en la web y en la app de escritorio (con el servidor): cabecera con foto, nombre, frase y
+// fondo; las cifras del año; las películas y series favoritas (4 casillas y una 5.ª opcional); lo último visto (de
+// CineLocal y del diario de Letterboxd) y, con el permiso social, los perfiles de los demás.
+// Los datos los da el servidor (server/profile.js). Usa lo de app.js (S, esc, modal…), que se carga después: aquí sólo
+// se llama a ello cuando ya está todo cargado.
+
+const PF = { cache: {}, people: null, names: {}, drag: null };
+/** El nombre visible de un usuario (el que eligió en su perfil) */
+const whoName = u => PF.names?.[String(u || '').toLowerCase()] || u;
+const PF_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Si hay perfil: en la web y en el escritorio conectado al servidor (no con la biblioteca local) */
+const profileOn = () => !!S.me && !LOCAL() && !!window.api.profile;
+const myName = () => String(S.me?.user || '').toLowerCase();
+/** El perfil que se ve: el de la dirección o el propio */
+const profileName = () => String((S.route.name === 'profile' && S.route.id) || myName()).toLowerCase();
+
+/** Foto redonda del usuario (la suya o sus iniciales) */
+function pfAvatar(p, cls = '') {
+  const name = p?.name || p?.user || '?';
+  const initials = name.split(/[\s._-]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  return `<span class="pf-avatar ${cls}" style="--h:${hue(name)}">${p?.photo ? `<img src="${esc(imgSrc(p.photo))}" alt="">` : `<b>${esc(initials)}</b>`}</span>`;
+}
+
+/** Los perfiles que puede ver y los nombres visibles de con quien tiene trato */
+async function loadPeople() {
+  try { const r = await window.api.profile.people(); PF.people = r.people || []; PF.names = r.names || {}; }
+  catch { PF.people = []; }
+}
+
+/** El botón del perfil de la barra de arriba: la foto o las iniciales */
+function paintProfileButton() {
+  const b = $('#btnProfile');
+  if (!b) return;
+  b.classList.toggle('hidden', !profileOn());
+  if (profileOn()) b.innerHTML = pfAvatar(S.me.profile || { user: S.me.user }, 'sm');
+  if (profileOn() && !PF.people) loadPeople().then(() => { if (Object.keys(PF.names).length > 1) render(true); });
+}
+
+async function loadProfile(name, force = false) {
+  const c = PF.cache[name];
+  if (c && !force && (c.loading || Date.now() - c.at < 30e3)) return;
+  PF.cache[name] = { ...(c || {}), loading: true };
+  try {
+    const data = await window.api.profile.get(name);
+    PF.cache[name] = { data, at: Date.now() };
+  } catch (e) { PF.cache[name] = { error: errText(e), at: Date.now() }; }
+  if (!PF.people) await loadPeople();
+  if (S.route.name === 'profile' && profileName() === name) render(true);
+  else if (S.route.name === 'home' && name === myName() && JSON.stringify(c?.data?.plan || null) !== JSON.stringify(PF.cache[name]?.data?.plan || null)) render(true);
+}
+
+/** Lo guardado: el perfil que devuelve el servidor, y el nombre y la foto de la barra si es el propio */
+function profileSaved(p) {
+  PF.cache[p.user] = { data: p, at: Date.now() };
+  if (p.mine && S.me) { S.me.profile = { user: p.user, name: p.name, photo: p.photo }; paintProfileButton(); }
+  if (S.route.name === 'profile' && profileName() === p.user) render(true);
+}
+async function profileSet(q, ok) {
+  try { profileSaved(await window.api.profile.set(q)); if (ok) toast(ok, 'ok'); return true; }
+  catch (e) { toast(errText(e), 'error'); return false; }
+}
+
+// ---------- la página
+function viewProfile() {
+  if (!profileOn()) return `<div class="page"><div class="empty"><h2>El perfil necesita el servidor</h2><p>Conéctate a CineLocal Server para tener perfil.</p></div></div>`;
+  const name = profileName(), c = PF.cache[name];
+  if (!c?.data) {
+    if (!c?.loading && !c?.error) loadProfile(name);
+    return c?.error ? `<div class="page"><div class="empty"><h2>${esc(c.error)}</h2></div></div>` : `<div class="page"><div class="loading"><div class="spinner"></div></div></div>`;
+  }
+  const p = c.data, mine = p.mine;
+  const since = p.since ? new Date(p.since) : null;
+  const sub = [
+    `@${esc(p.user)}`,
+    since ? `En CineLocal desde ${PF_MONTHS[since.getMonth()]} de ${since.getFullYear()}` : '',
+    p.letterboxd ? `<button class="link-btn pf-lb" data-url="https://letterboxd.com/${esc(encodeURIComponent(p.letterboxd))}/"><span class="lb-logo sm"><i></i><i></i><i></i></span>${esc(p.letterboxd)}</button>` : ''
+  ].filter(Boolean).join('<i class="dot"></i>');
+  const st = p.stats || {};
+  const tile = (n, label, title = '') => `<div class="pf-stat" ${title ? `title="${esc(title)}"` : ''}><b>${Number(n || 0).toLocaleString('es-ES')}</b><span>${label}</span></div>`;
+  const bg = p.backdrop || p.movies.find(Boolean)?.backdrop || null;
+  return `<div class="page pf-page">
+    ${bg ? `<div class="pf-bg" style="background-image:url('${esc(imgSrc(bg))}')"></div>` : '<div class="pf-bg empty"></div>'}
+    <div class="pf-head">
+      ${mine ? `<button class="pf-photo-btn" data-pf="photo" title="Cambiar la foto">${pfAvatar(p, 'xl')}<span class="pf-photo-edit">${I.image}</span></button>` : pfAvatar(p, 'xl')}
+      <div class="pf-id">
+        <h1 class="page-title">${esc(p.name)}</h1>
+        <div class="pf-sub">${sub}</div>
+        ${p.bio ? `<p class="pf-bio">${esc(p.bio)}</p>` : mine ? `<p class="pf-bio muted">Aún no has escrito nada sobre ti.</p>` : ''}
+        ${p.watching || p.affinity ? `<div class="pf-chips">${p.watching ? watchingChip(p.watching) : ''}${p.affinity ? `<span class="pf-chip" title="Películas vistas por los dos">${I.star}<b>${p.affinity.pct} %</b> de afinidad · ${p.affinity.common} ${p.affinity.common === 1 ? 'película' : 'películas'} en común</span>` : ''}</div>` : ''}
+      </div>
+      ${mine ? `<div class="pf-actions"><button class="btn btn-ghost btn-sm" data-pf="edit">Editar perfil</button><button class="btn btn-ghost btn-sm" data-pf="backdrop">${I.image}Fondo</button></div>` : ''}
+    </div>
+    <div class="pf-stats">
+      ${tile(st.movies, `películas en ${st.year}`, 'Lo visto en CineLocal y lo que tiene fecha en tu diario de Letterboxd')}
+      ${tile(st.episodes, `episodios en ${st.year}`)}
+      ${tile(st.hours, `horas en ${st.year}`, 'Lo reproducido en CineLocal y lo marcado como visto a mano')}
+      ${tile(st.streak, st.streak === 1 ? 'día seguido' : 'días seguidos', 'Días seguidos viendo algo, hasta hoy')}
+      ${tile(st.total, 'películas en total', 'En CineLocal y en Letterboxd, sin repetir')}
+    </div>
+    ${favSection(p, 'movie')}
+    ${favSection(p, 'series')}
+    ${goalsSection(p)}
+    ${recentSection(p)}
+    ${showcaseSection(p)}
+    ${yearSection(p)}
+    ${achievementsSection(p)}
+    ${wrappedSection(p)}
+    ${peopleSection(p)}
+  </div>`;
+}
+
+/** Favoritas: 4 casillas (o 5 con la opcional); en el propio, se eligen, se quitan y se ordenan arrastrando */
+function favSection(p, type) {
+  const k = type === 'movie' ? 'movies' : 'series', five = p[k + '5'];
+  const list = p[k] || [], n = five ? 5 : 4;
+  if (!p.mine && !list.some(Boolean)) return '';
+  const slots = Array.from({ length: n }, (_, i) => favSlot(p, type, list[i] || null, i));
+  const toggle = !p.mine ? '' : five
+    ? `<button class="link-btn" data-pf="five" data-type="${type}" data-on="0">Volver a 4</button>`
+    : `<button class="link-btn" data-pf="five" data-type="${type}" data-on="1">${I.plus}Añadir una 5.ª casilla</button>`;
+  return `<section class="pf-sec">
+    <div class="pf-sec-h"><h2 class="section-title">${type === 'movie' ? 'Películas favoritas' : 'Series favoritas'}</h2>${toggle}</div>
+    <div class="pf-favs ${five ? 'five' : ''}">${slots.join('')}</div>
+  </section>`;
+}
+function favSlot(p, type, e, i) {
+  if (!e) return p.mine
+    ? `<button class="pf-fav empty" data-pf="pick" data-type="${type}" data-i="${i}" data-slot="${i}">${I.plus}<span>Elegir</span></button>`
+    : `<div class="pf-fav empty ghost"></div>`;
+  const it = ownedOf(e);
+  const open = it ? `data-open="${it.id}"` : e.tmdb ? `data-title-type="${type}" data-title-id="${e.tmdb}"` : '';
+  const poster = (it && posterOf(it)) || e.poster;
+  return `<div class="pf-fav" ${p.mine ? `draggable="true" data-slot="${i}" data-type="${type}"` : ''}>
+    <div class="art" ${open} tabindex="0" title="${esc(e.title)}${e.year ? ` (${e.year})` : ''}">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="" draggable="false">` : placeholder({ title: e.title, year: e.year, type })}</div>
+    ${p.mine ? `<button class="pf-fav-x" data-pf="unfav" data-type="${type}" data-i="${i}" title="Quitar">${I.close}</button>` : ''}
+  </div>`;
+}
+
+const pfAgo = at => {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const days = Math.round((d0 - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+  if (days <= 0) return 'hoy';
+  if (days === 1) return 'ayer';
+  if (days < 7) return `hace ${days} días`;
+  const d = new Date(at);
+  return `${d.getDate()} ${PF_MONTHS[d.getMonth()].slice(0, 3)}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
+};
+
+/** Visionados recientes: CineLocal y Letterboxd juntos, lo último primero */
+function recentSection(p) {
+  const r = p.recent || [];
+  if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><p class="req-intro">Lo que veas en CineLocal (y lo de tu diario de Letterboxd) saldrá aquí.</p></section>` : '';
+  const cell = o => {
+    const tmdb = o.tmdb || (/^(movie|series):(\d+)$/.exec(o.key) || [])[2];
+    const it = (o.item && byId(o.item)) || (tmdb && ownedOf({ type: o.type, tmdb: +tmdb })) || null;
+    const open = it ? `data-open="${it.id}"` : tmdb ? `data-title-type="${o.type}" data-title-id="${tmdb}"` : '';
+    const poster = (it && posterOf(it)) || o.poster;
+    const marks = [o.rating ? `<b class="pf-stars">${lbStars(o.rating)}</b>` : '', o.liked ? '<i class="pf-like">♥</i>' : '', o.rewatch ? `<i class="pf-re" title="Otra vez">${I.restart}</i>` : ''].join('');
+    return `<div class="pf-rec" ${open} tabindex="0" title="${esc(o.title)}${o.from === 'letterboxd' ? ' · de tu diario de Letterboxd' : ''}">
+      <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}
+        ${o.from === 'letterboxd' ? '<span class="pf-src lb-logo sm"><i></i><i></i><i></i></span>' : ''}</div>
+      <div class="cap"><div class="t">${esc(o.title)}</div><div class="s">${esc(o.label || (o.year || ''))}${marks ? ` <span class="pf-marks">${marks}</span>` : ''}</div><div class="s pf-when">${pfAgo(o.at)}</div></div>
+    </div>`;
+  };
+  return `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
+}
+
+/** Los demás perfiles que se pueden ver (con el permiso social) */
+function peopleSection(p) {
+  const people = (PF.people || []).filter(x => x.user !== p.user);
+  if (!S.me?.profiles || !people.length) return '';
+  return `<section class="pf-sec"><h2 class="section-title">${p.mine ? 'Otros perfiles' : 'Más perfiles'}</h2>
+    <div class="pf-people">${people.map(x => `<button class="pf-person" data-pf="open" data-user="${esc(x.user)}">${pfAvatar(x)}<span>${esc(x.name)}</span></button>`).join('')}
+    ${p.mine ? '' : `<button class="pf-person" data-pf="open" data-user="${esc(myName())}">${pfAvatar(S.me.profile || { user: S.me.user })}<span>Tú</span></button>`}</div></section>`;
+}
+
+// ---------- elegir una favorita: de la biblioteca o de TMDB (también lo que no tienes)
+function pickFavorite(type) {
+  return new Promise(resolve => {
+    let done = false, q = '', timer = null, online = [], seq = 0;
+    const finish = v => { if (done) return; done = true; closeModal(); resolve(v); };
+    const m = modal(`<div class="modal-head"><h2>${type === 'movie' ? 'Elige una película' : 'Elige una serie'}</h2><p>De tu biblioteca o de TMDB, también las que no tienes.</p></div>
+      <div class="pf-pick"><input type="search" class="pf-pick-q" placeholder="Busca por título…" spellcheck="false"><div class="pf-pick-res"></div></div>
+      <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pick="cancel">Cancelar</button></div>`);
+    m.classList.add('pf-pick-modal');
+    const input = $('.pf-pick-q', m), box = $('.pf-pick-res', m);
+    const fromLib = it => ({ ...(it.meta?.tmdbId ? { tmdb: it.meta.tmdbId } : { id: it.id }), type, title: T(it), year: Y(it), poster: posterOf(it), backdrop: it.meta?.backdrop?.replace('/original/', '/w1280/') || null });
+    const paint = () => {
+      const nq = normName(q);
+      const lib = S.lib.items.filter(i => i.type === type && (!nq || normName(T(i)).includes(nq) || normName(i.title).includes(nq)))
+        .sort((a, b) => nq ? (normName(T(a)).startsWith(nq) ? 0 : 1) - (normName(T(b)).startsWith(nq) ? 0 : 1) : 0).slice(0, nq ? 12 : 0);
+      const have = new Set(lib.map(i => i.meta?.tmdbId).filter(Boolean));
+      const rest = online.filter(r => !have.has(r.tmdb)).slice(0, 12);
+      const cell = (e, tag) => `<button class="pf-pick-it" data-pick="${esc(JSON.stringify(e))}">
+        <span class="art">${e.poster ? `<img loading="lazy" src="${esc(imgSrc(e.poster))}" alt="">` : placeholder({ title: e.title, year: e.year, type })}</span>
+        <span class="t">${esc(e.title)}</span><span class="s">${[e.year, tag].filter(Boolean).join(' · ')}</span></button>`;
+      box.innerHTML = !nq ? '<p class="req-intro">Escribe para buscar.</p>'
+        : (lib.map(i => cell(fromLib(i), 'En tu biblioteca')).join('') + rest.map(e => cell(e, 'No la tienes')).join('')) || '<p class="req-intro">Nada con ese título.</p>';
+    };
+    const search = async () => {
+      const mySeq = ++seq, asked = q.trim();
+      if (asked.length < 2) { online = []; paint(); return; }
+      try {
+        const rs = await window.api.searchMeta({ type, query: asked });
+        if (mySeq !== seq) return;
+        online = rs.map(r => ({ tmdb: r.id, type, title: r.title, year: r.year ? +r.year : null, poster: r.poster || null, backdrop: r.backdrop || null }));
+      } catch { online = []; }
+      if (!done && mySeq === seq) paint();
+    };
+    input.addEventListener('input', () => { q = input.value; paint(); clearTimeout(timer); timer = setTimeout(search, 350); });
+    m.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-pick]');
+      if (!b) return;
+      ev.stopPropagation();
+      finish(b.dataset.pick === 'cancel' ? null : JSON.parse(b.dataset.pick));
+    });
+    paint();
+    setTimeout(() => input.focus(), 30);
+  });
+}
+
+/** Elegir una imagen del equipo, encuadrarla y subirla como foto o fondo */
+function uploadProfileImage(kind) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/jpeg,image/png,image/webp';
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    const data = await cropImage(file, kind);
+    if (!data) return;
+    try { profileSaved(await window.api.profile.image({ kind, data })); toast(kind === 'photo' ? 'Foto cambiada' : 'Fondo cambiado', 'ok'); }
+    catch (e) { toast(errText(e), 'error'); }
+  };
+  input.click();
+}
+
+/** «Editar perfil»: nombre visible, frase, Letterboxd y quitar la foto */
+function editProfile(p) {
+  const m = modal(`<div class="modal-head"><h2>Editar perfil</h2><p>Tu usuario (@${esc(p.user)}) no cambia; el nombre es el que se enseña.</p></div>
+    <div class="pf-form">
+      <label>Nombre<input id="pfName" maxlength="40" value="${esc(p.name === p.user ? '' : p.name)}" placeholder="${esc(p.user)}"></label>
+      <label>Sobre ti<textarea id="pfBio" maxlength="160" rows="3" placeholder="Una frase: lo que te gusta ver, tu director favorito…">${esc(p.bio)}</textarea></label>
+      <label>Usuario de Letterboxd<input id="pfLb" maxlength="60" value="${esc(p.letterboxd)}" placeholder="Para el enlace de tu perfil"></label>
+      ${p.photo ? `<label class="pf-check"><input type="checkbox" id="pfNoPhoto"> Quitar la foto (vuelven las iniciales)</label>` : ''}
+    </div>
+    <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-pfe="0">Cancelar</button><button class="btn btn-accent btn-sm" data-pfe="1">Guardar</button></div>`);
+  m.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-pfe]');
+    if (!b) return;
+    ev.stopPropagation();
+    if (b.dataset.pfe === '0') { closeModal(); return; }
+    const q = { name: $('#pfName', m).value, bio: $('#pfBio', m).value, letterboxd: $('#pfLb', m).value };
+    if ($('#pfNoPhoto', m)?.checked) q.photo = '';
+    b.disabled = true;
+    if (await profileSet(q, 'Perfil guardado')) closeModal(); else b.disabled = false;
+  });
+  setTimeout(() => $('#pfName', m)?.focus(), 30);
+}
+
+/** El fondo: uno de sus favoritas o de lo último visto, uno subido o ninguno */
+function pickBackdrop(p) {
+  const opts = [...new Set([p.backdrop, ...p.movies.map(e => e?.backdrop), ...p.series.map(e => e?.backdrop),
+    ...(p.recent || []).map(o => o.backdrop)].filter(u => u && /^https:/.test(u)))].slice(0, 24);
+  const m = modal(`<div class="modal-head"><h2>Fondo del perfil</h2><p>De tus favoritas y lo último que has visto, o una imagen tuya.</p></div>
+    <div class="coll-imgs pf-bgs">
+      <button class="coll-img coll-upload wide" data-pfb="upload">${I.plus}<span>Subir imagen</span></button>
+      <button class="coll-img wide ${!p.backdrop ? 'on' : ''}" data-pfb=""><span>Automático</span></button>
+      ${p.backdrop && !/^https:/.test(p.backdrop) ? `<button class="coll-img wide on" data-pfb="${esc(p.backdrop)}"><img src="${esc(imgSrc(p.backdrop))}" alt=""></button>` : ''}
+      ${opts.map(u => `<button class="coll-img wide ${u === p.backdrop ? 'on' : ''}" data-pfb="${esc(u)}"><img loading="lazy" src="${esc(u.replace('/w1280/', '/w300/').replace('/original/', '/w300/'))}" alt=""></button>`).join('')}
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pfb-close>Cerrar</button></div>`);
+  m.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-pfb-close]')) { ev.stopPropagation(); closeModal(); return; }
+    const b = ev.target.closest('[data-pfb]');
+    if (!b) return;
+    ev.stopPropagation();
+    if (b.dataset.pfb === 'upload') { closeModal(); uploadProfileImage('backdrop'); return; }
+    if (b.dataset.pfb === (p.backdrop || '')) { closeModal(); return; }
+    if (await profileSet({ backdrop: b.dataset.pfb }, 'Fondo cambiado')) closeModal();
+  });
+}
+
+/** Las favoritas de un tipo con un cambio (casilla i = e, o null para vaciarla) */
+function favsWith(p, type, i, e) {
+  const k = type === 'movie' ? 'movies' : 'series';
+  const list = [...(p[k] || [])];
+  while (list.length <= i) list.push(null);
+  list[i] = e;
+  return { [k]: list };
+}
+
+// ---------- clics y arrastrar
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pf]');
+  if (b?.id === 'btnProfile' || e.target.closest('#btnProfile')) { go('profile'); return; }
+  if (!b || S.route.name !== 'profile') return;
+  const p = PF.cache[profileName()]?.data;
+  const act = b.dataset.pf;
+  if (act === 'open') { go('profile', b.dataset.user === myName() ? {} : { id: b.dataset.user }); return; }
+  if (!p?.mine) return;
+  if (act === 'edit') editProfile(p);
+  else if (act === 'photo') uploadProfileImage('photo');
+  else if (act === 'backdrop') pickBackdrop(p);
+  else if (act === 'five') {
+    const k = b.dataset.type === 'movie' ? 'movies' : 'series';
+    profileSet({ [k + '5']: b.dataset.on === '1' });
+  } else if (act === 'pick') {
+    const type = b.dataset.type, chosen = await pickFavorite(type);
+    if (!chosen) return;
+    const k = type === 'movie' ? 'movies' : 'series';
+    const key = chosen.tmdb ? `${type}:${chosen.tmdb}` : 'id:' + chosen.id;
+    if ((p[k] || []).some(x => x?.key === key)) return toast('Ya está entre tus favoritas', 'info');
+    profileSet(favsWith(p, type, +b.dataset.i, chosen));
+  } else if (act === 'unfav') {
+    e.stopPropagation();
+    profileSet(favsWith(p, b.dataset.type, +b.dataset.i, null));
+  }
+}, true);
+
+document.addEventListener('dragstart', e => {
+  const s = e.target.closest?.('.pf-fav[draggable]');
+  if (!s) return;
+  PF.drag = { type: s.dataset.type, from: +s.dataset.slot };
+  e.dataTransfer.effectAllowed = 'move';
+  s.classList.add('dragging');
+});
+document.addEventListener('dragend', () => { PF.drag = null; $$('.pf-fav.dragging, .pf-fav.over').forEach(x => x.classList.remove('dragging', 'over')); });
+document.addEventListener('dragover', e => {
+  const s = PF.drag && e.target.closest?.('.pf-fav[data-slot]');
+  if (!s || s.dataset.type !== PF.drag.type) return;
+  e.preventDefault();
+  $$('.pf-fav.over').forEach(x => x !== s && x.classList.remove('over'));
+  s.classList.add('over');
+});
+document.addEventListener('drop', e => {
+  const s = PF.drag && e.target.closest?.('.pf-fav[data-slot]');
+  if (!s || s.dataset.type !== PF.drag.type) return;
+  e.preventDefault();
+  const p = PF.cache[profileName()]?.data, { type, from } = PF.drag, to = +s.dataset.slot;
+  PF.drag = null;
+  if (!p?.mine || from === to) return;
+  const k = type === 'movie' ? 'movies' : 'series';
+  const list = [...(p[k] || [])];
+  while (list.length < Math.max(from, to) + 1) list.push(null);
+  [list[from], list[to]] = [list[to], list[from]];
+  // al momento en pantalla; luego lo que diga el servidor
+  PF.cache[p.user] = { data: { ...p, [k]: list }, at: Date.now() };
+  render(true);
+  profileSet({ [k]: list });
+});
+
+// ---------- objetivos ----------
+const GOAL_STATUS = {
+  done: g => `Cumplido${g.progress.doneAt ? ' el ' + pfDate(g.progress.doneAt) : ''}`,
+  ahead: () => 'Adelantado', ontrack: () => 'Al día', open: () => 'Sin plazo',
+  late: g => g.progress.over ? `Fuera de plazo · faltan ${g.progress.behind}` : `Te ${g.progress.behind === 1 ? 'falta' : 'faltan'} ${g.progress.behind}`
+};
+const pfDate = (v, year = true) => {
+  const d = typeof v === 'string' ? new Date(v + 'T12:00:00') : new Date(v);
+  return `${d.getDate()} de ${PF_MONTHS[d.getMonth()]}${year && d.getFullYear() !== new Date().getFullYear() ? ' de ' + d.getFullYear() : ''}`;
+};
+const goalById = (p, id) => (p?.goals || []).find(g => g.id === id);
+const goalTerms = g => [
+  g.kind === 'count' ? `Reto de ${g.year}` : g.source?.name ? `De ${g.source.kind === 'director' ? '' : '«'}${g.source.name}${g.source.kind === 'director' ? '' : '»'}` : '',
+  g.perMonth ? `${g.perMonth} al mes` : '',
+  g.deadline ? `hasta el ${pfDate(g.deadline)}` : '',
+  g.kind === 'set' && g.progress.before ? `${g.progress.before} ya ${g.progress.before === 1 ? 'vista' : 'vistas'} antes` : ''
+].filter(Boolean).join(' · ');
+
+/** Una película de un objetivo, con su marca: vista, ya vista antes o pendiente */
+function goalCell(e, state) {
+  const it = ownedOf(e);
+  const open = it ? `data-open="${it.id}"` : e.tmdb ? `data-title-type="${e.type}" data-title-id="${e.tmdb}"` : '';
+  const poster = (it && posterOf(it)) || e.poster;
+  return `<div class="pf-gcell ${state || ''}" ${open} tabindex="0" title="${esc(e.title)}${e.year ? ` (${e.year})` : ''}${state === 'before' ? ' · ya la habías visto' : ''}${!it ? ' · no la tienes' : ''}">
+    <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: e.title, year: e.year, type: e.type })}
+      ${state === 'done' ? `<span class="pf-gmark">${I.check}</span>` : state === 'before' ? '<span class="pf-gmark before">Ya vista</span>' : ''}
+      ${!it ? '<span class="pf-gmiss">No la tienes</span>' : ''}</div>
+  </div>`;
+}
+
+function goalCard(p, g) {
+  const pr = g.progress, pct = pr.total ? Math.round(pr.done / pr.total * 100) : 0;
+  const next = g.kind === 'set' ? g.items.filter(e => pr.items[e.key] === 'todo').slice(0, 6) : [];
+  return `<button class="pf-goal ${pr.status}" data-pf="goal" data-goal="${esc(g.id)}">
+    <div class="pf-goal-top"><span class="t">${esc(g.title)}</span><span class="pf-gstatus ${pr.status}">${esc(GOAL_STATUS[pr.status](g))}</span></div>
+    <div class="pf-bar"><i style="width:${pct}%"></i></div>
+    <div class="pf-goal-n"><b>${pr.done}</b> / ${pr.total}<span>${esc(goalTerms(g))}</span></div>
+    ${next.length ? `<div class="pf-goal-next">${next.map(e => {
+      const it = ownedOf(e), poster = (it && posterOf(it)) || e.poster;
+      return `<span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: e.title, year: e.year, type: e.type })}</span>`;
+    }).join('')}</div>` : ''}
+  </button>`;
+}
+
+/** El plan del mes: lo que toca ver de cada objetivo con cuota (o con fecha límite), alternando */
+function planBlock(p, { home = false } = {}) {
+  const plan = p?.plan;
+  if (!plan || (!plan.items.length && !plan.quota)) return '';
+  const mes = PF_MONTHS[+plan.month.slice(5) - 1];
+  const title = `${home ? 'Tu plan' : 'Plan'} de ${mes} · ${plan.done} / ${plan.quota}`;
+  if (home) return plan.items.length ? row(title, plan.items.map(e => listEntryCard(e).replace('<div class="cap">', `<div class="cap"><div class="pf-plan-tag">${esc(e.goalTitle)}</div>`)).join(''), 'plan', 'profile') : '';
+  return `<div class="pf-plan">
+    <div class="pf-sec-h"><h3>${esc(title)}</h3>${plan.items.length ? '' : '<span class="pf-gstatus done">Hecho este mes</span>'}</div>
+    ${plan.items.length ? `<div class="pf-plan-items">${plan.items.map(e => `<div class="pf-plan-it">${goalCell(e, 'todo')}<div class="pf-plan-tag">${esc(e.goalTitle)}</div></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+/** Fila del plan del mes en Inicio (con el perfil propio ya cargado) */
+function planRow() {
+  if (!profileOn()) return '';
+  return planBlock(PF.cache[myName()]?.data, { home: true });
+}
+
+function goalsSection(p) {
+  const goals = p.goals || [];
+  if (!p.mine && !goals.length) return '';
+  const open = goals.filter(g => g.progress.status !== 'done'), done = goals.filter(g => g.progress.status === 'done')
+    .sort((a, b) => (b.progress.doneAt || 0) - (a.progress.doneAt || 0));
+  return `<section class="pf-sec">
+    <div class="pf-sec-h"><h2 class="section-title">Objetivos</h2>${p.mine ? `<button class="link-btn" data-pf="goal-new">${I.plus}Nuevo objetivo</button>` : ''}</div>
+    ${planBlock(p)}
+    ${open.length ? `<div class="pf-goals">${open.map(g => goalCard(p, g)).join('')}</div>`
+      : p.mine && !done.length ? `<div class="pf-goal-empty"><p>Marca lo que quieres ver: un reto de películas al año, la filmografía de un director, una lista o las que elijas a mano. Aquí verás cómo vas y qué te toca cada mes.</p>
+          <button class="btn btn-accent btn-sm" data-pf="goal-new">${I.plus}Nuevo objetivo</button></div>` : ''}
+    ${done.length ? `<h3 class="pf-sub-h">Cumplidos</h3><div class="pf-goals done">${done.map(g => goalCard(p, g)).join('')}</div>` : ''}
+  </section>`;
+}
+
+/** Un objetivo entero: todas sus películas con su marca */
+function showGoal(p, g) {
+  const pr = g.progress;
+  const body = g.kind === 'set'
+    ? `<div class="pf-gitems">${g.items.map(e => goalCell(e, pr.items[e.key])).join('')}</div>`
+    : `<p class="req-intro">Cuenta cada película distinta que veas en ${g.year}, en CineLocal o con fecha en tu diario de Letterboxd.</p>`;
+  const m = modal(`<div class="modal-head"><h2>${esc(g.title)}</h2>
+      <p><b>${pr.done} de ${pr.total}</b> · ${esc(GOAL_STATUS[pr.status](g))}${goalTerms(g) ? ' · ' + esc(goalTerms(g)) : ''}</p>
+      <div class="pf-bar"><i style="width:${pr.total ? Math.round(pr.done / pr.total * 100) : 0}%"></i></div></div>
+    <div class="pf-goal-body">${body}</div>
+    <div class="modal-foot">${p.mine ? `<button class="btn btn-ghost btn-sm danger" data-gv="delete">Borrar</button><span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-gv="edit">Editar</button>` : ''}<button class="btn btn-ghost btn-sm" data-gv="close">Cerrar</button></div>`);
+  m.classList.add('pf-goal-modal');
+  m.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-gv]');
+    // una película: abre su ficha (lo hace app.js); el cuadro se cierra
+    if (!b) { if (ev.target.closest('[data-open], [data-title-id]')) closeModal(); return; }
+    ev.stopPropagation();
+    if (b.dataset.gv === 'close') closeModal();
+    else if (b.dataset.gv === 'edit') { closeModal(); editGoal(g); }
+    else if (b.dataset.gv === 'delete') {
+      if (!confirm(`¿Borrar el objetivo «${g.title}»?`)) return;
+      try { profileSaved(await window.api.profile.goal({ op: 'delete', id: g.id })); closeModal(); toast('Objetivo borrado', 'ok'); }
+      catch (e) { toast(errText(e), 'error'); }
+    }
+  });
+}
+
+// ---------- el editor de un objetivo (una página, para poder buscar películas encima)
+function goalState(g = null) {
+  const y = new Date().getFullYear();
+  return g
+    ? { id: g.id, kind: g.kind, title: g.title, items: (g.items || []).map(e => ({ ...e })), target: g.target || 50, year: g.year || y,
+        deadline: g.deadline || '', perMonth: g.perMonth || '', countBefore: !!g.countBefore, source: g.source || null }
+    : { kind: 'set', title: '', items: [], target: 50, year: y, deadline: '', perMonth: '', countBefore: false, source: null };
+}
+function editGoal(g = null) {
+  S.goalEdit = goalState(g);
+  go('goal-edit', g ? { id: g.id } : {});
+}
+
+function viewGoalEdit() {
+  // al recargar la página (o con «Adelante»): el objetivo de la dirección, cuando llega el perfil
+  if (!S.goalEdit || (S.goalEdit.id || '') !== (S.route.id || '')) {
+    const p = PF.cache[myName()]?.data;
+    if (S.route.id && !p) { loadProfile(myName()); return `<div class="page"><div class="loading"><div class="spinner"></div></div></div>`; }
+    const g = S.route.id ? goalById(p, S.route.id) : null;
+    if (S.route.id && !g) return `<div class="page"><div class="empty"><h2>Ese objetivo ya no está</h2></div></div>`;
+    S.goalEdit = goalState(g);
+  }
+  const e = S.goalEdit;
+  const y = new Date().getFullYear();
+  const lists = [{ id: WL, name: 'Watchlist' }, ...listsOf()].filter(l => (allLists().find(x => x.id === l.id)?.items || watchlistOf().items).length);
+  const colls = allCollections().filter(c => c.films.length + (c.missing?.length || 0) >= 2);
+  const items = e.items.map((x, i) => `<div class="pf-eitem" draggable="true" data-gi="${i}">${goalCell(x, '')}<button class="pf-fav-x" data-ge="rm" data-i="${i}" title="Quitar">${I.close}</button></div>`).join('');
+  return `<div class="page pf-gedit">
+    <button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Perfil</button>
+    <h1 class="page-title">${e.id ? 'Editar objetivo' : 'Nuevo objetivo'}</h1>
+    <div class="cal-seg pf-kind"><button class="${e.kind === 'set' ? 'on' : ''}" data-ge="kind" data-kind="set">Ver unas películas</button><button class="${e.kind === 'count' ? 'on' : ''}" data-ge="kind" data-kind="count">Reto: películas en un año</button></div>
+    <div class="pf-form pf-gform">
+      <label>Nombre<input id="geTitle" maxlength="80" value="${esc(e.title)}" placeholder="${e.kind === 'count' ? `${e.target} películas en ${e.year}` : 'Kurosawa entero, las 14 de Bergman…'}"></label>
+      ${e.kind === 'count' ? `<div class="pf-grow">
+        <label>Películas<input id="geTarget" type="number" min="1" max="5000" value="${esc(e.target)}"></label>
+        <label>Año<select id="geYear">${[y - 1, y, y + 1].map(v => `<option ${v === +e.year ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      </div>
+      <p class="req-intro">Cuenta cada película distinta que veas ese año, en CineLocal o con fecha en tu diario de Letterboxd.</p>` : `
+      <div class="pf-grow">
+        <label><b>Fecha límite <span>(opcional)</span></b><input id="geDeadline" type="date" value="${esc(e.deadline)}"></label>
+        <label><b>Al mes <span>(opcional)</span></b><input id="gePer" type="number" min="1" max="300" value="${esc(e.perMonth)}" placeholder="—"></label>
+      </div>
+      <label class="pf-check"><input type="checkbox" id="geBefore" ${e.countBefore ? 'checked' : ''}> Contar también las que ya había visto antes de empezar</label>`}
+    </div>
+    ${e.kind === 'set' ? `<h2 class="coll-sec">Películas <span class="count">${e.items.length}</span></h2>
+    <div class="pf-gadd">
+      <button class="btn btn-ghost btn-sm" data-ge="add">${I.plus}Añadir película</button>
+      <select id="geFrom"><option value="">Traer de una lista o colección…</option>
+        ${lists.length ? `<optgroup label="Listas">${lists.map(l => `<option value="list:${esc(l.id)}">${esc(l.name)}</option>`).join('')}</optgroup>` : ''}
+        ${colls.length ? `<optgroup label="Colecciones y sagas">${colls.map(c => `<option value="coll:${esc(c.id)}">${esc(sagaName(c))}</option>`).join('')}</optgroup>` : ''}
+      </select>
+      <span class="pf-gdir"><input id="geDir" placeholder="o la filmografía de un director…" list="geDirs"><datalist id="geDirs">${allDirectors().slice(0, 400).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist><button class="btn btn-ghost btn-sm" data-ge="dir">Traer</button></span>
+      ${e.items.length > 1 ? `<button class="link-btn" data-ge="sort">Ordenar por año</button>` : ''}
+    </div>
+    ${e.items.length ? `<p class="req-intro">Arrastra para cambiar el orden: el plan de cada mes va por él.</p><div class="pf-gitems edit">${items}</div>`
+      : '<p class="req-intro">Añade películas a mano o tráelas de una lista, una colección o la filmografía de un director (también las que no tienes).</p>'}` : ''}
+    <div class="pf-gsave"><button class="btn btn-ghost" data-action="back">Cancelar</button><button class="btn btn-accent" data-ge="save">${e.id ? 'Guardar' : 'Crear objetivo'}</button></div>
+  </div>`;
+}
+
+/** Lo escrito en el editor, al estado (antes de repintar) */
+function readGoalForm() {
+  const e = S.goalEdit, v = id => document.getElementById(id);
+  if (!e) return;
+  if (v('geTitle')) e.title = v('geTitle').value;
+  if (v('geTarget')) e.target = v('geTarget').value;
+  if (v('geYear')) e.year = +v('geYear').value;
+  if (v('geDeadline')) e.deadline = v('geDeadline').value;
+  if (v('gePer')) e.perMonth = v('gePer').value;
+  if (v('geBefore')) e.countBefore = v('geBefore').checked;
+}
+function goalAdd(entries, source = null) {
+  const e = S.goalEdit, have = new Set(e.items.map(x => x.tmdb ? `${x.type}:${x.tmdb}` : 'id:' + x.id));
+  const fresh = entries.filter(x => x && (x.tmdb || x.id)).filter(x => { const k = x.tmdb ? `${x.type}:${x.tmdb}` : 'id:' + x.id; return !have.has(k) && have.add(k); });
+  e.items.push(...fresh);
+  if (source) { if (!e.title.trim()) e.title = source.name; if (!e.source) e.source = source; }
+  render(true);
+  toast(fresh.length ? `${fresh.length} ${fresh.length === 1 ? 'película añadida' : 'películas añadidas'}` : 'Ya estaban todas', fresh.length ? 'ok' : 'info');
+}
+const entryOfItem = it => ({ ...(it.meta?.tmdbId ? { tmdb: it.meta.tmdbId } : { id: it.id }), type: it.type, title: T(it), year: Y(it) || null, poster: posterOf(it), backdrop: it.meta?.backdrop?.replace('/original/', '/w1280/') || null });
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-ge]');
+  if (b && S.route.name === 'goal-edit' && S.goalEdit) {
+    const e = S.goalEdit, act = b.dataset.ge;
+    readGoalForm();
+    if (act === 'kind') { e.kind = b.dataset.kind; render(true); }
+    else if (act === 'rm') { e.items.splice(+b.dataset.i, 1); render(true); }
+    else if (act === 'sort') { e.items.sort((a, c) => (a.year || 9999) - (c.year || 9999)); render(true); }
+    else if (act === 'add') { const x = await pickFavorite('movie'); if (x) goalAdd([x]); }
+    else if (act === 'dir') {
+      const name = document.getElementById('geDir')?.value.trim();
+      if (!name) return;
+      const d = allDirectors().find(x => normName(x.name) === normName(name));
+      let id = d?.id;
+      if (!id) id = (await window.api.findPerson(name).catch(() => null))?.id;
+      if (!id) return toast(`No encuentro a «${name}»`, 'error');
+      b.disabled = true;
+      try {
+        const p = await window.api.getPerson(id);
+        const today = new Date().toISOString().slice(0, 10);
+        // las películas estrenadas, sin los cortos (40 minutos o menos)
+        const films = (p.films || []).filter(f => f.date && f.date <= today && !(f.runtime && f.runtime <= 40));
+        goalAdd(films.map(f => ({ tmdb: f.id, type: 'movie', title: ownedOf({ type: 'movie', tmdb: f.id }) ? T(ownedOf({ type: 'movie', tmdb: f.id })) : f.title, year: f.year, poster: f.poster })), { kind: 'director', name: p.name || name });
+      } catch (err) { toast(errText(err), 'error'); }
+      finally { b.disabled = false; }
+    } else if (act === 'save') {
+      const goal = { id: e.id, kind: e.kind, title: e.title.trim(), deadline: e.deadline || null, perMonth: +e.perMonth || null };
+      if (e.kind === 'count') Object.assign(goal, { target: +e.target, year: +e.year });
+      else Object.assign(goal, { items: e.items, countBefore: e.countBefore, source: e.source });
+      b.disabled = true;
+      try {
+        profileSaved(await window.api.profile.goal({ op: 'save', goal }));
+        toast(e.id ? 'Objetivo guardado' : 'Objetivo creado', 'ok');
+        S.goalEdit = null;
+        back();
+      } catch (err) { toast(errText(err), 'error'); b.disabled = false; }
+    }
+    return;
+  }
+  const g = ev.target.closest('[data-pf="goal"], [data-pf="goal-new"]');
+  if (g && S.route.name === 'profile') {
+    const p = PF.cache[profileName()]?.data;
+    if (g.dataset.pf === 'goal-new') { if (p?.mine) editGoal(); }
+    else { const goal = goalById(p, g.dataset.goal); if (goal) showGoal(p, goal); }
+  }
+});
+document.addEventListener('change', ev => {
+  if (ev.target.id !== 'geFrom' || !S.goalEdit) return;
+  readGoalForm();
+  const v = ev.target.value;
+  ev.target.value = '';
+  if (v.startsWith('list:')) {
+    const l = v === 'list:' + WL ? watchlistOf() : allLists().find(x => x.id === v.slice(5));
+    if (l) goalAdd(l.items.filter(x => x.type === 'movie').map(x => { const it = ownedOf(x); return it ? entryOfItem(it) : { ...x }; }), { kind: 'list', name: l.name });
+  } else if (v.startsWith('coll:')) {
+    const c = collById(v.slice(5));
+    if (c) goalAdd([...c.films.filter(f => f.type === 'movie').map(entryOfItem), ...(c.missing || []).filter(m => m.type === 'movie').map(m => ({ tmdb: m.tmdb, type: 'movie', title: m.title, year: m.year || null, poster: m.poster || null }))]
+      .sort((a, b) => (a.year || 9999) - (b.year || 9999)), { kind: 'collection', name: sagaName(c) });
+  }
+});
+// arrastrar para ordenar las películas del objetivo
+let pfGDrag = null;
+document.addEventListener('dragstart', ev => { const s = ev.target.closest?.('.pf-eitem'); if (s) { pfGDrag = +s.dataset.gi; ev.dataTransfer.effectAllowed = 'move'; s.classList.add('dragging'); } });
+document.addEventListener('dragend', () => { pfGDrag = null; $$('.pf-eitem.dragging, .pf-eitem.over').forEach(x => x.classList.remove('dragging', 'over')); });
+document.addEventListener('dragover', ev => { const s = pfGDrag != null && ev.target.closest?.('.pf-eitem'); if (s) { ev.preventDefault(); $$('.pf-eitem.over').forEach(x => x !== s && x.classList.remove('over')); s.classList.add('over'); } });
+document.addEventListener('drop', ev => {
+  const s = pfGDrag != null && ev.target.closest?.('.pf-eitem');
+  if (!s || !S.goalEdit) return;
+  ev.preventDefault();
+  readGoalForm();
+  const from = pfGDrag, to = +s.dataset.gi, list = S.goalEdit.items;
+  pfGDrag = null;
+  if (from === to) return;
+  const [x] = list.splice(from, 1);
+  list.splice(to, 0, x);
+  render(true);
+});
+
+
+// ---------- extras
+function watchingChip(w) {
+  const tmdb = (/^(movie|series):(\d+)$/.exec(w.key) || [])[2];
+  const it = (w.item && byId(w.item)) || (tmdb && ownedOf({ type: w.type, tmdb: +tmdb })) || null;
+  const open = it ? `data-open="${it.id}"` : tmdb ? `data-title-type="${w.type}" data-title-id="${tmdb}"` : '';
+  return `<button class="pf-chip live" ${open}><i class="pf-live"></i>Viendo <b>${esc(w.title)}</b>${w.label ? ` · ${esc(w.label)}` : ''}</button>`;
+}
+
+/** Las listas que enseña (como mucho 3, también la Watchlist), elegidas por él */
+function showcaseSection(p) {
+  const lists = p.showcase || [];
+  if (!lists.length && !p.mine) return '';
+  const head = `<div class="pf-sec-h"><h2 class="section-title">Listas</h2>${p.mine ? `<button class="link-btn" data-pf="showcase">${lists.length ? 'Cambiar' : `${I.plus}Elegir qué listas enseñar`}</button>` : ''}</div>`;
+  if (!lists.length) return `<section class="pf-sec">${head}<p class="req-intro">Elige hasta 3 de tus listas (o tu Watchlist) para enseñarlas en tu perfil.</p></section>`;
+  return `<section class="pf-sec">${head}${lists.map(l => `<div class="pf-show">
+      <div class="pf-show-h"><b>${esc(l.name)}</b><span>${l.ranked ? `Top ${l.count}` : `${l.count} ${l.count === 1 ? 'título' : 'títulos'}`}</span>${p.mine ? `<button class="link-btn" data-nav="list:${esc(l.id)}">Ver la lista ›</button>` : ''}</div>
+      ${l.items.length ? '' : '<p class="req-intro">Aún está vacía.</p>'}<div class="pf-gitems pf-strip">${l.items.map((e, i) => goalCell(e, '').replace('<div class="art">', l.ranked ? `<div class="art"><span class="pf-rank">${i + 1}</span>` : '<div class="art">')).join('')}</div>
+    </div>`).join('')}</section>`;
+}
+function pickShowcase(p) {
+  const all = [watchlistOf(), ...listsOf()];
+  const chosen = new Set((p.showcase || []).map(l => l.id));
+  const m = modal(`<div class="modal-head"><h2>Listas en tu perfil</h2><p>Elige hasta 3. Quien vea tu perfil verá sus primeros títulos.</p></div>
+    <div class="pf-form">${all.map(l => `<label class="pf-check"><input type="checkbox" value="${esc(l.id)}" ${chosen.has(l.id) ? 'checked' : ''}> ${esc(l.name)} <span class="muted">· ${l.items.length}</span></label>`).join('')}</div>
+    <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-sc="0">Cancelar</button><button class="btn btn-accent btn-sm" data-sc="1">Guardar</button></div>`);
+  const limit = () => { const on = $$('input:checked', m); $$('input', m).forEach(i => { i.disabled = !i.checked && on.length >= 3; }); };
+  m.addEventListener('change', limit);
+  limit();
+  m.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-sc]');
+    if (!b) return;
+    ev.stopPropagation();
+    if (b.dataset.sc === '0') { closeModal(); return; }
+    if (await profileSet({ showcase: $$('input:checked', m).map(i => i.value) }, 'Listas guardadas')) closeModal();
+  });
+}
+
+const PF_WD = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+/** El año: un cuadro por día (más oscuro, más visto), géneros, décadas y directores */
+function yearSection(p) {
+  const d = p.days, ys = p.yearStats;
+  if (!d || (!ys && !Object.keys(d.minutes).length)) return '';
+  const start = new Date(d.from + 'T12:00:00'), end = new Date(d.to + 'T12:00:00');
+  const lead = (start.getDay() + 6) % 7;
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<i class="pf-day out"></i>');
+  for (const t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) {
+    const k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`, m = d.minutes[k] || 0;
+    const lv = !m ? 0 : m < 45 ? 1 : m < 100 ? 2 : m < 200 ? 3 : 4;
+    const len = m ? ` · ${m >= 60 ? Math.floor(m / 60) + ' h ' : ''}${m % 60 ? (m % 60) + ' min' : ''}` : '';
+    cells.push(`<i class="pf-day l${lv}" title="${t.getDate()} de ${PF_MONTHS[t.getMonth()]}${len}"></i>`);
+  }
+  const active = Object.values(d.minutes).filter(Boolean).length;
+  const bars = (list, label, val) => `<div class="pf-bars">${list.map(x => `<div class="pf-bar-row"><span>${esc(label(x))}</span><div class="pf-bar"><i style="width:${val(x)}%"></i></div></div>`).join('')}</div>`;
+  const maxDec = Math.max(1, ...(ys?.decades || []).map(x => x.count));
+  return `<section class="pf-sec"><h2 class="section-title">${p.mine ? 'Tu' : 'Su'} ${d.year}</h2>
+    <div class="pf-heat-wrap"><div class="pf-heat-wd">${PF_WD.map(w => `<span>${w}</span>`).join('')}</div><div class="pf-heat">${cells.join('')}</div></div>
+    <p class="req-intro pf-heat-cap">${active} ${active === 1 ? 'día' : 'días'} con algo visto · <span class="pf-legend">menos <i class="pf-day l1"></i><i class="pf-day l2"></i><i class="pf-day l3"></i><i class="pf-day l4"></i> más</span></p>
+    ${ys ? `<div class="pf-yeargrid">
+      ${ys.genres.length ? `<div><h3>Géneros</h3>${bars(ys.genres, x => x.name, x => x.share)}</div>` : ''}
+      ${ys.decades.length ? `<div><h3>Décadas</h3>${bars(ys.decades, x => x.decade + 's', x => Math.round(x.count / maxDec * 100))}</div>` : ''}
+      ${ys.directors.length ? `<div><h3>Directores</h3><div class="pf-people-list">${ys.directors.map(x => `<div class="pf-dir">${pfAvatar({ name: x.name, photo: x.photo })}<span><b>${esc(x.name)}</b>${x.count} películas</span></div>`).join('')}</div></div>` : ''}
+    </div>` : ''}
+  </section>`;
+}
+
+const ACH_ICON = { film: 'film', tv: 'play', fire: 'star', binge: 'restart', goal: 'check', clock: 'eye', moon: 'eye' };
+/** Logros: los conseguidos y, de cada uno con niveles, el siguiente con lo que falta */
+function achievementsSection(p) {
+  const a = p.achievements || [];
+  if (!a.length) return '';
+  const fam = id => id.replace(/-\d+$/, '');
+  const shown = a.filter((x, i) => x.got || a.findIndex(y => fam(y.id) === fam(x.id) && !y.got) === i);
+  const got = a.filter(x => x.got).length;
+  return `<section class="pf-sec"><h2 class="section-title">Logros <span class="count">${got} de ${a.length}</span></h2>
+    <div class="pf-achs">${shown.map(x => `<div class="pf-ach ${x.got ? 'got' : ''}" title="${esc(x.name)}${!x.got && x.need ? ` · ${x.have} de ${x.need}` : ''}">
+      <span class="pf-ach-i t${x.tier || 0}">${I[ACH_ICON[x.icon]] || I.star}</span>
+      <span class="pf-ach-b"><span class="pf-ach-t">${esc(x.name)}</span>
+      ${!x.got && x.need ? `<span class="pf-bar"><i style="width:${Math.round(x.have / x.need * 100)}%"></i></span><span class="pf-ach-n">${x.have} / ${x.need}</span>` : ''}</span>
+    </div>`).join('')}</div></section>`;
+}
+
+/** Sus Wrapped (sólo en el propio) */
+function wrappedSection(p) {
+  if (!p.mine || !p.wrapped?.length) return '';
+  return `<section class="pf-sec"><h2 class="section-title">Tus Wrapped</h2><div class="pf-wraps">${p.wrapped.map(w => `<button class="pf-wrap" data-pf="wrapped" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><span>${esc(typeof wrDay === 'function' ? `${wrDay(w.start, true)} – ${wrDay(wrPrevDay(w.end), true)}` : `${w.start} – ${w.end}`)}</span></button>`).join('')}</div></section>`;
+}
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-pf="showcase"], [data-pf="wrapped"]');
+  if (!b || S.route.name !== 'profile') return;
+  const p = PF.cache[profileName()]?.data;
+  if (!p?.mine) return;
+  if (b.dataset.pf === 'showcase') pickShowcase(p);
+  else if (typeof openWrapped === 'function') openWrapped(b.dataset.id);
+});

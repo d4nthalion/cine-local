@@ -38,6 +38,7 @@ body.wr-open { overflow: hidden; }
 .wr-slide.t-days     { --c1: #f43f5e; --c2: #fb923c; --c3: #160608; }
 .wr-slide.t-decades  { --c1: #a3a3a3; --c2: #854d0e; --c3: #0d0c0a; }
 .wr-slide.t-clients  { --c1: #06b6d4; --c2: #22c55e; --c3: #031214; }
+.wr-slide.t-goals    { --c1: #22c55e; --c2: #a855f7; --c3: #07140c; }
 .wr-slide.t-persona  { --c1: #ec4899; --c2: #8b5cf6; --c3: #0d0616; }
 .wr-slide.t-summary  { --c1: #6d28d9; --c2: #be185d; --c3: #0b0b12; }
 

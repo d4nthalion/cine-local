@@ -1,0 +1,544 @@
+// Perfil de cada usuario: nombre visible, frase, foto, fondo, favoritas (películas y series, 4 y una 5.ª opcional),
+// lo visto hace poco (CineLocal y el diario de Letterboxd) y unas cifras del año.
+// data/profiles.json: { users: { <usuario>: { name, bio, photo, backdrop, letterboxd, movies: [entrada], series: [entrada],
+//                                               movies5, series5, at } } }
+// Las entradas son como las de las listas: { key: 'movie:603', tmdb, type, title, year, poster, backdrop }.
+// Los perfiles de los demás sólo se ven con el permiso social (Library.canProfiles), y sólo los de quien también lo tiene.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { store } = require('./store');
+const { compute, parts, dayStart, BULK_SIZE, BULK_GAP } = require('./wrapped');
+
+const DAY = 864e5;
+const MAX_FAV = 5;
+const MAX_GOALS = 40;
+const MAX_GOAL_ITEMS = 500;
+const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(dayStart(v));
+/** 'AAAA-MM' del momento dado */
+const monthOf = ms => parts(ms).day.slice(0, 7);
+/** Meses del primero al segundo, los dos incluidos ('2027-01' a '2027-03' → 3) */
+const monthsBetween = (a, b) => { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1) + 1; };
+const IMG_DIR = 'collection-images';   // con las imágenes subidas de colecciones y listas (/api/collection-image/…)
+const OWN_IMG = /^\/api\/collection-image\/([a-f0-9]{24}\.(?:jpg|png|webp))$/;
+const TMDB_IMG = /^https:\/\/image\.tmdb\.org\/t\/p\/[a-z0-9]+\/[\w.-]+$/;
+
+const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Una favorita tal como llega de la app (sólo lo que hace falta, y comprobado) */
+function cleanEntry(e, type) {
+  if (!e || typeof e !== 'object') return null;
+  const tmdb = Number.isInteger(+e.tmdb) && +e.tmdb > 0 ? +e.tmdb : null;
+  const id = typeof e.id === 'string' && /^[\w-]{1,40}$/.test(e.id) ? e.id : null;
+  if (!tmdb && !id) return null;
+  const img = u => typeof u === 'string' && (TMDB_IMG.test(u) || OWN_IMG.test(u)) ? u : null;
+  return {
+    key: tmdb ? `${type}:${tmdb}` : 'id:' + id, ...(tmdb ? { tmdb } : { id }), type,
+    title: str(e.title, 200) || 'Sin título', year: Number.isInteger(+e.year) && +e.year > 1800 ? +e.year : null,
+    poster: img(e.poster), backdrop: img(e.backdrop)
+  };
+}
+
+class Profiles {
+  /** library: server/library.js (historial, permisos, usuarios); lb: server/letterboxd.js */
+  constructor(dataDir, library, lb) {
+    this.dir = dataDir;
+    this.library = library;
+    this.lb = lb;
+    this.data = store(dataDir, 'profiles.json', { users: {} });
+  }
+
+  raw(userName) { return this.data.data.users[String(userName).toLowerCase()] || {}; }
+
+  /** El nombre que se enseña (el elegido o el del NAS) y la foto, para ponerlos en cualquier sitio */
+  card(userName) {
+    const name = String(userName).toLowerCase(), p = this.raw(name);
+    return { user: name, name: p.name || name, photo: p.photo || null };
+  }
+
+  /** Si viewer puede ver el perfil de userName: el suyo siempre; el de otro, si los dos tienen lo social */
+  canSee(viewer, userName) {
+    const a = String(viewer).toLowerCase(), b = String(userName).toLowerCase();
+    if (a === b) return true;
+    if (!this.exists(b)) return false;
+    return this.library.canProfiles(a) && this.library.canProfiles(b);
+  }
+
+  exists(userName) {
+    const n = String(userName).toLowerCase();
+    return this.library.knownUsers().some(u => !u.includes('.') && u.toLowerCase() === n);
+  }
+
+  /** El nombre visible de cada uno con quien tiene trato (recomendaciones, listas compartidas, perfiles) */
+  names(viewer) {
+    const me = String(viewer).toLowerCase();
+    const out = { [me]: this.card(me).name };
+    const who = new Set([...(this.library.socialPeople?.(me) || []), ...this.people(me).map(p => p.user)]);
+    for (const u of who) out[u] = this.card(u).name;
+    return out;
+  }
+
+  /** Los perfiles que puede ver (sin el suyo), para el apartado «Perfiles» */
+  people(viewer) {
+    const me = String(viewer).toLowerCase();
+    if (!this.library.canProfiles(me)) return [];
+    const names = [...new Set(this.library.knownUsers().filter(u => !u.includes('.')).map(u => u.toLowerCase()))];
+    return names.filter(n => n !== me && this.library.canProfiles(n)).map(n => this.card(n))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }
+
+  /** El perfil para enseñar: lo elegido, las cifras y lo último visto */
+  view(viewer, userName, now = Date.now()) {
+    const name = String(userName).toLowerCase();
+    if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
+    const p = this.raw(name), lb = this.lbFilms(name);
+    return {
+      user: name, mine: name === String(viewer).toLowerCase(),
+      name: p.name || name, bio: p.bio || '', photo: p.photo || null, backdrop: p.backdrop || null,
+      letterboxd: p.letterboxd || this.lbUser(name) || '',
+      movies: p.movies || [], series: p.series || [], movies5: !!p.movies5, series5: !!p.series5,
+      since: this.since(name),
+      stats: this.stats(name, lb, now),
+      recent: this.recent(name, lb),
+      ...this.goalsView(name, lb, now),
+      ...this.extras(viewer, name, lb, now),
+      showcase: this.showcase(name, p)
+    };
+  }
+
+  // ---------- extras: estadísticas del año, días, logros, lo que está viendo, sus Wrapped y la afinidad ----------
+  extras(viewer, userName, lb, now = Date.now()) {
+    const all = this.library.history.read(userName);
+    const year = +parts(now).day.slice(0, 4), from = dayStart(`${year}-01-01`);
+    const c = compute(all.filter(e => e.at >= from));
+    // el año día a día (minutos de lo visto en CineLocal y, sin minutos, lo de Letterboxd con fecha)
+    const days = {};
+    for (const w of all) if (w.kind === 'watch' && w.at >= from) { const d = parts(w.at).day; days[d] = (days[d] || 0) + w.sec / 60; }
+    // lo marcado a mano, por lo que dura menos lo que ya se vio aquí de ese archivo (como en el Wrapped)
+    const secOf = new Map();
+    for (const w of all) if (w.kind === 'watch') secOf.set(w.file, (secOf.get(w.file) || 0) + w.sec);
+    for (const f of this.finishes(all)) {
+      if (f.how !== 'manual' || !f.runtime) continue;
+      const seen = (secOf.get(f.file) || 0) / 60, add = Math.max(0, f.runtime - seen);
+      secOf.set(f.file, Math.max(0, (secOf.get(f.file) || 0) - f.runtime * 60));
+      if (f.at >= from && add > 0) { const d = parts(f.at).day; days[d] = (days[d] || 0) + add; }
+    }
+    for (const f of lb) if (f.watched && isDay(f.date) && f.date.startsWith(String(year))) days[f.date] = (days[f.date] || 0) + (days[f.date] ? 0 : 100);
+    for (const d of Object.keys(days)) days[d] = Math.round(days[d]);
+    const out = {
+      yearStats: c.empty ? null : { genres: c.genres, decades: c.decades, directors: c.directors.slice(0, 5), actors: c.actors.slice(0, 5), topHour: c.topHour, topWeekday: c.topWeekday },
+      days: { year, from: `${year}-01-01`, to: parts(now).day, minutes: days },
+      achievements: this.achievements(userName, lb, now),
+      watching: this.watching(all, now)
+    };
+    if (String(viewer).toLowerCase() === String(userName).toLowerCase()) {
+      try { out.wrapped = (this.library.wrapped?.mine(userName) || []).map(w => ({ id: w.id, name: w.name, start: w.start, end: w.end })); } catch { out.wrapped = []; }
+    } else out.affinity = this.affinity(viewer, userName);
+    return out;
+  }
+
+  /** Lo que está viendo: lo último empezado hace menos de 4 días y sin terminar (con el siguiente episodio, si es serie) */
+  watching(all, now = Date.now()) {
+    const fin = this.finishes(all);
+    for (let i = all.length - 1; i >= 0; i--) {
+      const w = all[i];
+      if (w.kind !== 'watch') continue;
+      if (now - w.end > 4 * DAY) return null;
+      if (fin.some(f => f.file === w.file && f.at >= w.at)) {
+        if (w.type === 'movie') continue;
+        // de una serie: lo que está viendo es la serie, aunque ese episodio esté terminado
+      }
+      const card = { key: w.key, type: w.type, item: w.item || null, title: w.title, year: w.year || null, poster: w.poster || null, backdrop: w.backdrop || null, at: w.end };
+      if (w.type === 'series') return { ...card, label: `T${w.season} · E${w.episode}${w.epTitle ? ' · ' + w.epTitle : ''}` };
+      return card;
+    }
+    return null;
+  }
+
+  /** Logros: cuántas películas, rachas, maratones, objetivos cumplidos… (los conseguidos y lo que falta para los demás) */
+  achievements(userName, lb, now = Date.now()) {
+    const all = this.library.history.read(userName);
+    const fin = this.finishes(all);
+    const lbKey = f => f.tmdbId ? 'movie:' + f.tmdbId : 'lb:' + f.k;
+    const movies = new Set([...fin.filter(f => f.type === 'movie').map(f => f.key), ...lb.filter(f => f.watched).map(lbKey)]).size;
+    const episodes = new Set(fin.filter(f => f.type === 'series').map(f => f.key + '#' + f.season + 'x' + f.episode)).size;
+    // la racha más larga y el día con más episodios de una serie
+    const dayset = [...new Set([...fin.map(f => parts(f.at).day), ...lb.filter(f => f.watched && isDay(f.date)).map(f => f.date)])].sort();
+    let best = 0, run = 0, prev = null;
+    for (const d of dayset) { run = prev && dayStart(d) - dayStart(prev) <= DAY + 3600e3 ? run + 1 : 1; best = Math.max(best, run); prev = d; }
+    const binge = new Map();
+    for (const f of fin) if (f.type === 'series') { const k = parts(f.at).day + f.key; binge.set(k, (binge.get(k) || 0) + 1); }
+    const maxBinge = Math.max(0, ...binge.values());
+    const night = fin.some(f => { const h = parts(f.at).h; return h >= 3 && h < 6; });
+    const decades = new Set(fin.filter(f => f.type === 'movie' && f.year).map(f => Math.floor(f.year / 10)));
+    for (const f of lb) if (f.watched && f.year) decades.add(Math.floor(f.year / 10));
+    const old = fin.some(f => f.type === 'movie' && f.year && f.year < 1950) || lb.some(f => f.watched && f.year && f.year < 1950);
+    const goals = (this.raw(userName).goals || []).length ? this.goalsView(userName, lb, now).goals.filter(g => g.progress.status === 'done').length : 0;
+    const steps = (id, icon, name, n, levels, unit) => levels.map((t, i) => ({ id: `${id}-${t}`, icon, name: name(t), got: n >= t, have: Math.min(n, t), need: t, tier: i, unit }));
+    return [
+      ...steps('films', 'film', t => `${t} películas`, movies, [10, 50, 100, 250, 500, 1000]),
+      ...steps('eps', 'tv', t => `${t} episodios`, episodes, [50, 250, 1000]),
+      ...steps('streak', 'fire', t => `${t} días seguidos`, best, [7, 30]),
+      ...steps('binge', 'binge', t => `Maratón: ${t} episodios en un día`, maxBinge, [6, 12]),
+      ...steps('goals', 'goal', t => t === 1 ? 'Primer objetivo cumplido' : `${t} objetivos cumplidos`, goals, [1, 5]),
+      ...steps('decades', 'clock', t => `Películas de ${t} décadas distintas`, decades.size, [6]),
+      { id: 'classic', icon: 'clock', name: 'Una película de antes de 1950', got: old },
+      { id: 'night', icon: 'moon', name: 'Terminar algo entre las 3 y las 6 de la mañana', got: night }
+    ];
+  }
+
+  /** Afinidad con otro: películas vistas por los dos y lo que se parecen (coseno de los dos conjuntos) */
+  affinity(a, b) {
+    const set = u => { const lb = this.lbFilms(u); return new Set([...this.seenMap(u, lb).keys()].filter(k => k.startsWith('movie:'))); };
+    const A = set(a), B = set(b);
+    if (!A.size || !B.size) return null;
+    let common = 0;
+    for (const k of A) if (B.has(k)) common++;
+    return { common, pct: Math.round(100 * common / Math.sqrt(A.size * B.size)) };
+  }
+
+  /** Las listas que enseña en su perfil (como mucho 3, con sus primeras carátulas) */
+  showcase(userName, p) {
+    const ids = p.showcase || [];
+    if (!ids.length) return [];
+    let lists = [];
+    try { lists = this.library.user(userName).data.lists || []; } catch {}
+    return ids.map(id => lists.find(l => l.id === id)).filter(Boolean).map(l => ({
+      id: l.id, name: l.name, count: l.items.length, ranked: !!l.ranked, items: l.items.slice(0, 12)
+    }));
+  }
+
+  // ---------- objetivos ----------
+  /**
+   * Un objetivo: 'set' (ver unas películas concretas, elegidas a mano o traídas de una lista, colección o director)
+   * o 'count' (un reto: N películas en un año). Con fecha límite o cuota al mes, para saber si se va al día.
+   * { id, kind, title, items: [entrada], target, year, deadline, perMonth, countBefore, at }
+   */
+  saveGoal(userName, g = {}) {
+    const name = String(userName).toLowerCase();
+    const p = { ...this.raw(name) };
+    const goals = [...(p.goals || [])];
+    const old = g.id ? goals.find(x => x.id === g.id) : null;
+    if (g.id && !old) throw new Error('Ese objetivo ya no existe');
+    if (!old && goals.length >= MAX_GOALS) throw new Error(`Como mucho ${MAX_GOALS} objetivos`);
+    const kind = g.kind === 'count' ? 'count' : 'set';
+    const out = { id: old?.id || crypto.randomBytes(6).toString('hex'), kind, at: old?.at || Date.now() };
+    out.title = str(g.title, 80);
+    if (kind === 'set') {
+      if (!Array.isArray(g.items)) throw new Error('Faltan las películas');
+      const seen = new Set();
+      out.items = g.items.map(e => cleanEntry(e, e?.type === 'series' ? 'series' : 'movie')).filter(e => e && !seen.has(e.key) && seen.add(e.key)).slice(0, MAX_GOAL_ITEMS);
+      if (!out.items.length) throw new Error('Añade al menos una película');
+      if (!out.title) throw new Error('Ponle un nombre al objetivo');
+      if (g.source && typeof g.source === 'object') out.source = { kind: str(g.source.kind, 20), name: str(g.source.name, 80) };
+      out.countBefore = !!g.countBefore;
+    } else {
+      out.target = Math.round(+g.target);
+      if (!(out.target >= 1 && out.target <= 5000)) throw new Error('El reto tiene que ser de 1 a 5000 películas');
+      out.year = Math.round(+g.year) || +parts(Date.now()).day.slice(0, 4);
+      if (out.year < 2000 || out.year > 2100) throw new Error('Año no válido');
+      if (!out.title) out.title = `${out.target} películas en ${out.year}`;
+    }
+    if (g.deadline) { if (!isDay(g.deadline)) throw new Error('Fecha límite no válida'); out.deadline = g.deadline; }
+    const pm = Math.round(+g.perMonth);
+    if (g.perMonth && pm >= 1 && pm <= 300) out.perMonth = pm;
+    if (old) goals[goals.indexOf(old)] = out; else goals.push(out);
+    p.goals = goals;
+    p.at = Date.now();
+    this.data.data.users[name] = p;
+    this.data.save();
+    return out;
+  }
+
+  dropGoal(userName, id) {
+    const name = String(userName).toLowerCase(), p = { ...this.raw(name) };
+    const goals = (p.goals || []).filter(g => g.id !== id);
+    if (goals.length === (p.goals || []).length) throw new Error('Ese objetivo ya no existe');
+    if (goals.length) p.goals = goals; else delete p.goals;
+    this.data.data.users[name] = p;
+    this.data.save();
+  }
+
+  /** Lo visto de cada película: clave → fechas (lo de Letterboxd sin fecha cuenta como «de antes», 0) */
+  seenMap(userName, lb) {
+    const m = new Map();
+    const add = (k, at) => { if (!m.has(k)) m.set(k, []); m.get(k).push(at); };
+    for (const f of this.finishes(this.library.history.read(userName))) add(f.key, f.at);
+    for (const f of lb) if (f.watched && f.tmdbId) add('movie:' + f.tmdbId, isDay(f.date) ? dayStart(f.date) + 12 * 3600e3 : 0);
+    for (const v of m.values()) v.sort((a, b) => a - b);
+    return m;
+  }
+
+  /** Cómo va un objetivo: hechas, de cuántas, si va al día, y el estado de cada película */
+  goalProgress(g, seen, now = Date.now()) {
+    const out = { done: 0, total: 0, before: 0, items: {}, doneAt: null };
+    let last = 0;
+    if (g.kind === 'set') {
+      for (const e of g.items) {
+        const dates = seen.get(e.key) || [];
+        const after = dates.find(d => d >= g.at);
+        const before = dates.some(d => d < g.at);
+        if (g.countBefore && dates.length) { out.items[e.key] = 'done'; out.done++; last = Math.max(last, after ?? g.at); }
+        else if (after) { out.items[e.key] = 'done'; out.done++; last = Math.max(last, after); }
+        else if (before) { out.items[e.key] = 'before'; out.before++; }
+        else out.items[e.key] = 'todo';
+      }
+      out.total = g.items.length - (g.countBefore ? 0 : out.before);
+    } else {
+      // reto del año: las películas distintas vistas ese año (en CineLocal o con fecha en Letterboxd)
+      const from = dayStart(`${g.year}-01-01`), to = dayStart(`${g.year + 1}-01-01`);
+      const hits = [];
+      for (const [k, dates] of seen) {
+        if (!k.startsWith('movie:') && !k.startsWith('id:')) continue;
+        const d = dates.find(x => x >= from && x < to);
+        if (d) hits.push(d);
+      }
+      hits.sort((a, b) => a - b);
+      out.done = Math.min(hits.length, g.target);
+      out.total = g.target;
+      if (hits.length >= g.target) last = hits[g.target - 1];
+    }
+    if (out.total && out.done >= out.total) { out.status = 'done'; out.doneAt = last || now; return out; }
+    // lo que debería llevar hoy: por la cuota de cada mes o repartiendo hasta la fecha límite
+    const start = g.kind === 'count' ? dayStart(`${g.year}-01-01`) : g.at;
+    const end = g.deadline ? dayStart(g.deadline) + DAY : g.kind === 'count' ? dayStart(`${g.year + 1}-01-01`) : null;
+    // con cuota, el mes en curso no cuenta como retraso hasta que acaba (lo que falta de él sale en el plan)
+    let expected = null, ahead = null;
+    if (g.perMonth) {
+      const m = Math.max(1, monthsBetween(monthOf(start), monthOf(now)));
+      expected = Math.min(out.total, g.perMonth * (m - 1));
+      ahead = Math.min(out.total, g.perMonth * m);
+    } else if (end && end > start) { expected = out.total * Math.min(1, Math.max(0, (now - start) / (end - start))); ahead = expected + 1; }
+    if (end && now >= end) { out.status = 'late'; out.behind = out.total - out.done; out.over = true; }
+    else if (expected == null) out.status = 'open';
+    else {
+      const behind = Math.ceil(expected - out.done - 1e-6);
+      if (behind > 0) { out.status = 'late'; out.behind = behind; }
+      else out.status = out.done > ahead || (g.perMonth && out.done >= ahead + 1) ? 'ahead' : 'ontrack';
+    }
+    // cuántas tocan este mes (para el plan)
+    const month = monthOf(now);
+    const left = out.total - out.done;
+    const monthsLeft = end ? Math.max(1, monthsBetween(month, monthOf(end - 1))) : null;
+    const thisMonth = g.kind === 'set'
+      ? g.items.filter(e => out.items[e.key] === 'done' && monthOf((seen.get(e.key) || []).find(d => d >= (g.countBefore ? 0 : g.at)) || 0) === month).length
+      : 0;
+    const quota = g.perMonth || (monthsLeft ? Math.ceil((left + thisMonth) / monthsLeft) : 0);
+    out.month = { quota: Math.min(quota, left + thisMonth), done: thisMonth };
+    return out;
+  }
+
+  /** Para el Wrapped: los objetivos que tenía durante la temporada, cómo acabaron (o cómo iban) al cerrarla */
+  wrappedGoals(userName, s) {
+    const goals = this.raw(userName).goals || [];
+    if (!goals.length) return [];
+    const from = dayStart(s.start), end = s.end ? dayStart(s.end) : Date.now(), at = Math.min(end, Date.now()) - 1;
+    const seen = this.seenMap(userName, this.lbFilms(userName));
+    // lo visto hasta el cierre de la temporada
+    for (const [k, v] of seen) seen.set(k, v.filter(d => d < end));
+    return goals.filter(g => g.at < end).map(g => ({ g, pr: this.goalProgress(g, seen, at) }))
+      .filter(({ pr }) => pr.status !== 'done' || (pr.doneAt && pr.doneAt >= from))
+      .map(({ g, pr }) => ({ title: g.title, done: pr.done, total: pr.total, status: pr.status, doneAt: pr.doneAt || null }))
+      .sort((a, b) => (b.status === 'done') - (a.status === 'done') || b.done / (b.total || 1) - a.done / (a.total || 1));
+  }
+
+  /** Los objetivos con su progreso (los en curso y los cumplidos) y el plan del mes */
+  goalsView(userName, lb, now = Date.now()) {
+    const goals = this.raw(userName).goals || [];
+    if (!goals.length) return { goals: [], plan: null };
+    const seen = this.seenMap(userName, lb);
+    const list = goals.map(g => ({ ...g, progress: this.goalProgress(g, seen, now) }));
+    // plan del mes: de cada objetivo con cuota, las siguientes que faltan, en su orden, alternando objetivos
+    const queues = list.filter(g => g.kind === 'set' && g.progress.status !== 'done' && g.progress.month?.quota)
+      .map(g => ({ g, need: Math.max(0, g.progress.month.quota - g.progress.month.done), next: g.items.filter(e => g.progress.items[e.key] === 'todo') }));
+    const items = [];
+    for (let round = 0; queues.some(q => q.need > 0 && q.next.length); round++) {
+      for (const q of queues) if (q.need > 0 && q.next.length) { items.push({ ...q.next.shift(), goal: q.g.id, goalTitle: q.g.title }); q.need--; }
+      if (round > 600) break;
+    }
+    const planned = list.filter(g => g.kind === 'set' && g.progress.month?.quota);
+    const plan = planned.length ? {
+      month: monthOf(now),
+      quota: planned.reduce((s, g) => s + g.progress.month.quota, 0),
+      done: planned.reduce((s, g) => s + Math.min(g.progress.month.done, g.progress.month.quota), 0),
+      items
+    } : null;
+    return { goals: list, plan };
+  }
+
+  /** Guardar lo que se cambia en «Editar perfil» o en las favoritas; lo que no llega se queda como estaba */
+  update(userName, q = {}) {
+    const name = String(userName).toLowerCase();
+    const p = { ...this.raw(name) };
+    if (q.name !== undefined) { const v = str(q.name, 40); if (v) p.name = v; else delete p.name; }
+    if (q.bio !== undefined) { const v = str(q.bio, 160); if (v) p.bio = v; else delete p.bio; }
+    if (q.letterboxd !== undefined) {
+      const v = str(q.letterboxd, 60).replace(/^@/, '').replace(/^https?:\/\/(www\.)?letterboxd\.com\//i, '').replace(/\/.*$/, '');
+      if (v && !/^[\w-]{1,40}$/.test(v)) throw new Error('Ese usuario de Letterboxd no es válido');
+      if (v) p.letterboxd = v; else delete p.letterboxd;
+    }
+    for (const kind of ['photo', 'backdrop']) {
+      if (q[kind] === undefined) continue;
+      const v = q[kind];
+      if (v && !(typeof v === 'string' && (TMDB_IMG.test(v) || (OWN_IMG.test(v) && v === p[kind])))) throw new Error('Imagen no válida');
+      if (p[kind] !== v) { this.dropImage(p[kind]); if (v) p[kind] = v; else delete p[kind]; }
+    }
+    for (const type of ['movie', 'series']) {
+      const k = type === 'movie' ? 'movies' : 'series';
+      if (q[k] !== undefined) {
+        if (!Array.isArray(q[k])) throw new Error('Favoritas no válidas');
+        const seen = new Set();
+        // las casillas van por orden y pueden quedar huecos (null): «la 3.ª vacía» se respeta
+        const list = q[k].slice(0, MAX_FAV).map(e => {
+          const c = cleanEntry(e, type);
+          if (!c || seen.has(c.key)) return null;
+          seen.add(c.key);
+          return c;
+        });
+        while (list.length && !list[list.length - 1]) list.pop();
+        if (list.length) p[k] = list; else delete p[k];
+      }
+      if (q[k + '5'] !== undefined) { if (q[k + '5']) p[k + '5'] = true; else { delete p[k + '5']; if (p[k]?.length > 4) p[k] = p[k].slice(0, 4); } }
+    }
+    if (q.showcase !== undefined) {
+      if (!Array.isArray(q.showcase)) throw new Error('Listas no válidas');
+      let mine = [];
+      try { mine = (this.library.user(name).data.lists || []).map(l => l.id); } catch {}
+      const v = [...new Set(q.showcase.filter(id => typeof id === 'string' && mine.includes(id)))].slice(0, 3);
+      if (v.length) p.showcase = v; else delete p.showcase;
+    }
+    p.at = Date.now();
+    this.data.data.users[name] = p;
+    this.data.save();
+    return p;
+  }
+
+  /** Foto (cuadrada) o fondo (16:9) subidos, ya encuadrados en la app */
+  setImage(userName, kind, buf, ext) {
+    if (!['photo', 'backdrop'].includes(kind)) throw new Error('Imagen no válida');
+    const name = String(userName).toLowerCase(), p = { ...this.raw(name) };
+    const dir = path.join(this.dir, IMG_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = crypto.randomBytes(12).toString('hex') + '.' + ext;
+    fs.writeFileSync(path.join(dir, file), buf);
+    this.dropImage(p[kind]);
+    p[kind] = '/api/collection-image/' + file;
+    p.at = Date.now();
+    this.data.data.users[name] = p;
+    this.data.save();
+    return p;
+  }
+
+  dropImage(url) {
+    const m = typeof url === 'string' && url.match(OWN_IMG);
+    if (m) fs.rm(path.join(this.dir, IMG_DIR, m[1]), { force: true }, () => {});
+  }
+
+  // ---------- lo que se calcula ----------
+  lbUser(userName) { try { return this.lb?.snapshot(userName).user || ''; } catch { return ''; } }
+  lbFilms(userName) { try { return this.lb?.snapshot(userName).films || []; } catch { return []; } }
+
+  /** Desde cuándo usa CineLocal: lo primero de su historial */
+  since(userName) {
+    const first = this.library.history.read(userName).find(e => e.kind === 'watch' || e.kind === 'finish');
+    return first ? first.at : null;
+  }
+
+  /**
+   * Lo terminado de verdad, en orden: sin lo de Letterboxd, sin lo desmarcado justo después (fue sin querer) y sin lo
+   * marcado de golpe (media serie de una vez no es haberla visto ahora), como en el Wrapped
+   */
+  finishes(events) {
+    let f = events.filter(e => e.kind === 'finish' && e.how !== 'letterboxd');
+    for (const u of events.filter(e => e.kind === 'unmark')) {
+      const x = [...f].reverse().find(y => y.file === u.file && y.how === 'manual' && y.at <= u.at && u.at - y.at < DAY);
+      if (x) f = f.filter(y => y !== x);
+    }
+    const manual = f.filter(x => x.how === 'manual'), bulk = new Set();
+    for (let i = 0; i < manual.length;) {
+      let j = i + 1;
+      while (j < manual.length && manual[j].at - manual[j - 1].at < BULK_GAP) j++;
+      if (j - i > BULK_SIZE) manual.slice(i, j).forEach(x => bulk.add(x));
+      i = j;
+    }
+    return f.filter(x => !bulk.has(x));
+  }
+
+  /** Cifras del año en curso y de siempre */
+  stats(userName, lb, now = Date.now()) {
+    const year = +parts(now).day.slice(0, 4);
+    const from = dayStart(`${year}-01-01`);
+    const all = this.library.history.read(userName);
+    const yearEv = all.filter(e => e.at >= from);
+    const c = compute(yearEv);
+    const fin = this.finishes(all);
+    const movieKeys = new Set(fin.filter(f => f.type === 'movie').map(f => f.key));
+    const yearKeys = new Set(fin.filter(f => f.type === 'movie' && f.at >= from).map(f => f.key));
+    const lbKey = f => f.tmdbId ? 'movie:' + f.tmdbId : 'lb:' + f.k;
+    const lbWatched = lb.filter(f => f.watched);
+    const lbYear = lbWatched.filter(f => f.date && f.date.startsWith(String(year)) && !yearKeys.has(lbKey(f))).length;
+    const total = new Set([...movieKeys, ...lbWatched.map(lbKey)]).size;
+    // racha: días seguidos con algo visto hasta hoy (o hasta ayer, si hoy aún no)
+    const days = new Set(fin.map(f => parts(f.at).day));
+    for (const f of lbWatched) if (f.date) days.add(f.date);
+    for (const w of all) if (w.kind === 'watch' && w.sec >= 20 * 60) days.add(parts(w.at).day);
+    let streak = 0, d = dayStart(parts(now).day);
+    if (!days.has(parts(d).day)) d -= DAY;
+    while (days.has(parts(d + 12 * 3600e3).day)) { streak++; d -= DAY; }
+    return {
+      year, movies: c.totals.movies + lbYear, episodes: c.totals.episodes, series: c.totals.series,
+      hours: Math.round(c.totals.minutes / 60), streak, total
+    };
+  }
+
+  /** Lo último visto: lo terminado en CineLocal y el diario de Letterboxd, juntos y sin repetir */
+  recent(userName, lb, n = 18) {
+    const fin = this.finishes(this.library.history.read(userName));
+    const out = [];
+    const byKey = new Map();   // película → veces terminada (para «otra vez»)
+    for (const f of fin) if (f.type === 'movie') byKey.set(f.key, (byKey.get(f.key) || 0) + 1);
+    const count = new Map();
+    for (const f of fin) {
+      const card = { key: f.key, type: f.type, item: f.item || null, title: f.title, year: f.year || null, poster: f.poster || null, backdrop: f.backdrop || null, at: f.at, from: 'cinelocal' };
+      if (f.type === 'movie') {
+        // los créditos y luego marcarla a mano: una vez
+        const last = out.find(o => o.key === f.key);
+        if (last && f.at - last.at < 3 * 3600e3) { last.at = f.at; continue; }
+        const k = (count.get(f.key) || 0) + 1;
+        count.set(f.key, k);
+        out.push({ ...card, ...(k > 1 && { rewatch: true }) });
+      } else {
+        // los episodios seguidos de la misma serie el mismo día, juntos
+        const day = parts(f.at).day, prev = out[out.length - 1];
+        const ep = { season: f.season, episode: f.episode };
+        if (prev && prev.key === f.key && prev.day === day) { prev.episodes.push(ep); prev.at = f.at; continue; }
+        out.push({ ...card, day, episodes: [ep] });
+      }
+    }
+    // el diario de Letterboxd (una fecha por película: la última vez); si coincide con lo de aquí, se le pone la nota
+    for (const f of lb) {
+      if (!f.watched || !f.date || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) continue;
+      const key = f.tmdbId ? 'movie:' + f.tmdbId : null, at = dayStart(f.date) + 12 * 3600e3;
+      const twin = key && out.find(o => o.key === key && Math.abs(o.at - at) < 3 * DAY);
+      const extra = { ...(f.rating != null && { rating: f.rating }), ...(f.liked && { liked: true }) };
+      if (twin) { Object.assign(twin, extra); continue; }
+      out.push({ key: key || 'lb:' + f.k, type: 'movie', ...(f.tmdbId && { tmdb: f.tmdbId }), title: f.localTitle || f.title, year: f.year || null,
+        poster: f.poster || null, at, from: 'letterboxd', dateOnly: true, ...extra, ...(key && byKey.get(key) && { rewatch: true }) });
+    }
+    return out.sort((a, b) => b.at - a.at).slice(0, n).map(({ day, ...o }) => {
+      if (!o.episodes) return o;
+      const eps = o.episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
+      return { ...o, episodes: eps.length, label: epLabel(eps) };
+    });
+  }
+}
+
+/** «T2 · E5», «T2 · E3–E6» o «T1 E9 – T2 E1» */
+function epLabel(eps) {
+  const a = eps[0], b = eps[eps.length - 1];
+  if (eps.length === 1) return `T${a.season} · E${a.episode}`;
+  if (a.season === b.season) return `T${a.season} · E${a.episode}–E${b.episode}`;
+  return `T${a.season} E${a.episode} – T${b.season} E${b.episode}`;
+}
+
+module.exports = { Profiles, cleanEntry, epLabel };

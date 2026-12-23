@@ -704,6 +704,8 @@ function viewHome() {
   // el Wrapped de la temporada, cuando sale (src/renderer/wrapped.js)
   if (typeof wrappedBanner === 'function') rows += wrappedBanner();
   rows += row('Continuar viendo', cont.map(wideCard).join(''), 'cont');
+  // el plan del mes de sus objetivos (src/renderer/profile.js)
+  if (typeof planRow === 'function') rows += planRow();
   rows += row('Añadido recientemente', recent.map(card).join(''), 'recent');
   rows += recsRow();
   // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
@@ -1111,7 +1113,7 @@ function viewCollectionEdit() {
   const L = e.list, what = L ? 'lista' : 'colección';
   // de una lista compartida sólo se cambian los títulos; de la Watchlist, todo menos el nombre
   const full = !L?.shared;
-  const heading = L?.shared ? `${esc(e.name)} <span class="coll-by">· lista de ${esc(L.shared.owner)}</span>`
+  const heading = L?.shared ? `${esc(e.name)} <span class="coll-by">· lista de ${esc(whoName(L.shared.owner))}</span>`
     : e.id ? (L?.wl ? 'Editar Watchlist' : e.ranked ? 'Editar top' : `Editar ${what}`) : e.ranked ? 'Nuevo top' : L ? 'Nueva lista' : 'Nueva colección';
   return `<div class="page coll-edit">
     <button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Volver</button>
@@ -1205,8 +1207,8 @@ function pickCollectionImage(kind) {
  * acerca con la rueda o la barra. Devuelve el recorte en JPEG (data:) o null si se cancela.
  */
 function cropImage(file, kind) {
-  const wide = kind === 'backdrop';
-  const OUT = wide ? [1600, 900] : [600, 900];
+  const wide = kind === 'backdrop', square = kind === 'photo';
+  const OUT = wide ? [1600, 900] : square ? [512, 512] : [600, 900];
   return new Promise(resolve => {
     const reader = new FileReader();
     reader.onerror = () => { toast('No se ha podido leer la imagen', 'error'); resolve(null); };
@@ -1214,9 +1216,9 @@ function cropImage(file, kind) {
       const img = new Image();
       img.onerror = () => { toast('Ese archivo no es una imagen que se pueda abrir', 'error'); resolve(null); };
       img.onload = () => {
-        const m = modal(`<div class="modal-head"><h2>Encuadra ${wide ? 'el fondo' : 'la portada'}</h2>
+        const m = modal(`<div class="modal-head"><h2>Encuadra ${wide ? 'el fondo' : square ? 'la foto' : 'la portada'}</h2>
             <p>Arrastra la imagen para moverla y usa la rueda o la barra para acercarla. Se verá lo que queda dentro del marco.</p></div>
-          <div class="crop-wrap"><div class="crop-stage ${wide ? 'wide' : ''}"><img class="crop-img" src="${reader.result}" alt="" draggable="false"></div></div>
+          <div class="crop-wrap"><div class="crop-stage ${wide ? 'wide' : square ? 'square' : ''}"><img class="crop-img" src="${reader.result}" alt="" draggable="false"></div></div>
           <div class="crop-zoom"><span>−</span><input type="range" class="crop-range" min="1" max="4" step="0.01" value="1"><span>+</span></div>
           <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-crop="0">Cancelar</button><button class="btn btn-accent btn-sm" data-crop="1">Usar esta imagen</button></div>`);
         m.classList.add('crop-modal');
@@ -1604,7 +1606,7 @@ function listCollage(entries) {
 
 function listTile(l) {
   const badge = l.id === WL ? `<span class="lc-badge">${I.bookmark}Watchlist</span>`
-    : l.shared ? `<span class="lc-badge">${I.share}de ${esc(l.shared.owner)}${l.shared.edit ? ' · editable' : ''}</span>`
+    : l.shared ? `<span class="lc-badge">${I.share}de ${esc(whoName(l.shared.owner))}${l.shared.edit ? ' · editable' : ''}</span>`
     : socialOn() && l.share?.to?.length ? `<span class="lc-badge">${I.share}Compartida</span>` : '';
   const art = l.poster ? `<div class="lc-art n1"><img loading="lazy" src="${esc(imgSrc(l.poster))}" alt=""></div>` : listCollage(l.items);
   return `<button class="list-card" data-nav="list:${esc(l.id)}">${art}${badge}${l.ranked ? '<span class="lc-top">Top</span>' : ''}
@@ -1634,8 +1636,8 @@ function viewList() {
   const canEdit = !l.shared || l.shared.edit;
   const info = [l.ranked ? `Top ${n}` : '', `${n} ${n === 1 ? 'título' : 'títulos'}`, n ? `${owned.length} en tu biblioteca` : '',
     owned.length ? `${seen} de ${owned.length} vistos` : '',
-    l.shared ? `lista de ${l.shared.owner} · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
-      : socialOn() && l.share?.to?.length ? `compartida con ${l.share.to.join(', ')}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''].filter(Boolean).join(' · ');
+    l.shared ? `lista de ${whoName(l.shared.owner)} · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
+      : socialOn() && l.share?.to?.length ? `compartida con ${l.share.to.map(whoName).join(', ')}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''].filter(Boolean).join(' · ');
   const edit = canEdit ? `<button class="btn btn-ghost btn-sm" data-action="list-edit" data-list="${esc(l.id)}">${l.shared ? 'Añadir o quitar títulos' : 'Editar'}</button>` : '';
   const actions = l.shared ? `${edit}<button class="btn btn-ghost btn-sm" data-action="shared-leave" data-tab="${esc(l.id)}">Quitar de mis listas</button>`
     : `${edit}${!isWl && socialOn() ? `<button class="btn btn-ghost btn-sm" data-action="list-share" data-list="${esc(l.id)}">${I.share}Compartir</button>` : ''}${isWl ? ''
@@ -1652,7 +1654,7 @@ function viewList() {
         ? cells.map((c, i) => c.replace('<div class="cap">', `<div class="cap"><span class="rank-num ${i < 3 ? 'podium' : ''}">${i + 1}</span>`)).join('')
         : cells.join('')}</div>`
       : `<div class="empty"><div class="big-ico">${isWl ? I.bookmark : l.shared ? I.share : I.plus}</div><h2>${isWl ? 'Tu Watchlist está vacía' : 'Lista vacía'}</h2>
-        <p>${!canEdit ? `Aún no tiene títulos; cuando ${esc(l.shared.owner)} añada alguno, saldrá aquí.`
+        <p>${!canEdit ? `Aún no tiene títulos; cuando ${esc(whoName(l.shared.owner))} añada alguno, saldrá aquí.`
           : 'Añade títulos de la biblioteca o de TMDB (también los que no tienes) desde aquí, o con + en cualquier película o serie.'}</p>
         ${canEdit ? `<button class="btn btn-accent btn-sm" data-action="list-edit" data-list="${esc(l.id)}">${I.plus}Añadir títulos</button>` : ''}</div>`}
   </div>`;
@@ -1756,7 +1758,7 @@ async function pickPeople({ title, sub, chosen = [], extra = '', button }) {
   if (!people.length) { toast('Nadie más tiene esto activado todavía', 'error'); return null; }
   return new Promise(resolve => {
     const m = modal(`<div class="modal-head"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
-      <div class="modal-list social-people">${people.map(n => `<label class="lp-row"><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}><span class="user-av">${esc(n[0].toUpperCase())}</span><span class="lp-name">${esc(n)}</span></label>`).join('')}</div>
+      <div class="modal-list social-people">${people.map(n => `<label class="lp-row"><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}><span class="user-av">${esc(whoName(n)[0].toUpperCase())}</span><span class="lp-name">${esc(whoName(n))}${whoName(n) !== n ? ` <small>@${esc(n)}</small>` : ''}</span></label>`).join('')}</div>
       ${extra}
       <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pp="cancel">Cancelar</button><button class="btn btn-accent btn-sm" data-pp="ok">${esc(button)}</button></div>`);
     let settled = false;
@@ -1786,7 +1788,7 @@ async function shareList(l) {
 function recLine(key) {
   const rs = socialOn() ? recsFor(key) : [];
   if (!rs.length) return '';
-  return `<div class="rec-line">${I.send}<span>${rs.map(r => `<b>${esc(r.from)}</b> te la recomienda${r.text ? `: «${esc(r.text)}»` : ''}`).join(' · ')}</span>
+  return `<div class="rec-line">${I.send}<span>${rs.map(r => `<b>${esc(whoName(r.from))}</b> te la recomienda${r.text ? `: «${esc(r.text)}»` : ''}`).join(' · ')}</span>
     <button class="link-btn" data-action="rec-hide" data-ids="${esc(rs.map(r => r.id).join(','))}">Quitar</button></div>`;
 }
 
@@ -1799,7 +1801,7 @@ function recsRow() {
     if (seen.has(r.entry.key)) continue;
     seen.add(r.entry.key);
     const it = r.itemId && byId(r.itemId);
-    const from = [...new Set(recsFor(r.entry.key).map(x => x.from))].join(', ');
+    const from = [...new Set(recsFor(r.entry.key).map(x => whoName(x.from)))].join(', ');
     if (it) {
       if (it.type === 'movie' ? prog(it.path)?.watched : it.episodes.every(e => epSeen(it, e))) continue;
       cards.push(card(it, `De ${from}`));
@@ -1949,6 +1951,7 @@ async function refreshMe() {
   // el videoclub 3D (server/web/vc/): de momento sólo en la web y para los administradores
   $('#navVideoclub').classList.toggle('hidden', !(WEB && isAdmin() && window.videoclub));
   $('#navDownloads').classList.toggle('hidden', !dlOwnNav());
+  paintProfileButton();
   loadNotifs();
   if (hasRequests()) await loadRequests(); else setRequests(null);
 }
@@ -2087,7 +2090,7 @@ const ACCESS_KIND = {
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
   'download-download': 'Descarga en aMule', 'download-cancel': 'Descarga cancelada', 'download-place': 'Descarga colocada', 'download-dismiss': 'Descarga quitada',
   'tv-link': 'Tele vinculada', 'tv-update': 'Actualización de la tele',
-  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', 'wrapped-adjust': 'Qué cuenta en el Wrapped', error: 'Error', 'client-error': 'Error en la app'
+  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', 'wrapped-adjust': 'Qué cuenta en el Wrapped', profile: 'Perfil', error: 'Error', 'client-error': 'Error en la app'
 };
 const ACCESS_TYPES = [['', 'Todo'], ['video', 'Vídeo'], ['action', 'Acciones'], ['session', 'Sesiones'], ['error', 'Errores']];
 
@@ -2250,7 +2253,7 @@ async function loadUser(name) {
   } catch (e) { S.userEdit = { name, error: errText(e) }; }
   if (S.route.name === 'user') render(true);
 }
-const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), !!e.tv, !!e.social, [...(e.folders || [])].sort()]);
+const userSnap = e => JSON.stringify([e.mode, e.items, e.blocked, e.mod, !!(e.dl && e.mod?.length), !!e.tv, !!e.social, !!e.profiles, [...(e.folders || [])].sort()]);
 const userDirty = e => userSnap(e) !== e.saved;
 
 const ACCESS_MODES = [
@@ -2299,6 +2302,9 @@ function viewUser(name) {
     <div class="set-row"><div class="lbl"><div class="t">Puede vincular una tele</div>
       <div class="d">Le sale <b>Vincular una tele</b> en Ajustes para abrir CineLocal en una tele con su usuario escribiendo el código que sale en pantalla.</div></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="uaccTv" ${e.tv ? 'checked' : ''}><span></span></label></div></div>
+    <div class="set-row"><div class="lbl"><div class="t">Puede ver perfiles de otros</div>
+      <div class="d">Ve el perfil de los demás que también lo tienen (sus favoritas, lo último que han visto y sus cifras) y ellos ven el suyo. Sin esto, su perfil sólo lo ve él.</div></div>
+      <div class="ctl"><label class="switch"><input type="checkbox" id="uaccProfiles" ${e.profiles ? 'checked' : ''}><span></span></label></div></div>
     <div class="set-row"><div class="lbl"><div class="t">Puede compartir listas y recomendar</div>
       <div class="d">Le salen <b>Recomendar</b> en las fichas, <b>Compartir</b> en sus listas y <b>Te han recomendado</b> en Inicio, con los demás que también lo tienen. Sin esto no ve nada de ello.</div></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="uaccSocial" ${e.social ? 'checked' : ''}><span></span></label></div></div>
@@ -2339,7 +2345,7 @@ async function saveUserAccess() {
   if (!e) return;
   try {
     // con «Todo» la selección se queda guardada en el servidor, por si se vuelve a limitar
-    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, tv: !!e.tv, social: !!e.social, folders: e.folders });
+    const r = await window.api.users.set({ name: e.name, mode: e.mode, items: e.items, blocked: e.blocked, mod: e.mod, dl: !!e.dl, tv: !!e.tv, social: !!e.social, profiles: !!e.profiles, folders: e.folders });
     S.userEdit = { ...e, ...r, items: [...r.items], mod: [...(r.mod || [])], folders: [...(r.folders || [])] };
     S.userEdit.saved = userSnap(S.userEdit);
     toast(`${e.name}: ${r.blocked ? 'sin acceso' : accessSummary({ ...r, count: r.items.length }).toLowerCase()}`, 'ok');
@@ -3934,6 +3940,8 @@ function render(keepScroll = false) {
     case 'users': html = viewUsers(); break;
     case 'announce': html = viewAnnounce(); break;
     case 'wrapped': html = viewWrappedAdmin(); break;
+    case 'profile': html = viewProfile(); break;
+    case 'goal-edit': html = viewGoalEdit(); break;
     case 'user': html = viewUser(r.id); break;
     case 'title': html = viewTitle(r.type, r.id); break;
     case 'collections': html = viewCollections(); break;
@@ -3965,6 +3973,8 @@ function render(keepScroll = false) {
   if (r.name === 'users' && !keepScroll) loadUsers();
   if (r.name === 'announce' && !keepScroll) loadAnnouncements();
   if (r.name === 'wrapped' && !keepScroll) loadWrappedAdmin();
+  if (r.name === 'profile' && !keepScroll) loadProfile(profileName());
+  if (r.name === 'home' && !keepScroll && typeof profileOn === 'function' && profileOn()) loadProfile(myName());
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
   if (r.name !== 'director' && r.name !== 'actor') S.filters.filmo = 'all';
 
@@ -4038,6 +4048,8 @@ function pathFor(r) {
     case 'user': return `/usuarios/${e(r.id)}`;
     case 'announce': return '/anuncios';
     case 'wrapped': return '/wrapped';
+    case 'profile': return r.id ? '/perfil/' + e(r.id) : '/perfil';
+    case 'goal-edit': return '/perfil/objetivo/' + (r.id ? e(r.id) : 'nuevo');
     default: return '/';
   }
 }
@@ -4061,6 +4073,8 @@ function routeFromPath(pathname, search) {
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
+  if (a === 'perfil' && b === 'objetivo') return c && c !== 'nuevo' ? { name: 'goal-edit', id: c } : { name: 'goal-edit' };
+  if (a === 'perfil') return b && b.toLowerCase() !== String(S.me?.user || '').toLowerCase() ? { name: 'profile', id: b.toLowerCase() } : { name: 'profile' };
   if (a === 'listas') return b === 'nueva' ? { name: 'list-edit', id: '' } : c === 'editar' ? { name: 'list-edit', id: b } : b ? { name: 'list', id: b } : { name: 'list' };
   const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
   return { name: simple || 'home' };
@@ -4070,6 +4084,7 @@ function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && allDirectors().find(x => x.key === r.id), c = r.name === 'collection' && collById(r.id);
   const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
   const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
+    : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
@@ -4091,7 +4106,8 @@ if (WEB) window.addEventListener('popstate', e => {
 });
 
 function go(name, extra = {}) {
-  if (S.route.name === name && !extra.id && !S.route.id && name !== 'search') { $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (S.route.name === name && !extra.id && !S.route.id && name !== 'search') {
+    if (name === 'profile') loadProfile(profileName(), true); $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
   if (name === 'director' || name === 'actor') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
@@ -4970,6 +4986,11 @@ document.addEventListener('change', (e) => {
   }
   if (e.target.id === 'uaccTv' && S.userEdit) {
     S.userEdit.tv = e.target.checked;
+    const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
+    return;
+  }
+  if (e.target.id === 'uaccProfiles' && S.userEdit) {
+    S.userEdit.profiles = e.target.checked;
     const b = $('[data-action="uacc-save"]'); if (b) b.disabled = !userDirty(S.userEdit);
     return;
   }

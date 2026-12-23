@@ -119,6 +119,15 @@ function wrappedSlides(d) {
       <div class="wr-bars">${d.clients.map((c, k) => wrIn(5 + k, `<span>${esc(c.name)}</span><i style="--w:${Math.max(4, (c.minutes / total) * 100)}%"></i><em>${Math.round((c.minutes / total) * 100)}%</em>`, 'div', 'wr-bar')).join('')}</div>`);
   }
 
+  // sus objetivos del perfil (server/profile.js): los cumplidos y lo cerca que quedaron los demás
+  if (d.goals?.length) {
+    const ok = d.goals.filter(g => g.status === 'done');
+    add('goals', `${wrIn(1, 'Tus objetivos', 'p', 'wr-kicker')}
+      ${wrIn(3, ok.length ? `<b data-count="${ok.length}">0</b>` : 'En marcha', 'div', ok.length ? 'wr-big' : 'wr-huge sm')}
+      ${ok.length ? wrIn(4, ok.length === 1 ? 'objetivo cumplido' : 'objetivos cumplidos', 'p', 'wr-sub') : ''}
+      <div class="wr-bars">${d.goals.slice(0, 6).map((g, k) => wrIn(6 + k, `<span>${esc(g.title)}</span><i style="--w:${Math.max(4, Math.round(g.done / (g.total || 1) * 100))}%"></i><em>${g.status === 'done' ? '✓' : `${g.done}/${g.total}`}</em>`, 'div', 'wr-bar')).join('')}</div>`);
+  }
+
   add('persona', `${wrIn(1, 'Este año has sido', 'p', 'wr-kicker')}
     ${wrIn(4, esc(d.persona.name), 'h1', 'wr-huge persona')}
     ${wrIn(8, esc(d.persona.text), 'p', 'wr-lead')}`);

@@ -53,6 +53,13 @@ contextBridge.exposeInMainWorld('api', {
   markProgress: (q) => ipcRenderer.invoke('progress:mark', q),
   toggleFavorite: (id) => ipcRenderer.invoke('favorites:toggle', id),
   lists: { op: (q) => ipcRenderer.invoke('lists:op', q), image: (q) => ipcRenderer.invoke('lists:image', q) },
+  profile: {
+    people: () => ipcRenderer.invoke('profile:people'),
+    get: (name) => ipcRenderer.invoke('profile:get', name),
+    set: (q) => ipcRenderer.invoke('profile:set', q),
+    image: (q) => ipcRenderer.invoke('profile:image', q),
+    goal: (q) => ipcRenderer.invoke('profile:goal', q)
+  },
   social: { people: () => ipcRenderer.invoke('social:people'), op: (q) => ipcRenderer.invoke('social:op', q) },
   hideContinue: (q) => ipcRenderer.invoke('continue:hide', q),
   collections: { op: (q) => ipcRenderer.invoke('collections:op', q), seen: () => ipcRenderer.invoke('collections:seen'), image: (q) => ipcRenderer.invoke('collections:image', q) },
