@@ -94,6 +94,23 @@ assert.strictEqual(wg2[0].title, 'Kurosawa');
 assert.strictEqual(wg2[0].status, 'done', 'los cumplidos primero');
 assert.ok(!pf.wrappedGoals('carlos', { start: '2025-01-01', end: '2025-12-01' }).length, 'los creados después de la temporada, no');
 
+// planeado por adelantado: empieza el 1 de abril; antes, ni retraso ni plan; lo visto antes, «ya vista»
+Date.now = () => at('2027-03-10', 10);
+const fu = pf.saveGoal('carlos', { kind: 'set', title: 'Primavera', items: [entry(3), entry(9), entry(10)], start: '2027-04-01', deadline: '2027-06-30' });
+Date.now = realNow;
+v = pf.view('carlos', 'carlos', at('2027-03-20'));
+k = v.goals.find(x => x.id === fu.id).progress;
+assert.strictEqual(k.status, 'soon');
+assert.ok(!v.plan || !v.plan.items.some(e => e.goal === fu.id), 'aún no sale en el plan');
+v = pf.view('carlos', 'carlos', at('2027-04-05'));
+k = v.goals.find(x => x.id === fu.id).progress;
+assert.strictEqual(k.items['movie:3'], 'before', 'la 3 la vio en enero: ya vista');
+assert.strictEqual(k.total, 2);
+assert.strictEqual(k.month.quota, 1, '2 en 3 meses: 1 en abril');
+assert.ok(v.plan.items.some(e => e.goal === fu.id));
+assert.throws(() => pf.saveGoal('carlos', { kind: 'set', title: 'x', items: [entry(1)], start: '2027-05-01', deadline: '2027-04-01' }), /antes de empezar/);
+pf.dropGoal('carlos', fu.id);
+
 // validación y borrar
 assert.throws(() => pf.saveGoal('carlos', { kind: 'set', title: 'Vacío', items: [] }), /al menos una/);
 assert.throws(() => pf.saveGoal('carlos', { kind: 'set', items: [entry(1)] }), /nombre/);

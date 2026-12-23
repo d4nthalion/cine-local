@@ -15,6 +15,8 @@ const MAX_FAV = 5;
 const MAX_GOALS = 40;
 const MAX_GOAL_ITEMS = 500;
 const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(dayStart(v));
+/** Desde cuándo cuenta un objetivo: el día en que empieza (planeado por adelantado) o cuando se creó */
+const goalStart = g => g.start ? dayStart(g.start) : g.at;
 /** 'AAAA-MM' del momento dado */
 const monthOf = ms => parts(ms).day.slice(0, 7);
 /** Meses del primero al segundo, los dos incluidos ('2027-01' a '2027-03' → 3) */
@@ -257,7 +259,9 @@ class Profiles {
       if (out.year < 2000 || out.year > 2100) throw new Error('Año no válido');
       if (!out.title) out.title = `${out.target} películas en ${out.year}`;
     }
+    if (g.start) { if (!isDay(g.start)) throw new Error('Fecha de inicio no válida'); out.start = g.start; }
     if (g.deadline) { if (!isDay(g.deadline)) throw new Error('Fecha límite no válida'); out.deadline = g.deadline; }
+    if (out.start && out.deadline && out.deadline < out.start) throw new Error('La fecha límite es antes de empezar');
     const pm = Math.round(+g.perMonth);
     if (g.perMonth && pm >= 1 && pm <= 300) out.perMonth = pm;
     if (old) goals[goals.indexOf(old)] = out; else goals.push(out);
@@ -290,13 +294,15 @@ class Profiles {
   /** Cómo va un objetivo: hechas, de cuántas, si va al día, y el estado de cada película */
   goalProgress(g, seen, now = Date.now()) {
     const out = { done: 0, total: 0, before: 0, items: {}, doneAt: null };
+    // desde cuándo cuenta: el día en que empieza (si se planeó por adelantado) o cuando se creó
+    const from = goalStart(g);
     let last = 0;
     if (g.kind === 'set') {
       for (const e of g.items) {
         const dates = seen.get(e.key) || [];
-        const after = dates.find(d => d >= g.at);
-        const before = dates.some(d => d < g.at);
-        if (g.countBefore && dates.length) { out.items[e.key] = 'done'; out.done++; last = Math.max(last, after ?? g.at); }
+        const after = dates.find(d => d >= from);
+        const before = dates.some(d => d < from);
+        if (g.countBefore && dates.length) { out.items[e.key] = 'done'; out.done++; last = Math.max(last, after ?? from); }
         else if (after) { out.items[e.key] = 'done'; out.done++; last = Math.max(last, after); }
         else if (before) { out.items[e.key] = 'before'; out.before++; }
         else out.items[e.key] = 'todo';
@@ -317,8 +323,10 @@ class Profiles {
       if (hits.length >= g.target) last = hits[g.target - 1];
     }
     if (out.total && out.done >= out.total) { out.status = 'done'; out.doneAt = last || now; return out; }
+    // aún no ha empezado: ni retraso ni plan
+    if (g.start && now < from) { out.status = 'soon'; return out; }
     // lo que debería llevar hoy: por la cuota de cada mes o repartiendo hasta la fecha límite
-    const start = g.kind === 'count' ? dayStart(`${g.year}-01-01`) : g.at;
+    const start = g.kind === 'count' && !g.start ? dayStart(`${g.year}-01-01`) : from;
     const end = g.deadline ? dayStart(g.deadline) + DAY : g.kind === 'count' ? dayStart(`${g.year + 1}-01-01`) : null;
     // con cuota, el mes en curso no cuenta como retraso hasta que acaba (lo que falta de él sale en el plan)
     let expected = null, ahead = null;
@@ -339,7 +347,7 @@ class Profiles {
     const left = out.total - out.done;
     const monthsLeft = end ? Math.max(1, monthsBetween(month, monthOf(end - 1))) : null;
     const thisMonth = g.kind === 'set'
-      ? g.items.filter(e => out.items[e.key] === 'done' && monthOf((seen.get(e.key) || []).find(d => d >= (g.countBefore ? 0 : g.at)) || 0) === month).length
+      ? g.items.filter(e => out.items[e.key] === 'done' && monthOf((seen.get(e.key) || []).find(d => d >= (g.countBefore ? 0 : from)) || 0) === month).length
       : 0;
     const quota = g.perMonth || (monthsLeft ? Math.ceil((left + thisMonth) / monthsLeft) : 0);
     out.month = { quota: Math.min(quota, left + thisMonth), done: thisMonth };
@@ -354,7 +362,7 @@ class Profiles {
     const seen = this.seenMap(userName, this.lbFilms(userName));
     // lo visto hasta el cierre de la temporada
     for (const [k, v] of seen) seen.set(k, v.filter(d => d < end));
-    return goals.filter(g => g.at < end).map(g => ({ g, pr: this.goalProgress(g, seen, at) }))
+    return goals.filter(g => goalStart(g) < end).map(g => ({ g, pr: this.goalProgress(g, seen, at) }))
       .filter(({ pr }) => pr.status !== 'done' || (pr.doneAt && pr.doneAt >= from))
       .map(({ g, pr }) => ({ title: g.title, done: pr.done, total: pr.total, status: pr.status, doneAt: pr.doneAt || null }))
       .sort((a, b) => (b.status === 'done') - (a.status === 'done') || b.done / (b.total || 1) - a.done / (a.total || 1));

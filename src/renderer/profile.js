@@ -355,7 +355,7 @@ document.addEventListener('drop', e => {
 // ---------- objetivos ----------
 const GOAL_STATUS = {
   done: g => `Cumplido${g.progress.doneAt ? ' el ' + pfDate(g.progress.doneAt) : ''}`,
-  ahead: () => 'Adelantado', ontrack: () => 'Al día', open: () => 'Sin plazo',
+  ahead: () => 'Adelantado', ontrack: () => 'Al día', open: () => 'Sin plazo', soon: g => `Empieza el ${pfDate(g.start)}`,
   late: g => g.progress.over ? `Fuera de plazo · faltan ${g.progress.behind}` : `Te ${g.progress.behind === 1 ? 'falta' : 'faltan'} ${g.progress.behind}`
 };
 const pfDate = (v, year = true) => {
@@ -366,6 +366,7 @@ const goalById = (p, id) => (p?.goals || []).find(g => g.id === id);
 const goalTerms = g => [
   g.kind === 'count' ? `Reto de ${g.year}` : g.source?.name ? `De ${g.source.kind === 'director' ? '' : '«'}${g.source.name}${g.source.kind === 'director' ? '' : '»'}` : '',
   g.perMonth ? `${g.perMonth} al mes` : '',
+  g.start && g.progress.status !== 'soon' ? `desde el ${pfDate(g.start)}` : '',
   g.deadline ? `hasta el ${pfDate(g.deadline)}` : '',
   g.kind === 'set' && g.progress.before ? `${g.progress.before} ya ${g.progress.before === 1 ? 'vista' : 'vistas'} antes` : ''
 ].filter(Boolean).join(' · ');
@@ -462,8 +463,8 @@ function goalState(g = null) {
   const y = new Date().getFullYear();
   return g
     ? { id: g.id, kind: g.kind, title: g.title, items: (g.items || []).map(e => ({ ...e })), target: g.target || 50, year: g.year || y,
-        deadline: g.deadline || '', perMonth: g.perMonth || '', countBefore: !!g.countBefore, source: g.source || null }
-    : { kind: 'set', title: '', items: [], target: 50, year: y, deadline: '', perMonth: '', countBefore: false, source: null };
+        start: g.start || '', deadline: g.deadline || '', perMonth: g.perMonth || '', countBefore: !!g.countBefore, source: g.source || null }
+    : { kind: 'set', title: '', items: [], target: 50, year: y, start: '', deadline: '', perMonth: '', countBefore: false, source: null };
 }
 function editGoal(g = null) {
   S.goalEdit = goalState(g);
@@ -496,6 +497,7 @@ function viewGoalEdit() {
       </div>
       <p class="req-intro">Cuenta cada película distinta que veas ese año, en CineLocal o con fecha en tu diario de Letterboxd.</p>` : `
       <div class="pf-grow">
+        <label><b>Empieza <span>(opcional)</span></b><input id="geStart" type="date" value="${esc(e.start)}"></label>
         <label><b>Fecha límite <span>(opcional)</span></b><input id="geDeadline" type="date" value="${esc(e.deadline)}"></label>
         <label><b>Al mes <span>(opcional)</span></b><input id="gePer" type="number" min="1" max="300" value="${esc(e.perMonth)}" placeholder="—"></label>
       </div>
@@ -524,6 +526,7 @@ function readGoalForm() {
   if (v('geTitle')) e.title = v('geTitle').value;
   if (v('geTarget')) e.target = v('geTarget').value;
   if (v('geYear')) e.year = +v('geYear').value;
+  if (v('geStart')) e.start = v('geStart').value;
   if (v('geDeadline')) e.deadline = v('geDeadline').value;
   if (v('gePer')) e.perMonth = v('gePer').value;
   if (v('geBefore')) e.countBefore = v('geBefore').checked;
@@ -564,7 +567,7 @@ document.addEventListener('click', async ev => {
       } catch (err) { toast(errText(err), 'error'); }
       finally { b.disabled = false; }
     } else if (act === 'save') {
-      const goal = { id: e.id, kind: e.kind, title: e.title.trim(), deadline: e.deadline || null, perMonth: +e.perMonth || null };
+      const goal = { id: e.id, kind: e.kind, title: e.title.trim(), start: e.start || null, deadline: e.deadline || null, perMonth: +e.perMonth || null };
       if (e.kind === 'count') Object.assign(goal, { target: +e.target, year: +e.year });
       else Object.assign(goal, { items: e.items, countBefore: e.countBefore, source: e.source });
       b.disabled = true;
