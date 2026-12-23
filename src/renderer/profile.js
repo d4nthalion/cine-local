@@ -150,7 +150,7 @@ const pfAgo = at => {
 /** Visionados recientes: CineLocal y Letterboxd juntos, lo último primero */
 function recentSection(p) {
   const r = p.recent || [];
-  if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><p class="req-intro">Lo que veas en CineLocal (y lo de tu diario de Letterboxd) saldrá aquí.</p></section>` : '';
+  if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><p class="req-intro">Lo que veas en CineLocal saldrá aquí.</p></section>` : '';
   const cell = o => {
     const tmdb = o.tmdb || (/^(movie|series):(\d+)$/.exec(o.key) || [])[2];
     const it = (o.item && byId(o.item)) || (tmdb && ownedOf({ type: o.type, tmdb: +tmdb })) || null;

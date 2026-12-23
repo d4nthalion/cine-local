@@ -64,7 +64,7 @@ const v = pf.view('carlos', 'carlos', now);
 assert.ok(v.mine);
 assert.strictEqual(v.letterboxd, 'Danthalion', 'el usuario de Letterboxd, si no ha puesto otro');
 const r = v.recent;
-assert.deepStrictEqual(r.map(x => x.title), ['Peli 1', 'Serie X', 'Serie X', 'Peli 1', 'Otra']);
+assert.deepStrictEqual(r.map(x => x.title), ['Peli 1', 'Serie X', 'Serie X', 'Peli 1'], 'sólo lo visto en CineLocal (Otra, sólo en Letterboxd, no)');
 assert.ok(r[0].rewatch, 'la segunda vez sale como «otra vez»');
 assert.ok(!r[3].rewatch);
 assert.strictEqual(r[3].rating, 4.5, 'la nota de Letterboxd del mismo día');
@@ -72,7 +72,6 @@ assert.ok(r[3].liked);
 assert.strictEqual(r[1].label, 'T1 · E4');
 assert.strictEqual(r[2].label, 'T1 · E1–E3');
 assert.strictEqual(r[2].episodes, 3);
-assert.strictEqual(r[4].from, 'letterboxd');
 assert.ok(!r.some(x => x.key === 'movie:2'), 'lo desmarcado justo después no sale');
 assert.ok(!r.some(x => x.label?.startsWith('T2')), 'lo marcado de golpe no sale');
 

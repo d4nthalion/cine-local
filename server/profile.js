@@ -491,12 +491,10 @@ class Profiles {
     };
   }
 
-  /** Lo último visto: lo terminado en CineLocal y el diario de Letterboxd, juntos y sin repetir */
+  /** Lo último visto en CineLocal; de Letterboxd sólo la nota y el ♥ de la misma película esos días */
   recent(userName, lb, n = 18) {
     const fin = this.finishes(this.library.history.read(userName));
     const out = [];
-    const byKey = new Map();   // película → veces terminada (para «otra vez»)
-    for (const f of fin) if (f.type === 'movie') byKey.set(f.key, (byKey.get(f.key) || 0) + 1);
     const count = new Map();
     for (const f of fin) {
       const card = { key: f.key, type: f.type, item: f.item || null, title: f.title, year: f.year || null, poster: f.poster || null, backdrop: f.backdrop || null, at: f.at, from: 'cinelocal' };
@@ -515,15 +513,14 @@ class Profiles {
         out.push({ ...card, day, episodes: [ep] });
       }
     }
-    // el diario de Letterboxd (una fecha por película: la última vez); si coincide con lo de aquí, se le pone la nota
+    // el diario de Letterboxd (una fecha por película: la última vez): si coincide con lo de aquí, se le pone la nota;
+    // lo visto sólo en Letterboxd no sale
     for (const f of lb) {
       if (!f.watched || !f.date || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) continue;
       const key = f.tmdbId ? 'movie:' + f.tmdbId : null, at = dayStart(f.date) + 12 * 3600e3;
       const twin = key && out.find(o => o.key === key && Math.abs(o.at - at) < 3 * DAY);
       const extra = { ...(f.rating != null && { rating: f.rating }), ...(f.liked && { liked: true }) };
-      if (twin) { Object.assign(twin, extra); continue; }
-      out.push({ key: key || 'lb:' + f.k, type: 'movie', ...(f.tmdbId && { tmdb: f.tmdbId }), title: f.localTitle || f.title, year: f.year || null,
-        poster: f.poster || null, at, from: 'letterboxd', dateOnly: true, ...extra, ...(key && byKey.get(key) && { rewatch: true }) });
+      if (twin) Object.assign(twin, extra);
     }
     return out.sort((a, b) => b.at - a.at).slice(0, n).map(({ day, ...o }) => {
       if (!o.episodes) return o;
