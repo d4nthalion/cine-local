@@ -135,6 +135,7 @@
     },
     social: { people: () => get('/api/social/people'), op: q => post('/api/social', q) },
     hideContinue: q => post('/api/continue/hide', q),
+    rate: q => post('/api/ratings', q),
     collections: { op: q => post('/api/collections', q), seen: () => post('/api/collections/seen', {}), image: q => post('/api/collections/image', q) },
     requests: { get: () => get('/api/requests'), op: q => post('/api/requests', q) },
     notifications: { get: () => get('/api/notifications?v=2'), seen: () => post('/api/notifications/seen', {}), dismiss: q => post('/api/notifications/dismiss', q) },

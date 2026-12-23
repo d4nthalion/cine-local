@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const EventEmitter = require('events');
 const { scanLibraries, hashId } = require('../src/main/scanner');
+const { setRating, SCALES } = require('./ratings');
 const { TMDB } = require('../src/main/metadata');
 const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
@@ -919,6 +920,9 @@ class Library extends EventEmitter {
       progress: u.progress,
       // quitados a mano de «Continuar viendo»: { [id del título]: cuándo } (hideContinue)
       contHidden: u.contHidden || {},
+      // sus notas (server/ratings.js) y la escala en la que puntúa
+      ratings: u.ratings || {},
+      ratingScale: u.ratingScale || 'stars',
       favorites: this.favoritesOf(u),
       lists: u.lists || [],
       collections: this.collectionsView(userName),
@@ -1486,6 +1490,15 @@ class Library extends EventEmitter {
     u.data.contHidden = Object.fromEntries(Object.entries(h).filter(([id]) => known.has(id)));
     u.save();
     return u.data.contHidden;
+  }
+
+  /** Poner o quitar la nota de un título (rating: null la quita) y, de paso, la escala que usa por defecto */
+  rate(userName, { key, rating, scale, info } = {}) {
+    const u = this.user(userName);
+    if (key !== undefined) u.data.ratings = setRating(u.data.ratings, key, rating ?? null, Date.now(), info);
+    if (scale !== undefined) { if (!SCALES.includes(scale)) throw new Error('Escala no válida'); u.data.ratingScale = scale; }
+    u.save();
+    return { ratings: u.data.ratings || {}, ratingScale: u.data.ratingScale || 'stars' };
   }
 
   markProgress(userName, { paths, watched, source }, { keepWatchlist = false } = {}) {

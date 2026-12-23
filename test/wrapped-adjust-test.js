@@ -13,6 +13,8 @@ const movie = n => ({ file: `/m/${n}.mkv`, item: 'i' + n, key: 'movie:' + n, typ
 
 const history = new WatchHistory(dir);
 clearInterval(history.timer);
+// visto de verdad: un rato (el 25 % de lo que dura) y luego «terminada» (lo terminado sin verlo no cuenta)
+const played = (u, at, snap) => { const sec = (snap.runtime || 40) * 15; history.append(u, { kind: 'watch', at: at - sec * 1000, end: at, sec, ...snap }); history.append(u, { kind: 'finish', at, how: 'play', ...snap }); };
 const library = { history, knownUsers: () => ['carlos', 'familia'], user: () => ({ data: { prefs: {} }, save() {} }) };
 
 // carlos marca a mano la temporada 1 entera (10 episodios, no llega a «de golpe») y ve una película
@@ -24,7 +26,7 @@ for (let e = 1; e <= 3; e++) {
   history.append('familia', { kind: 'watch', at: at('2026-12-0' + (e + 3)), end: at('2026-12-0' + (e + 3), 21, 50), sec: 3000, ...ep(2, e) });
   history.append('familia', { kind: 'finish', at: at('2026-12-0' + (e + 3), 21, 50), how: 'play', ...ep(2, e) });
 }
-history.append('familia', { kind: 'finish', at: at('2026-12-05', 18), how: 'play', ...movie(2) });
+played('familia', at('2026-12-05', 18), { ...movie(2) });
 // carlos marca sin querer dos episodios de la temporada 2 y los desmarca: ni cuentan ni salen en la lista
 for (let e = 1; e <= 2; e++) history.append('carlos', { kind: 'finish', at: at('2026-12-07', 13, e), how: 'manual', ...ep(2, e) });
 for (let e = 1; e <= 2; e++) history.append('carlos', { kind: 'unmark', at: at('2026-12-07', 13, 5 + e), file: ep(2, e).file });

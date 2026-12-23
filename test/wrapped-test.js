@@ -99,6 +99,8 @@ assert.strictEqual(defaultPublish('2027-11-25'), '2028-12-01');   // empezada ta
   const prefs = {};
   const history = new WatchHistory(data);
   clearInterval(history.timer);
+// visto de verdad: un rato (el 25 % de lo que dura) y luego «terminada» (lo terminado sin verlo no cuenta)
+const played = (u, at, snap) => { const sec = (snap.runtime || 40) * 15; history.append(u, { kind: 'watch', at: at - sec * 1000, end: at, sec, ...snap }); history.append(u, { kind: 'finish', at, how: 'play', ...snap }); };
   const library = {
     history,
     knownUsers: () => ['ana', 'luis'],
@@ -106,7 +108,7 @@ assert.strictEqual(defaultPublish('2027-11-25'), '2028-12-01');   // empezada ta
   };
   history.append('ana', { kind: 'watch', at: at('2026-12-02'), end: at('2026-12-02', 22, 40), sec: 6000, ...movie(1) });
   history.append('ana', { kind: 'finish', at: at('2026-12-02', 22, 40), how: 'play', ...movie(1) });
-  history.append('ana', { kind: 'finish', at: at('2027-12-02'), how: 'play', ...movie(2) });   // ya en la siguiente
+  played('ana', at('2027-12-02'), { ...movie(2) });   // ya en la siguiente
 
   const w = new Wrapped(data, library);
   clearInterval(w.timer);

@@ -50,9 +50,22 @@ function defaultPublish(start) {
  * Las cifras de un usuario a partir de su historial. events: los de la temporada (history.read), en orden.
  * includeBulk: contar también lo marcado de golpe
  */
+/**
+ * Lo «terminado» al reproducir sin haberlo visto de verdad no cuenta: abrir el archivo (o saltar al final) y que la app
+ * lo dé por visto (Ran, el 14-12: terminada sin un solo segundo reproducido; dos episodios de Twin Peaks a la vez con
+ * 2 minutos). Hace falta haber reproducido al menos el 20 % de lo que dura (10 min si no se sabe) en los 7 días antes.
+ * Lo visto de verdad pasa de sobra: en el historial real, del 33 % para arriba; lo falso, del 0 al 5 %
+ */
+function playedEnough(f, watches) {
+  if (f.how !== 'play') return true;
+  let sec = 0;
+  for (const w of watches) if (w.file === f.file && w.at <= f.at + 60e3 && w.at >= f.at - 7 * DAY) sec += w.sec;
+  return sec >= (f.runtime ? f.runtime * 60 * 0.2 : 600);
+}
+
 function compute(events, { includeBulk = false } = {}) {
   const watches = events.filter(e => e.kind === 'watch' && e.sec > 0);
-  let finishes = events.filter(e => e.kind === 'finish' && e.how !== 'letterboxd');
+  let finishes = events.filter(e => e.kind === 'finish' && e.how !== 'letterboxd' && playedEnough(e, watches));
 
   // desmarcar justo después (menos de un día) anula el «marcado a mano»: fue sin querer
   for (const u of events.filter(e => e.kind === 'unmark')) {
@@ -566,4 +579,4 @@ class Wrapped {
   }
 }
 
-module.exports = { Wrapped, compute, persona, parts, dayStart, defaultPublish, BULK_SIZE, BULK_GAP };
+module.exports = { Wrapped, compute, persona, parts, dayStart, defaultPublish, BULK_SIZE, BULK_GAP, playedEnough };

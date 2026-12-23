@@ -12,6 +12,8 @@ const at = (day, h = 21) => dayStart(day) + h * 3600e3;
 const movie = n => ({ file: `/m/${n}.mkv`, item: 'i' + n, key: 'movie:' + n, type: 'movie', title: 'Peli ' + n, year: 1950 + n, poster: null, genres: [], directors: [], cast: [], runtime: 100 });
 const history = new WatchHistory(dir);
 clearInterval(history.timer);
+// visto de verdad: un rato (el 25 % de lo que dura) y luego «terminada» (lo terminado sin verlo no cuenta)
+const played = (u, at, snap) => { const sec = (snap.runtime || 40) * 15; history.append(u, { kind: 'watch', at: at - sec * 1000, end: at, sec, ...snap }); history.append(u, { kind: 'finish', at, how: 'play', ...snap }); };
 const library = { history, knownUsers: () => ['carlos'], canProfiles: () => true };
 // en Letterboxd: la 2 vista hace años (sin fecha) y la 5 el 3 de enero
 const lb = { snapshot: () => ({ user: '', films: [
@@ -28,9 +30,9 @@ const g = pf.saveGoal('carlos', { kind: 'set', title: 'Kurosawa', items: [1, 2, 
 Date.now = realNow;
 assert.strictEqual(g.items.length, 6, 'sin repetidas ni las que no tienen id');
 assert.deepStrictEqual(g.source, { kind: 'director', name: 'Akira Kurosawa' });
-history.append('carlos', { kind: 'finish', at: at('2026-12-20'), how: 'play', ...movie(1) });   // antes de empezar
-history.append('carlos', { kind: 'finish', at: at('2027-01-10'), how: 'play', ...movie(3) });
-history.append('carlos', { kind: 'finish', at: at('2027-02-02'), how: 'play', ...movie(4) });
+played('carlos', at('2026-12-20'), { ...movie(1) });   // antes de empezar
+played('carlos', at('2027-01-10'), { ...movie(3) });
+played('carlos', at('2027-02-02'), { ...movie(4) });
 
 // a 20 de febrero: hechas la 3, la 4 y la 5 (Letterboxd); la 1 y la 2 ya estaban vistas: no cuentan, de 4
 let v = pf.view('carlos', 'carlos', at('2027-02-20'));
@@ -55,7 +57,7 @@ assert.strictEqual(k.total, 6);
 assert.strictEqual(pf.raw('carlos').goals.length, 1, 'cambiar no duplica');
 
 // la última: cumplido, con fecha
-history.append('carlos', { kind: 'finish', at: at('2027-02-21'), how: 'play', ...movie(6) });
+played('carlos', at('2027-02-21'), { ...movie(6) });
 v = pf.view('carlos', 'carlos', at('2027-02-22'));
 k = v.goals[0].progress;
 assert.strictEqual(k.status, 'done');

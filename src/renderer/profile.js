@@ -102,6 +102,7 @@ function viewProfile() {
     ${favSection(p, 'series')}
     ${goalsSection(p)}
     ${recentSection(p)}
+    ${rankingSection(p)}
     ${showcaseSection(p)}
     ${yearSection(p)}
     ${achievementsSection(p)}
@@ -156,7 +157,7 @@ function recentSection(p) {
     const it = (o.item && byId(o.item)) || (tmdb && ownedOf({ type: o.type, tmdb: +tmdb })) || null;
     const open = it ? `data-open="${it.id}"` : tmdb ? `data-title-type="${o.type}" data-title-id="${tmdb}"` : '';
     const poster = (it && posterOf(it)) || o.poster;
-    const marks = [o.rating ? `<b class="pf-stars">${lbStars(o.rating)}</b>` : '', o.liked ? '<i class="pf-like">♥</i>' : '', o.rewatch ? `<i class="pf-re" title="Otra vez">${I.restart}</i>` : ''].join('');
+    const marks = [o.score != null && typeof fmtRating === 'function' ? `<b class="pf-stars ${ratingCls()}">${fmtRating(o.score)}</b>` : o.rating ? `<b class="pf-stars">${lbStars(o.rating)}</b>` : '', o.liked ? '<i class="pf-like">♥</i>' : '', o.rewatch ? `<i class="pf-re" title="Otra vez">${I.restart}</i>` : ''].join('');
     return `<div class="pf-rec" ${open} tabindex="0" title="${esc(o.title)}${o.from === 'letterboxd' ? ' · de tu diario de Letterboxd' : ''}">
       <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}
         ${o.from === 'letterboxd' ? '<span class="pf-src lb-logo sm"><i></i><i></i><i></i></span>' : ''}</div>
@@ -712,3 +713,22 @@ document.addEventListener('click', ev => {
   if (b.dataset.pf === 'showcase') pickShowcase(p);
   else if (typeof openWrapped === 'function') openWrapped(b.dataset.id);
 });
+
+
+/** Sus mejores notas (las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd), en la escala de quien mira */
+function rankingSection(p) {
+  const r = p.ranking || [];
+  if (!r.length) return '';
+  const cell = (o, i) => {
+    const it = ownedOf(o);
+    const open = it ? `data-open="${it.id}"` : o.tmdb ? `data-title-type="${o.type}" data-title-id="${o.tmdb}"` : '';
+    const poster = (it && posterOf(it)) || o.poster;
+    return `<div class="pf-rk" ${open} tabindex="0" title="${esc(o.title)}${o.year ? ` (${o.year})` : ''}${o.from === 'letterboxd' ? ' · nota de Letterboxd' : ''}">
+      <span class="pf-rk-n ${i < 3 ? 'podium' : ''}">${i + 1}</span>
+      <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}</span>
+      <span class="pf-rk-t"><b>${esc(o.title)}</b><small>${[o.year, o.type === 'series' ? 'Serie' : ''].filter(Boolean).join(' · ')}${o.from === 'letterboxd' ? ' · Letterboxd' : ''}</small></span>
+      <b class="pf-rk-v ${typeof ratingCls === 'function' ? ratingCls() : ''}">${typeof fmtRating === 'function' ? fmtRating(o.v) : o.v}</b>
+    </div>`;
+  };
+  return `<section class="pf-sec"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2><div class="pf-ranking">${r.slice(0, 20).map(cell).join('')}</div></section>`;
+}

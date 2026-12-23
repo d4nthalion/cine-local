@@ -1,0 +1,56 @@
+/* Notas (ratings.js) */
+.rt-val.stars { color: var(--lb-green); letter-spacing: -.04em; }
+.rt-val.num { font-variant-numeric: tabular-nums; }
+.rt-line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 14px; font-size: 15px; color: var(--text-2); }
+.rt-line b { color: var(--text); font-size: 17px; margin-left: 4px; }
+.rt-line b.stars { color: var(--lb-green); }
+.rt-line .btn svg { width: 15px; height: 15px; fill: currentColor; margin-right: 6px; }
+.rt-sub { color: var(--text-3); font-size: 13px; }
+.card .rt-badge b.num { color: #fff; font-weight: 700; }
+
+.rt-modal { width: min(560px, 94vw); }
+.rt-body { padding: 0 24px 20px; overflow-y: auto; }
+.rt-scales { margin-bottom: 18px; }
+.rt-stars { display: flex; justify-content: center; gap: 4px; margin: 10px 0 4px; }
+.rt-star { position: relative; font-size: 46px; line-height: 1; color: rgba(255,255,255,.14); user-select: none; }
+.rt-star.on { color: var(--lb-green); }
+.rt-star.half { background: linear-gradient(90deg, var(--lb-green) 50%, rgba(255,255,255,.14) 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.rt-star button { position: absolute; top: 0; bottom: 0; width: 50%; border: 0; padding: 0; background: transparent; cursor: pointer; z-index: 1; }
+.rt-star button:first-child { left: 0; }
+.rt-star button:last-of-type { right: 0; }
+.rt-stars:hover .rt-star { opacity: .85; }
+.rt-big { text-align: center; font-size: 22px; font-weight: 700; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
+.rt-big small { font-size: 13px; color: var(--text-3); font-weight: 500; }
+.rt-score { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.rt-score input[type="range"], .rt-asp input[type="range"] { flex: 1; accent-color: var(--accent); }
+.rt-score input[type="number"] { width: 76px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-3); color: var(--text); font: inherit; font-size: 16px; text-align: center; }
+.rt-help { margin: 0 0 14px; color: var(--text-3); font-size: 13px; line-height: 1.45; }
+.rt-asps { display: grid; gap: 8px; }
+.rt-asp { display: grid; grid-template-columns: 170px 1fr 36px 28px; align-items: center; gap: 12px; font-size: 14px; }
+.rt-asp-l small { color: var(--text-3); font-weight: 600; margin-left: 4px; }
+.rt-asp b { text-align: right; font-variant-numeric: tabular-nums; }
+.rt-asp.off input, .rt-asp.off .rt-asp-l, .rt-asp.off b { opacity: .4; }
+.rt-asp:first-child { padding-bottom: 10px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.rt-asp-h { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--text-2); }
+.rt-asp-h small { color: var(--text-3); font-weight: 500; margin-left: 6px; }
+.rt-asp-x { width: 26px; height: 26px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(255,255,255,.07); cursor: pointer; }
+.rt-asp-x svg { width: 14px; height: 14px; fill: var(--text-2); }
+.rt-asp-x:hover { background: rgba(255,255,255,.14); }
+@media (max-width: 600px) { .rt-asp { grid-template-columns: 1fr 1.2fr 32px 26px; } }
+
+/* el ranking del perfil */
+.pf-ranking { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px 18px; max-width: 1200px; }
+.pf-rk { display: grid; grid-template-columns: 30px 44px 1fr auto; align-items: center; gap: 12px; padding: 6px 10px 6px 4px; border-radius: 10px; cursor: pointer; outline: none; min-width: 0; }
+.pf-rk:hover, .pf-rk:focus-visible { background: rgba(255,255,255,.05); }
+.pf-rk-n { text-align: center; font-size: 15px; font-weight: 800; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.pf-rk-n.podium { color: #fbbf24; }
+.pf-rk .art { position: relative; width: 44px; aspect-ratio: 2/3; border-radius: 5px; overflow: hidden; background: var(--bg-3); }
+.pf-rk .art img { width: 100%; height: 100%; object-fit: cover; }
+.pf-rk .art .placeholder { font-size: 0; padding: 0; }
+.pf-rk .art .placeholder small { display: none; }
+.pf-rk-t { display: grid; min-width: 0; }
+.pf-rk-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-rk-t small { font-size: 12px; color: var(--text-3); }
+.pf-rk-v { font-size: 15px; }
+.pf-rk-v.num { font-size: 17px; }
+.card .lb-badge { z-index: 2; }

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { store } = require('./store');
-const { compute, parts, dayStart, BULK_SIZE, BULK_GAP } = require('./wrapped');
+const { compute, parts, dayStart, BULK_SIZE, BULK_GAP, playedEnough } = require('./wrapped');
 
 const DAY = 864e5;
 const MAX_FAV = 5;
@@ -102,6 +102,7 @@ class Profiles {
       recent: this.recent(name, lb),
       ...this.goalsView(name, lb, now),
       ...this.extras(viewer, name, lb, now),
+      ranking: this.ranking(name, lb),
       showcase: this.showcase(name, p)
     };
   }
@@ -195,6 +196,23 @@ class Profiles {
     let common = 0;
     for (const k of A) if (B.has(k)) common++;
     return { common, pct: Math.round(100 * common / Math.sqrt(A.size * B.size)) };
+  }
+
+  ratingsOf(userName) { try { return this.library.user(userName).data.ratings || {}; } catch { return {}; } }
+
+  /** Sus mejores notas: las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd (0 a 100) */
+  ranking(userName, lb, n = 30) {
+    const mine = this.ratingsOf(userName), out = [];
+    for (const [key, r] of Object.entries(mine)) {
+      const tmdb = (/^(movie|series):(\d+)$/.exec(key) || [])[2];
+      out.push({ key, type: key.startsWith('series:') ? 'series' : 'movie', ...(tmdb && { tmdb: +tmdb }), ...(key.startsWith('id:') && { id: key.slice(3) }),
+        title: r.t?.title || '', year: r.t?.year || null, poster: r.t?.poster || null, v: r.v, mode: r.mode, at: r.at, from: 'cinelocal' });
+    }
+    for (const f of lb) {
+      if (!f.rating || !f.tmdbId || mine['movie:' + f.tmdbId]) continue;
+      out.push({ key: 'movie:' + f.tmdbId, type: 'movie', tmdb: f.tmdbId, title: f.localTitle || f.title, year: f.year || null, poster: f.poster || null, v: Math.round(f.rating * 20), from: 'letterboxd', liked: !!f.liked });
+    }
+    return out.filter(x => x.title).sort((a, b) => b.v - a.v || (b.at || 0) - (a.at || 0)).slice(0, n);
   }
 
   /** Las listas que enseña en su perfil (como mucho 3, con sus primeras carátulas) */
@@ -449,7 +467,8 @@ class Profiles {
    * marcado de golpe (media serie de una vez no es haberla visto ahora), como en el Wrapped
    */
   finishes(events) {
-    let f = events.filter(e => e.kind === 'finish' && e.how !== 'letterboxd');
+    const watches = events.filter(e => e.kind === 'watch' && e.sec > 0);
+    let f = events.filter(e => e.kind === 'finish' && e.how !== 'letterboxd' && playedEnough(e, watches));
     for (const u of events.filter(e => e.kind === 'unmark')) {
       const x = [...f].reverse().find(y => y.file === u.file && y.how === 'manual' && y.at <= u.at && u.at - y.at < DAY);
       if (x) f = f.filter(y => y !== x);
@@ -513,6 +532,9 @@ class Profiles {
         out.push({ ...card, day, episodes: [ep] });
       }
     }
+    // su nota de CineLocal (0 a 100)
+    const mine = this.ratingsOf(userName);
+    for (const o of out) if (mine[o.key]) o.score = mine[o.key].v;
     // el diario de Letterboxd (una fecha por película: la última vez): si coincide con lo de aquí, se le pone la nota;
     // lo visto sólo en Letterboxd no sale
     for (const f of lb) {

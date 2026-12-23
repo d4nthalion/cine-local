@@ -14,6 +14,8 @@ const ep = (s, e) => ({ file: `/s/x/${s}x${e}.mkv`, item: 'sx', key: 'series:77'
 
 const history = new WatchHistory(dir);
 clearInterval(history.timer);
+// visto de verdad: un rato (el 25 % de lo que dura) y luego «terminada» (lo terminado sin verlo no cuenta)
+const played = (u, at, snap) => { const sec = (snap.runtime || 40) * 15; history.append(u, { kind: 'watch', at: at - sec * 1000, end: at, sec, ...snap }); history.append(u, { kind: 'finish', at, how: 'play', ...snap }); };
 const perms = { carlos: true, ana: true, luis: false };
 const library = {
   history,
@@ -37,13 +39,13 @@ const lb = { snapshot: u => ({ user: u === 'carlos' ? 'Danthalion' : '', films: 
 history.append('carlos', { kind: 'watch', at: at('2026-12-20', 20), end: at('2026-12-20', 21, 40), sec: 6000, ...movie(1) });
 history.append('carlos', { kind: 'finish', at: at('2026-12-20', 21, 40), how: 'play', ...movie(1) });
 history.append('carlos', { kind: 'finish', at: at('2026-12-20', 21, 45), how: 'manual', ...movie(1) });   // créditos y luego marcada: una vez
-for (let e = 1; e <= 3; e++) history.append('carlos', { kind: 'finish', at: at('2026-12-21', 20, e * 40), how: 'play', ...ep(1, e) });
-history.append('carlos', { kind: 'finish', at: at('2026-12-22', 20), how: 'play', ...ep(1, 4) });
+for (let e = 1; e <= 3; e++) played('carlos', at('2026-12-21', 20, e * 40), { ...ep(1, e) });
+played('carlos', at('2026-12-22', 20), { ...ep(1, 4) });
 history.append('carlos', { kind: 'finish', at: at('2026-12-22', 23), how: 'manual', ...movie(2) });
 history.append('carlos', { kind: 'unmark', at: at('2026-12-22', 23, 1), file: movie(2).file });
 for (let e = 1; e <= 20; e++) history.append('carlos', { kind: 'finish', at: at('2026-12-22', 10, e), how: 'manual', ...ep(2, e) });
 // la volvió a ver (otra vez) el 23
-history.append('carlos', { kind: 'finish', at: at('2026-12-23', 18), how: 'play', ...movie(1) });
+played('carlos', at('2026-12-23', 18), { ...movie(1) });
 
 const pf = new Profiles(dir, library, lb);
 const now = at('2026-12-23', 22);
@@ -82,7 +84,7 @@ assert.strictEqual(st.movies, 2, 'Peli 1 (CineLocal) y Otra (sólo en Letterboxd
 assert.strictEqual(st.episodes, 4);
 assert.strictEqual(st.total, 3, 'Peli 1, Otra y Vieja, sin repetir');
 assert.strictEqual(st.streak, 4, 'del 20 al 23 (el 19 no vio nada, así que el 18 de Letterboxd no suma)');
-assert.strictEqual(st.hours, 2, '100 min de la película reproducida (lo marcado a mano después no suma lo ya visto)');
+assert.strictEqual(st.hours, 3, '165 min: los 100 de la película (lo marcado a mano después no suma lo ya visto) y los ratos de los episodios y de volver a verla');
 
 // ---- extras: el año día a día, logros, lo que está viendo, sus Wrapped (sólo el propio) y la afinidad (sólo el de otro)
 assert.strictEqual(v.days.minutes['2026-12-20'], 100);
@@ -91,11 +93,11 @@ const ach = Object.fromEntries(v.achievements.map(a => [a.id, a]));
 assert.ok(!ach['films-10'].got && ach['films-10'].have === 3, '3 películas (Peli 1, Otra y Vieja) de 10');
 assert.ok(ach['classic'].got === false);
 assert.ok(ach['night'].got === false);
-assert.strictEqual(v.watching, null, 'lo último reproducido fue hace 3 días y está terminado');
+assert.strictEqual(v.watching.label, 'T1 · E4', 'la película de hoy está terminada: lo que está viendo es la serie');
 assert.deepStrictEqual(v.wrapped, []);
 assert.strictEqual(v.affinity, undefined);
-history.append('ana', { kind: 'finish', at: at('2026-12-01'), how: 'play', ...movie(1) });
-history.append('ana', { kind: 'finish', at: at('2026-12-02'), how: 'play', ...movie(7) });
+played('ana', at('2026-12-01'), { ...movie(1) });
+played('ana', at('2026-12-02'), { ...movie(7) });
 const va = pf.view('carlos', 'ana', now);
 assert.strictEqual(va.affinity.common, 1);
 assert.strictEqual(va.affinity.pct, Math.round(100 / Math.sqrt(3 * 2)), 'Peli 1 en común: carlos 3 (1, 9, 10), ana 2 (1, 7)');
@@ -111,6 +113,12 @@ assert.strictEqual(pf.view('carlos', 'carlos', now).watching.label, 'T1 · E5', 
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 58), end: at('2026-12-23', 21, 59), sec: 60, ...movie(4) });
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 59), end: at('2026-12-23', 22), sec: 60, ...movie(4) });
 assert.strictEqual(pf.view('carlos', 'carlos', now).watching.title, 'Peli 4');
+// abrir el archivo y que la app la dé por terminada sin verla (Ran, 14-12): ni en lo reciente ni en las cifras
+const before = pf.view('carlos', 'carlos', now);
+history.append('carlos', { kind: 'finish', at: at('2026-12-23', 21, 59), how: 'play', ...movie(11) });
+const after = pf.view('carlos', 'carlos', now);
+assert.ok(!after.recent.some(o => o.key === 'movie:11'), 'terminada sin un segundo visto: no sale');
+assert.strictEqual(after.stats.movies, before.stats.movies);
 
 // ---- guardar: nombre, frase, Letterboxd, favoritas con huecos, sin repetir, y la 5.ª casilla
 const fav = (n, extra = {}) => ({ tmdb: n, title: 'F' + n, year: 1990 + n, poster: 'https://image.tmdb.org/t/p/w500/f' + n + '.jpg', ...extra });

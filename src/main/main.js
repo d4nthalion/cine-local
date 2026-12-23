@@ -826,6 +826,11 @@ ipcMain.handle('profile:get', (_e, name) => api().get('/api/profile/' + encodeUR
 ipcMain.handle('profile:set', (_e, q) => api().post('/api/profile', q));
 ipcMain.handle('profile:image', (_e, q) => api().post('/api/profile/image', q));
 ipcMain.handle('profile:goal', (_e, q) => api().post('/api/profile/goal', q));
+ipcMain.handle('ratings:set', async (_e, q) => {
+  const r = await api().post('/api/ratings', q);
+  if (remoteView) Object.assign(remoteView, r);
+  return r;
+});
 ipcMain.handle('continue:hide', async (_e, q) => {
   const h = await api().post('/api/continue/hide', q);
   if (remoteView) remoteView.contHidden = h;

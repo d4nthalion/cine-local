@@ -165,6 +165,8 @@ function indexHtml() {
     .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
     .replace('<link rel="stylesheet" href="profile.css">', '<link rel="stylesheet" href="/profile.css">')
     .replace('<script src="profile.js"></script>', '<script src="/profile.js"></script>')
+    .replace('<link rel="stylesheet" href="ratings.css">', '<link rel="stylesheet" href="/ratings.css">')
+    .replace('<script src="ratings.js"></script>', '<script src="/ratings.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/app.js"></script>');
 }
 
@@ -620,6 +622,13 @@ route('POST', '/api/social', async (req, res, { user }) => {
   catch (e) { throw e.status ? httpError(e.status, e.message) : httpError(400, e.message); }
   const SOCIAL = { recommend: 'rec-send', share: 'list-share', 'shared-toggle': 'shared-edit', 'shared-update': 'shared-edit', 'shared-leave': 'shared-leave' };
   if (SOCIAL[b.op]) act(req, user, SOCIAL[b.op], b.entry?.title || b.name || null, b.to?.length ? 'Con ' + library.socialTo(user, b.to).join(', ') : b.owner ? 'Lista de ' + b.owner : null);
+});
+// notas: poner o quitar la de un título y la escala en la que puntúa (server/ratings.js)
+route('POST', '/api/ratings', async (req, res, { user }) => {
+  const b = await readBody(req, 64 * 1024);
+  try { json(res, 200, library.rate(user, b)); }
+  catch (e) { throw httpError(400, e.message); }
+  if (b.key !== undefined) act(req, user, 'rate', b.title || b.key, b.rating ? `${b.rating.mode === 'stars' ? b.rating.stars + ' ★' : b.rating.mode === 'score' ? b.rating.score + '/100' : 'Detallada'}` : 'Nota quitada');
 });
 route('POST', '/api/continue/hide', async (req, res, { user }) => {
   const b = await readBody(req);

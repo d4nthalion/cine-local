@@ -271,7 +271,7 @@ function sortItems(items, sort, seed = 0) {
   if (sort === 'title') a.sort((x, y) => T(x).localeCompare(T(y), 'es', { numeric: true }));
   else if (sort === 'year') a.sort((x, y) => (Y(y) || 0) - (Y(x) || 0));
   else if (sort === 'rating') a.sort((x, y) => (y.meta?.rating || 0) - (x.meta?.rating || 0));
-  else if (sort === 'mine') a.sort((x, y) => (lbOf(y)?.rating || 0) - (lbOf(x)?.rating || 0) || (y.meta?.rating || 0) - (x.meta?.rating || 0));
+  else if (sort === 'mine') a.sort((x, y) => (myRating(y)?.v || 0) - (myRating(x)?.v || 0) || (y.meta?.rating || 0) - (x.meta?.rating || 0));
   else a.sort((x, y) => (y.added || 0) - (x.added || 0));
   return a;
 }
@@ -320,7 +320,7 @@ function card(it, note) {
       ${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : placeholder(it)}
       ${isNew && !watched || it.tags?.length ? `<div class="tags">${isNew && !watched ? '<span class="tag new">Nuevo</span>' : ''}${(it.tags || []).map(t => `<span class="tag own">${esc(t)}</span>`).join('')}</div>` : ''}
       ${watched ? `<span class="watched-mark" title="Visto">${I.check}</span>` : ''}
-      ${lbBadge(lbOf(it))}
+      ${rateBadge(it, lbOf(it))}
       ${bar}
     </div>
     <div class="cap"><div class="t">${esc(T(it))}</div><div class="s" ${note ? `title="${esc(note)}"` : ''}>${esc(note || sub)}</div></div>
@@ -600,7 +600,7 @@ function filmographyHTML(d, p) {
         ${seenLb ? `<button class="chip ${mode === 'seen' ? 'on' : ''}" data-filmo="seen">Vistas en Letterboxd · ${seenLb}</button>` : ''}
       </div>
       <select class="select filmo-sort" data-filmo-sort title="Ordenar">
-        ${[['owned', 'Disponibles primero'], ['year', 'Año (más antiguas)'], ['recent', 'Año (más recientes)'], ['popular', 'Popularidad'], ['rating', 'Valoración'], ...(hasLb() ? [['mine', 'Mi nota (Letterboxd)']] : []), ['title', 'Título (A-Z)']]
+        ${[['owned', 'Disponibles primero'], ['year', 'Año (más antiguas)'], ['recent', 'Año (más recientes)'], ['popular', 'Popularidad'], ['rating', 'Valoración'], ...(hasLb() || hasRatings() ? [['mine', 'Mi nota']] : []), ['title', 'Título (A-Z)']]
           .map(([v, l]) => `<option value="${v}" ${S.filters.filmoSort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>
@@ -1538,7 +1538,7 @@ function viewGrid(kind) {
       </div>
       <div class="spacer"></div>
       <select class="select" data-sort="${kind}">
-        ${[['added', 'Añadidas recientemente'], ['title', 'Título (A-Z)'], ['year', 'Año'], ['rating', 'Valoración'], ['random', 'Al azar'], ...(kind === 'movies' && hasLb() ? [['mine', 'Mi nota (Letterboxd)']] : [])]
+        ${[['added', 'Añadidas recientemente'], ['title', 'Título (A-Z)'], ['year', 'Año'], ['rating', 'Valoración'], ['random', 'Al azar'], ...((kind === 'movies' && hasLb()) || hasRatings() ? [['mine', 'Mi nota']] : [])]
           .map(([v, l]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>
@@ -2743,6 +2743,7 @@ function viewDetail(id) {
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
+        ${ratingLine(it)}
         ${lbLine(lbOf(it))}
         ${recLine(entryOf(it).key)}
         ${tracksHTML(it)}
@@ -2836,6 +2837,7 @@ function viewTitle(type, id) {
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
+        ${ratingLine(e)}
         ${lbLine(lb)}
         ${recLine(e.key)}
         <div class="actions">
@@ -2858,7 +2860,8 @@ function viewTitle(type, id) {
 function lbLine(lb) {
   if (!lb) return '';
   const parts = [];
-  if (lb.rating) parts.push(`Tu nota <b class="lb-stars">${lbStars(lb.rating)}</b>`);
+  // la nota va en «Tu nota» (src/renderer/ratings.js); sin el servidor, aquí
+  if (lb.rating && !ratingOn()) parts.push(`Tu nota <b class="lb-stars">${lbStars(lb.rating)}</b>`);
   if (lb.liked) parts.push('<span class="lb-heart">♥</span> Te gustó');
   if (lb.watched && lb.date) parts.push(`Vista el ${fmtDate(lb.date)}`);
   else if (lb.watched) parts.push('Vista');

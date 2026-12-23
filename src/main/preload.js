@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   social: { people: () => ipcRenderer.invoke('social:people'), op: (q) => ipcRenderer.invoke('social:op', q) },
   hideContinue: (q) => ipcRenderer.invoke('continue:hide', q),
+  rate: (q) => ipcRenderer.invoke('ratings:set', q),
   collections: { op: (q) => ipcRenderer.invoke('collections:op', q), seen: () => ipcRenderer.invoke('collections:seen'), image: (q) => ipcRenderer.invoke('collections:image', q) },
   toggleFullscreen: () => ipcRenderer.invoke('window:toggleFullscreen'),
   setFullscreen: (v) => ipcRenderer.invoke('window:setFullscreen', v),
