@@ -11,7 +11,6 @@ const { LetterboxdUsers } = require('./letterboxd');
 const { AccessLog, clientOf } = require('./accesslog');
 const media = require('./media');
 const { store } = require('./store');
-const { Videoclub } = require('./videoclub');
 const { TvLink } = require('./tvlink');
 const { Wrapped } = require('./wrapped');
 const { Profiles } = require('./profile');
@@ -74,8 +73,6 @@ const amule = new AmuleService({
   incoming: env.AMULE_INCOMING || '/media/@amule/incoming'
 });
 
-// videoclub 3D de la web (server/web/vc/): la decoración de cada uno
-const videoclub = new Videoclub(store(DATA, 'videoclub.json', { users: {} }));
 
 // teles vinculadas con un código desde la web: cada una recibe una sesión propia del usuario que escribió el código
 const tvLink = new TvLink({ open: user => auth.open(user) });
@@ -168,7 +165,7 @@ function indexHtml() {
     .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
     .replace('<link rel="stylesheet" href="profile.css">', '<link rel="stylesheet" href="/profile.css">')
     .replace('<script src="profile.js"></script>', '<script src="/profile.js"></script>')
-    .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/web/vc/boot.js"></script><script src="/app.js"></script>');
+    .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/app.js"></script>');
 }
 
 // ---------- notificaciones push (Android) ----------
@@ -629,9 +626,6 @@ route('POST', '/api/continue/hide', async (req, res, { user }) => {
   try { json(res, 200, library.hideContinue(user, b)); }
   catch (e) { throw e.status ? e : httpError(400, e.message); }
 });
-// videoclub 3D: de momento, sólo para los administradores
-route('GET', '/api/videoclub', (req, res, { user }) => json(res, 200, videoclub.get(user)), { admin: true });
-route('POST', '/api/videoclub', async (req, res, { user }) => json(res, 200, videoclub.set(user, await readBody(req, 256 * 1024))), { admin: true });
 route('GET', '/api/requests', (req, res, { user }) => json(res, 200, requestsView(user)));
 // campana: peticiones propias resueltas y novedades de la biblioteca
 route('GET', '/api/notifications', (req, res, { user, q }) => json(res, 200, library.notifications(user, requests.list(user, false),
@@ -1006,7 +1000,7 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store, videoclub.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   library.history.closeIdle(true);
   wrapped.store.flushSync();
