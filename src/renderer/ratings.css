@@ -4,7 +4,8 @@
 .rt-line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 14px; font-size: 15px; color: var(--text-2); }
 .rt-line b { color: var(--text); font-size: 17px; margin-left: 4px; }
 .rt-line b.stars { color: var(--lb-green); }
-.rt-line .btn svg { width: 15px; height: 15px; fill: currentColor; margin-right: 6px; }
+.rt-line .btn { gap: 6px; padding: 0 14px; }
+.rt-line .btn svg { width: 15px; height: 15px; }
 .rt-sub { color: var(--text-3); font-size: 13px; }
 .card .rt-badge b.num { color: #fff; font-weight: 700; }
 

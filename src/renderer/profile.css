@@ -25,7 +25,8 @@
 .pf-bio { margin: 10px 0 0; max-width: 640px; color: var(--text); font-size: 15px; line-height: 1.5; }
 .pf-bio.muted { color: var(--text-3); }
 .pf-actions { display: flex; gap: 8px; padding-bottom: 8px; }
-.pf-actions .btn svg { width: 16px; height: 16px; fill: currentColor; margin-right: 6px; }
+.pf-actions .btn { gap: 6px; }
+.pf-actions .btn svg { width: 16px; height: 16px; }
 
 .pf-photo-btn { position: relative; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
 .pf-photo-edit { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.5); opacity: 0; transition: opacity .2s; }
@@ -165,7 +166,8 @@
 .pf-gform select, .pf-gadd select, .pf-gform input[type="number"], .pf-gform input[type="date"], .pf-gdir input { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-3); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; outline: none; color-scheme: dark; }
 .pf-grow { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 14px; }
 .pf-gadd { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-.pf-gadd .btn svg { width: 16px; height: 16px; fill: currentColor; margin-right: 4px; }
+.pf-gadd .btn { gap: 6px; }
+.pf-gadd .btn svg { width: 16px; height: 16px; }
 .pf-gdir { display: inline-flex; gap: 6px; }
 .pf-gdir input { width: 260px; }
 .pf-gitems.edit { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
