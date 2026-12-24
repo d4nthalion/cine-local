@@ -41,6 +41,7 @@ class AmuleService extends EventEmitter {
     this.last = '';
     this.timer = null;
     this.busy = new Set();
+    this.cleared = new Map();   // hash → cuándo se pidió quitarla de la lista de aMule
   }
 
   get enabled() { return !!this.client; }
@@ -210,8 +211,17 @@ class AmuleService extends EventEmitter {
         if (!tracked[d.hash]) { tracked[d.hash] = true; changed = true; }
         continue;
       }
+      // ya colocada o pendiente, pero aún en la lista de aMule (el «quitar» falló, p. ej. justo al terminar): otra vez,
+      // como mucho una vez por minuto
+      if (this.data.pending[d.hash] || this.data.placed.some(p => p.hash === d.hash)) {
+        if (!this.busy.has(d.hash) && Date.now() - (this.cleared.get(d.hash) || 0) > 60000) {
+          this.cleared.set(d.hash, Date.now());
+          this.client.fileOp(d.hash, 'clear').catch(() => {});
+        }
+        continue;
+      }
       // sólo las que CineLocal ha visto descargándose o ha lanzado él: no tocar completadas antiguas
-      if ((!tracked[d.hash] && !plans[d.hash]) || this.busy.has(d.hash) || this.data.pending[d.hash]) continue;
+      if ((!tracked[d.hash] && !plans[d.hash]) || this.busy.has(d.hash)) continue;
       this.busy.add(d.hash);
       this.finish(d).finally(() => this.busy.delete(d.hash));
     }
