@@ -100,8 +100,8 @@ function viewProfile() {
     </div>
     ${favSection(p, 'movie')}
     ${favSection(p, 'series')}
-    ${goalsSection(p)}
     ${recentSection(p)}
+    ${goalsSection(p)}
     ${rankingSection(p)}
     ${showcaseSection(p)}
     ${yearSection(p)}
@@ -152,19 +152,20 @@ const pfAgo = at => {
 function recentSection(p) {
   const r = p.recent || [];
   if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><p class="req-intro">Lo que veas en CineLocal saldrá aquí.</p></section>` : '';
-  const cell = o => {
+  const cell = (o, i) => {
     const tmdb = o.tmdb || (/^(movie|series):(\d+)$/.exec(o.key) || [])[2];
     const it = (o.item && byId(o.item)) || (tmdb && ownedOf({ type: o.type, tmdb: +tmdb })) || null;
     const open = it ? `data-open="${it.id}"` : tmdb ? `data-title-type="${o.type}" data-title-id="${tmdb}"` : '';
     const poster = (it && posterOf(it)) || o.poster;
     const marks = [o.score != null && typeof fmtRating === 'function' ? `<b class="pf-stars ${ratingCls()}">${fmtRating(o.score)}</b>` : o.rating ? `<b class="pf-stars">${lbStars(o.rating)}</b>` : '', o.liked ? '<i class="pf-like">♥</i>' : '', o.rewatch ? `<i class="pf-re" title="Otra vez">${I.restart}</i>` : ''].join('');
-    return `<div class="pf-rec" ${open} tabindex="0" title="${esc(o.title)}${o.from === 'letterboxd' ? ' · de tu diario de Letterboxd' : ''}">
+    return `<div class="pf-rec${i >= 4 ? ' more' : ''}" ${open} tabindex="0" title="${esc(o.title)}${o.from === 'letterboxd' ? ' · de tu diario de Letterboxd' : ''}">
       <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}
         ${o.from === 'letterboxd' ? '<span class="pf-src lb-logo sm"><i></i><i></i><i></i></span>' : ''}</div>
       <div class="cap"><div class="t">${esc(o.title)}</div><div class="s">${esc(o.label || (o.year || ''))}${marks ? ` <span class="pf-marks">${marks}</span>` : ''}</div><div class="s pf-when">${pfAgo(o.at)}</div></div>
     </div>`;
   };
-  return `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
+  const more = r.length > 4 ? `<button class="link-btn" data-pf="recent-more">Ver más</button>` : '';
+  return `<section class="pf-sec pf-recent-sec"><div class="pf-sec-h"><h2 class="section-title">Visionados recientes</h2>${more}</div><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
 }
 
 /** Los demás perfiles que se pueden ver (con el permiso social) */
@@ -299,6 +300,11 @@ document.addEventListener('click', async e => {
   if (!b || S.route.name !== 'profile') return;
   const p = PF.cache[profileName()]?.data;
   const act = b.dataset.pf;
+  if (act === 'recent-more') {
+    const sec = b.closest('.pf-recent-sec'), on = sec.classList.toggle('all');
+    b.textContent = on ? 'Ver menos' : 'Ver más';
+    return;
+  }
   if (act === 'open') { go('profile', b.dataset.user === myName() ? {} : { id: b.dataset.user }); return; }
   if (!p?.mine) return;
   if (act === 'edit') editProfile(p);

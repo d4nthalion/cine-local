@@ -59,7 +59,9 @@
 .pf-fav:hover .pf-fav-x, .pf-fav-x:focus-visible { opacity: 1; }
 @media (hover: none) { .pf-fav-x { opacity: 1; } }
 
-.pf-recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px 14px; }
+.pf-recent { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 14px; max-width: 760px; }
+.pf-rec.more { display: none; }
+.pf-recent-sec.all .pf-rec.more { display: block; }
 .pf-rec { cursor: pointer; outline: none; min-width: 0; }
 .pf-rec .art { position: relative; aspect-ratio: 2/3; border-radius: var(--radius); overflow: hidden; background: var(--bg-3); box-shadow: 0 6px 18px rgba(0,0,0,.35); transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s; }
 .pf-rec .art img { width: 100%; height: 100%; object-fit: cover; }
