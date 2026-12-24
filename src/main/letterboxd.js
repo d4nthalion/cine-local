@@ -227,7 +227,7 @@ class LetterboxdService extends EventEmitter {
     const d = this.store.data;
     const films = Object.entries(d.films || {}).map(([k, f]) => {
       const m = d.ids?.[k] || {};
-      return { k, ...f, tmdbId: m.id || null, poster: m.poster || null, localTitle: m.title || null };
+      return { k, ...f, tmdbId: m.id || null, ...(m.tv && { tmdbTv: m.tv }), poster: m.poster || null, localTitle: m.title || null };
     });
     return { user: d.user || '', syncedAt: d.syncedAt || 0, fullAt: d.fullAt || 0, source: d.source || null, films, status: this.status };
   }
@@ -296,7 +296,8 @@ class LetterboxdService extends EventEmitter {
           liked: cur.liked || r.liked,
           date: r.date && (!cur.date || r.date > cur.date) ? r.date : cur.date
         });
-        if (r.tmdbId && ids[k]?.id !== r.tmdbId) ids[k] = { id: r.tmdbId, poster: null, title: null };
+        if (r.tmdbId && ids[k]?.id !== r.tmdbId) ids[k] = { id: r.tmdbId, poster: null, title: null, ok: 1 };
+        else if (r.tmdbId) ids[k].ok = 1;
       }
 
       await this.resolve(films);
@@ -332,32 +333,56 @@ class LetterboxdService extends EventEmitter {
     const ids = this.store.data.ids || (this.store.data.ids = {});
     const local = this.libraryIndex();
     const pending = [];
+    const api = this.tmdb();
+    // emparejados antes por el año sin más (la serie «Chernobyl» de 2019 acabó en «Mother of Chernobyl»): se comprueba
+    // una vez que el título de Letterboxd sea alguno de los de esa película en TMDB; si no, se vuelve a emparejar
+    if (api.enabled) {
+      const check = [...films].filter(([k]) => ids[k]?.id && !ids[k].ok);
+      let n = 0;
+      const one = async ([k, f]) => {
+        const m = await api.get(`/movie/${ids[k].id}`, { language: 'en-US', append_to_response: 'translations,alternative_titles' }).catch(() => null);
+        if (++n % 25 === 0) this.setStatus({ text: `Revisando lo emparejado con TMDB · ${n} de ${check.length}` });
+        if (!m) return;
+        const names = [m.title, m.original_title, ids[k].title, ...(m.translations?.translations || []).map(t => t.data?.title),
+          ...(m.alternative_titles?.titles || []).map(t => t.title)].filter(Boolean).map(norm);
+        if (names.includes(norm(f.title))) ids[k].ok = 1;
+        else delete ids[k];
+      };
+      const q = [...check];
+      await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await one(q.shift()); }));
+    }
     for (const [k, f] of films) {
+      if (ids[k]?.tv) continue;   // es una serie (miniserie en Letterboxd)
       if (ids[k]?.id && ids[k].poster !== null) continue;
       const lid = local.get(k) || (f.year && (local.get(keyOf(f.title, f.year - 1)) || local.get(keyOf(f.title, f.year + 1))));
-      if (lid && !ids[k]?.id) ids[k] = { id: lid, poster: null, title: null };
+      if (lid && !ids[k]?.id) ids[k] = { id: lid, poster: null, title: null, ok: 1 };
       if (!ids[k]?.id && ids[k]?.miss && Date.now() - ids[k].miss < 7 * 864e5) continue;   // sin coincidencia hace poco: no repetir
       if (ids[k]?.id && !f.watchlist) continue;   // el póster sólo hace falta para la watchlist
       pending.push([k, f]);
     }
-    const api = this.tmdb();
     let done = 0, misses = [];
     const work = async ([k, f]) => {
       try {
         if (ids[k]?.id) {   // ya sabemos el id: sólo falta el póster para la watchlist
           if (f.watchlist && api.enabled && !ids[k].poster) {
             const m = await api.get(`/movie/${ids[k].id}`, { language: api.language }).catch(() => null);
-            if (m) ids[k] = { id: ids[k].id, poster: m.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, title: m.title };
+            if (m) ids[k] = { ...ids[k], poster: m.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, title: m.title };
           }
           return;
         }
         if (!api.enabled) return;
-        const results = await api.search('movie', f.title, f.year).catch(() => []);
+        // en el idioma de las fichas y en inglés (los títulos de Letterboxd suelen estar en inglés o en el original)
+        const find = (type) => (api.searchMatch ? api.searchMatch(type, f.title, f.year) : api.search(type, f.title, f.year)).catch(() => []);
+        const results = await find('movie');
         const t = norm(f.title);
+        const same = r => [r.title, r.originalTitle, ...(r.titles || [])].some(x => x && norm(x) === t);
         const near = r => !f.year || !r.year || Math.abs(+r.year - f.year) <= 1;
-        const hit = results.find(r => (norm(r.title) === t || norm(r.originalTitle) === t) && near(r))
-          || (f.year ? results.find(r => +r.year === f.year) : null);
-        if (hit) ids[k] = { id: hit.id, poster: hit.poster || null, title: hit.title };
+        // sólo con el mismo título: cualquiera del mismo año da cosas como «Mother of Chernobyl» por la serie «Chernobyl»
+        const hit = results.find(r => same(r) && near(r));
+        if (hit) { ids[k] = { id: hit.id, poster: hit.poster || null, title: hit.title, ok: 1 }; return; }
+        // sin película con ese título: Letterboxd tiene miniseries («Chernobyl», 2019): una serie con el mismo título y año
+        const tv = (await find('series')).find(r => same(r) && f.year && +r.year === f.year);
+        if (tv) ids[k] = { id: null, tv: tv.id, poster: tv.poster || null, title: tv.title, ok: 1 };
         else misses.push([k, f]);
       } finally {
         done++;
@@ -374,13 +399,16 @@ class LetterboxdService extends EventEmitter {
         const html = await this.fetcher.get(`/film/${f.slug}/`);
         const id = +(html.match(/data-tmdb-id="(\d+)"/)?.[1] || 0);
         const type = html.match(/data-tmdb-type="(\w+)"/)?.[1];
-        if (id && type !== 'tv') {
+        if (id && type === 'tv') {   // una serie (Letterboxd tiene miniseries como «Chernobyl»)
+          const m = api.enabled ? await api.get(`/tv/${id}`, { language: api.language }).catch(() => null) : null;
+          ids[k] = { id: null, tv: id, poster: m?.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, title: m?.name || null, ok: 1 };
+        } else if (id) {
           const m = api.enabled ? await api.get(`/movie/${id}`, { language: api.language }).catch(() => null) : null;
-          ids[k] = { id, poster: m?.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, title: m?.title || null };
+          ids[k] = { id, poster: m?.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, title: m?.title || null, ok: 1 };
         }
       } catch { /* se queda sin emparejar */ }
     }
-    if (api.enabled) for (const [k] of misses) if (!ids[k]?.id) ids[k] = { id: null, miss: Date.now() };
+    if (api.enabled) for (const [k] of misses) if (!ids[k]?.id && !ids[k]?.tv) ids[k] = { id: null, miss: Date.now() };
     this.store.save();
   }
 }

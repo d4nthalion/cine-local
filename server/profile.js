@@ -237,6 +237,10 @@ class Profiles {
         title: r.t?.title || '', year: r.t?.year || null, poster: r.t?.poster || null, v: r.v, mode: r.mode, at: r.at, from: 'cinelocal' });
     }
     for (const f of lb) {
+      if (f.rating && f.tmdbTv && !mine['series:' + f.tmdbTv]) {   // miniserie que Letterboxd tiene como película
+        out.push({ key: 'series:' + f.tmdbTv, type: 'series', tmdb: f.tmdbTv, title: f.localTitle || f.title, year: f.year || null, poster: f.poster || null, v: Math.round(f.rating * 20), from: 'letterboxd', liked: !!f.liked });
+        continue;
+      }
       if (!f.rating || !f.tmdbId || mine['movie:' + f.tmdbId]) continue;
       out.push({ key: 'movie:' + f.tmdbId, type: 'movie', tmdb: f.tmdbId, title: f.localTitle || f.title, year: f.year || null, poster: f.poster || null, v: Math.round(f.rating * 20), from: 'letterboxd', liked: !!f.liked });
     }
