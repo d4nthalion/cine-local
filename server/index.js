@@ -477,7 +477,9 @@ route('POST', '/api/play', async (req, res, { user }) => {
   if (!playlist?.length) return json(res, 404, { ok: false, error: 'Elemento no encontrado' });
   if (!fs.existsSync(library.file(playlist[0].id)?.path || '')) return json(res, 404, { ok: false, error: 'No se encuentra el archivo de vídeo en el servidor' });
   library.setLastPlayed(user, q.itemId, q.episodeId);
-  act(req, user, 'open', playlist[0].title, q.fromStart ? 'Desde el principio' : null);
+  // el título en el idioma del servidor, como el de la reproducción (el de la lista va en el idioma de cada uno)
+  const f0 = library.file(playlist[0].id);
+  act(req, user, 'open', f0 ? titleOf(f0) : playlist[0].title, q.fromStart ? 'Desde el principio' : null);
   const s = library.publicSettings(false, user);
   // las apps reproducen con mpv / LibVLC: enlaces firmados al archivo tal cual y a los subtítulos externos
   if (q.client === 'app') {
@@ -633,7 +635,7 @@ route('POST', '/api/ratings', async (req, res, { user }) => {
   const b = await readBody(req, 64 * 1024);
   try { json(res, 200, library.rate(user, b)); }
   catch (e) { throw httpError(400, e.message); }
-  if (b.key !== undefined) act(req, user, 'rate', b.title || b.key, b.rating ? `${b.rating.mode === 'stars' ? b.rating.stars + ' ★' : b.rating.mode === 'score' ? b.rating.score + '/100' : 'Detallada'}` : 'Nota quitada');
+  if (b.key !== undefined) act(req, user, 'rate', titleByKey(b.key) || b.title || b.key, b.rating ? `${b.rating.mode === 'stars' ? b.rating.stars + ' ★' : b.rating.mode === 'score' ? b.rating.score + '/100' : 'Detallada'}` : 'Nota quitada');
 });
 route('POST', '/api/continue/hide', async (req, res, { user }) => {
   const b = await readBody(req);
@@ -939,6 +941,12 @@ function titleOf(f) {
   const name = library.metadata.data[f.item.id]?.meta?.title || f.item.title;
   const e = f.episode;
   return e ? `${name} · T${e.season}:E${e.episode}` : name;
+}
+/** El título en el idioma del servidor de lo de la biblioteca con esa clave ('movie:603', 'series:1396', 'id:…') */
+function titleByKey(key) {
+  const m = /^(movie|series):(\d+)$/.exec(String(key || '')), id = /^id:(.+)$/.exec(String(key || ''))?.[1];
+  const it = library.library.data.items.find(i => id ? i.id === id : m && i.type === m[1] && library.metadata.data[i.id]?.tmdbId === +m[2]);
+  return it ? titleOf({ item: it }) : null;
 }
 /** Apunta una acción en el registro de actividad */
 function act(req, user, kind, title, detail) {
