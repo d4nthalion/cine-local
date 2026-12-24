@@ -560,9 +560,11 @@ route('POST', '/api/lists', async (req, res, { user }) => {
 });
 // perfil: el propio siempre; el de otro, si los dos tienen lo social (Profiles.canSee). Sin permiso, como si no existiera
 route('GET', '/api/profiles', (req, res, { user }) => json(res, 200, { people: profiles.people(user), me: profiles.card(user), names: profiles.names(user) }));
-route('GET', '/api/profile/:name', (req, res, { p, user }) => {
-  try { json(res, 200, profiles.view(user, p.name)); }
+route('GET', '/api/profile/:name', async (req, res, { p, user }) => {
+  let v;
+  try { v = profiles.view(user, p.name); }
   catch (e) { throw httpError(e.status || 400, e.message); }
+  json(res, 200, await profiles.localize(user, v).catch(() => v));
 });
 route('POST', '/api/profile', async (req, res, { user }) => {
   const b = await readBody(req, 256 * 1024);
@@ -570,7 +572,8 @@ route('POST', '/api/profile', async (req, res, { user }) => {
   catch (e) { throw httpError(400, e.message); }
   const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : 'Favoritas';
   act(req, user, 'profile', null, what);
-  json(res, 200, profiles.view(user, user));
+  const v = profiles.view(user, user);
+  json(res, 200, await profiles.localize(user, v).catch(() => v));
 });
 // objetivos del perfil: guardar uno (nuevo o cambiado) o borrarlo
 route('POST', '/api/profile/goal', async (req, res, { user }) => {
@@ -581,7 +584,8 @@ route('POST', '/api/profile/goal', async (req, res, { user }) => {
     else profiles.saveGoal(user, b.goal || {});
   } catch (e) { throw httpError(400, e.message); }
   act(req, user, 'profile', title, b.op === 'delete' ? 'Objetivo borrado' : b.goal?.id ? 'Objetivo cambiado' : 'Objetivo nuevo');
-  json(res, 200, profiles.view(user, user));
+  const v = profiles.view(user, user);
+  json(res, 200, await profiles.localize(user, v).catch(() => v));
 });
 route('POST', '/api/profile/image', async (req, res, { user }) => {
   const b = await readBody(req, 8 * 1024 * 1024);
@@ -594,7 +598,8 @@ route('POST', '/api/profile/image', async (req, res, { user }) => {
   try { profiles.setImage(user, b.kind, buf, ext); }
   catch (e) { throw httpError(400, e.message); }
   act(req, user, 'profile', null, b.kind === 'photo' ? 'Foto subida' : 'Fondo subido');
-  json(res, 200, profiles.view(user, user));
+  const v = profiles.view(user, user);
+  json(res, 200, await profiles.localize(user, v).catch(() => v));
 });
 // portada o fondo subidos para una lista propia (como los de las colecciones)
 route('POST', '/api/lists/image', async (req, res, { user }) => {

@@ -48,6 +48,32 @@ class Profiles {
     this.library = library;
     this.lb = lb;
     this.data = store(dataDir, 'profiles.json', { users: {} });
+    this.titles = store(dataDir, 'profile-titles.json', {});   // { <idioma>: { 'movie:603': 'Matrix' } }
+  }
+
+  /**
+   * Pone los títulos en el idioma de quien mira: lo que viene de Letterboxd o se guardó en otro idioma
+   * («Ver para creer» en vez de «Puedes verlo todo», «Parasite»…). Se piden a TMDB una vez y se guardan.
+   */
+  async localize(viewer, v) {
+    const api = this.library.tmdb(this.library.langOf(viewer));
+    if (!api.enabled || !v) return v;
+    const lang = api.language, cache = this.titles.data[lang] || {};
+    const keyOf = e => { const t = e?.tmdb || +(/^(movie|series):(\d+)$/.exec(e?.key || '') || [])[2]; return t ? `${e.type === 'series' ? 'series' : 'movie'}:${t}` : null; };
+    const entries = [...(v.ranking || []), ...(v.recent || []), v.watching, ...(v.movies || []), ...(v.series || [])].filter(e => e && keyOf(e));
+    const missing = [...new Set(entries.map(keyOf))].filter(k => !(k in cache)).slice(0, 80);
+    let changed = false;
+    for (let i = 0; i < missing.length; i += 6) {
+      await Promise.all(missing.slice(i, i + 6).map(async k => {
+        const [type, id] = k.split(':');
+        const d = await api.get(`/${type === 'series' ? 'tv' : 'movie'}/${id}`, { language: lang }).catch(() => null);
+        const t = d && (d.title || d.name);
+        if (t) { cache[k] = t; changed = true; }
+      }));
+    }
+    if (changed) { this.titles.data = { ...this.titles.data, [lang]: cache }; this.titles.save(); }
+    for (const e of entries) { const t = cache[keyOf(e)]; if (t) e.title = t; }
+    return v;
   }
 
   raw(userName) { return this.data.data.users[String(userName).toLowerCase()] || {}; }

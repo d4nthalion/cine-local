@@ -158,6 +158,7 @@ function recentSection(p) {
     const open = it ? `data-open="${it.id}"` : tmdb ? `data-title-type="${o.type}" data-title-id="${tmdb}"` : '';
     const poster = (it && posterOf(it)) || o.poster;
     const marks = [o.score != null && typeof fmtRating === 'function' ? `<b class="pf-stars ${ratingCls()}">${fmtRating(o.score)}</b>` : o.rating ? `<b class="pf-stars">${lbStars(o.rating)}</b>` : '', o.liked ? '<i class="pf-like">♥</i>' : '', o.rewatch ? `<i class="pf-re" title="Otra vez">${I.restart}</i>` : ''].join('');
+    if (it && o.type === 'movie') o = { ...o, title: T(it) };
     return `<div class="pf-rec${i >= 4 ? ' more' : ''}" ${open} tabindex="0" title="${esc(o.title)}${o.from === 'letterboxd' ? ' · de tu diario de Letterboxd' : ''}">
       <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}
         ${o.from === 'letterboxd' ? '<span class="pf-src lb-logo sm"><i></i><i></i><i></i></span>' : ''}</div>
@@ -732,6 +733,7 @@ function rankingSection(p) {
     const it = ownedOf(o);
     const open = it ? `data-open="${it.id}"` : o.tmdb ? `data-title-type="${o.type}" data-title-id="${o.tmdb}"` : '';
     const poster = (it && posterOf(it)) || o.poster;
+    o = { ...o, title: it ? T(it) : o.title };
     return `<div class="pf-rk" ${open} tabindex="0" title="${esc(o.title)}${o.year ? ` (${o.year})` : ''}${o.from === 'letterboxd' ? ' · nota de Letterboxd' : ''}">
       <span class="pf-rk-n ${i < 3 ? 'podium' : ''}">${i + 1}</span>
       <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}</span>
