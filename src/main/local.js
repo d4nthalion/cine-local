@@ -52,6 +52,7 @@ class LocalServer extends EventEmitter {
     this.library = null;
     clearTimeout(this.timer);
     lib.watcher.stop();
+    clearInterval(lib.airTimer);
     this.flush(lib);
   }
 

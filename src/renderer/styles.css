@@ -378,6 +378,22 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 .season-mark { margin-left: auto; }
 .season-mark svg { width: 15px; height: 15px; fill: currentColor; margin-right: 6px; }
 .episodes { display: flex; flex-direction: column; gap: 4px; }
+/* próximos episodios de una serie en emisión */
+.next-air { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 16px; font-size: 15px; color: var(--text-2); }
+.next-air b { color: var(--text); }
+.next-air .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+.next-air .when, .coming-ep .when { color: #c084fc; font-weight: 600; }
+.coming { max-width: 900px; }
+.coming-ep { display: grid; grid-template-columns: 70px 1fr auto 90px; gap: 6px 18px; align-items: baseline; padding: 11px 14px; border-top: 1px solid rgba(255,255,255,.07); font-size: 14.5px; color: var(--text-2); }
+.coming-ep:first-child { border-top: 0; }
+.coming-ep b { color: var(--text-3); }
+.coming-ep .t { color: var(--text); font-weight: 600; }
+.coming-ep .when { text-align: right; white-space: nowrap; }
+@media (max-width: 600px) {
+  .coming-ep { grid-template-columns: 58px 1fr auto; padding: 11px 0; }
+  .coming-ep .d { grid-column: 2; grid-row: 2; font-size: 13px; }
+  .coming-ep .when { grid-column: 3; grid-row: 1; }
+}
 .episode {
   display: grid; grid-template-columns: 34px clamp(180px, 18vw, 260px) 1fr auto; gap: 20px; align-items: center;
   padding: 14px; border-radius: 12px; cursor: pointer; transition: background .15s;

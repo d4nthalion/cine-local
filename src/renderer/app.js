@@ -2771,7 +2771,7 @@ function viewDetail(id) {
   const watchedAll = it.type === 'movie' ? !!prog(it.path)?.watched : it.episodes.every(e => epSeen(it, e));
 
   let body = '';
-  if (it.type === 'series') body += seasonSection(it);
+  if (it.type === 'series') body += seasonSection(it) + comingSection(m, it.episodes);
   if (m.cast?.length) {
     body += castHTML(m.cast);
   }
@@ -2798,6 +2798,7 @@ function viewDetail(id) {
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
+        ${it.type === 'series' ? comingLine(m, it.episodes) : ''}
         ${ratingLine(it)}
         ${lbLine(lbOf(it))}
         ${recLine(entryOf(it).key)}
@@ -2867,7 +2868,7 @@ function viewTitle(type, id) {
   const credit = type === 'movie'
     ? (m.directors?.length ? `<b>Dirección</b>${m.directors.map(d => known.has('p' + d.id) ? `<a class="credit-link" data-director="p${d.id}">${esc(d.name)}</a>` : esc(d.name)).join(', ')}` : '') + writersLine(m)
     : (m.creators ? `<b>Creada por</b>${esc(m.creators)}` : '') + (m.networks?.length ? `&nbsp;&nbsp;·&nbsp;&nbsp;<b>Cadena</b>${esc(m.networks.join(', '))}` : '');
-  let body = '';
+  let body = type === 'series' ? comingSection(m) : '';
   if (m.cast?.length) {
     body += castHTML(m.cast);
   }
@@ -2894,6 +2895,7 @@ function viewTitle(type, id) {
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
+        ${type === 'series' ? comingLine(m) : ''}
         ${ratingLine(e)}
         ${lbLine(lb)}
         ${recLine(e.key)}
@@ -2926,6 +2928,53 @@ function lbLine(lb) {
   if (!parts.length) return '';
   const url = lb.slug ? `https://letterboxd.com/film/${lb.slug}/` : null;
   return `<div class="lb-line" ${url ? `data-url="${esc(url)}" title="Abrir en Letterboxd"` : ''}><span class="lb-logo"><i></i><i></i><i></i></span>${parts.join('<i class="dot"></i>')}</div>`;
+}
+
+/**
+ * Episodios con fecha de hoy en adelante que no están en la biblioteca, por fecha: los de las temporadas que hay y los de
+ * la que viene. Una temporada anunciada sin episodios todavía va como uno solo (sin «episode»)
+ */
+function comingEpisodes(m, episodes = []) {
+  const today = isoDay(new Date()), have = new Set();
+  for (const e of episodes) for (let n = e.episode; n <= (e.episodeEnd || e.episode); n++) have.add(e.season + 'x' + n);
+  const out = [];
+  const add = (season, eps) => {
+    for (const [n, em] of Object.entries(eps || {})) if (em.airDate >= today && !have.has(season + 'x' + n)) out.push({ season, episode: +n, date: em.airDate, em });
+  };
+  for (const [s, x] of Object.entries(m?.seasons || {})) if (+s > 0) add(+s, x.episodes);
+  const c = m?.coming;
+  if (c && !m.seasons?.[c.season]) {
+    add(c.season, c.episodes);
+    if (!Object.keys(c.episodes || {}).length && c.airDate >= today) out.push({ season: c.season, date: c.airDate });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.season - b.season || a.episode - b.episode);
+}
+/** «hoy», «mañana» o «en 9 días» */
+function inDays(iso) {
+  const n = Math.round((parseDay(iso) - parseDay(isoDay(new Date()))) / 864e5);
+  return n <= 0 ? 'hoy' : n === 1 ? 'mañana' : `en ${n} días`;
+}
+/** «domingo, 3 de enero» (con el año si no es dentro de unos meses) */
+const airDay = iso => parseDay(iso).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', ...(parseDay(iso) - Date.now() > 300 * 864e5 && { year: 'numeric' }) });
+
+/** En la cabecera de la ficha: «Próximo episodio T1:E3 · domingo, 3 de enero · en 9 días» (o los que salgan ese día) */
+function comingLine(m, episodes) {
+  const all = comingEpisodes(m, episodes);
+  if (!all.length) return '';
+  const a = all[0], same = all.filter(x => x.date === a.date && x.season === a.season), z = same[same.length - 1];
+  const what = !a.episode ? `Temporada ${a.season}` : epLabel({ season: a.season, episode: a.episode, episodeEnd: z.episode !== a.episode ? z.episode : null });
+  const title = !a.episode ? 'Próxima temporada' : same.length > 1 ? 'Próximos episodios' : 'Próximo episodio';
+  return `<div class="next-air"><b>${title}</b><span>${what}</span><i class="dot"></i><span>${esc(airDay(a.date))}</span><i class="dot"></i><span class="when">${inDays(a.date)}</span></div>`;
+}
+
+/** Bajo los episodios: los que faltan por salir, con su fecha */
+function comingSection(m, episodes) {
+  const all = comingEpisodes(m, episodes).filter(x => x.episode);
+  if (!all.length) return '';
+  return `<h2 class="section-title">Próximos episodios</h2><div class="coming">${all.map(x => {
+    const name = x.em.name && !GENERIC_EPISODE.test(x.em.name.trim()) ? x.em.name : `Episodio ${x.episode}`;
+    return `<div class="coming-ep"><b>${epLabel(x)}</b><span class="t">${esc(name)}</span><span class="d">${esc(airDay(x.date))}</span><span class="when">${inDays(x.date)}</span></div>`;
+  }).join('')}</div>`;
 }
 
 function seasonSection(it) {

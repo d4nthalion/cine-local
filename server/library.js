@@ -70,6 +70,24 @@ function cleanLayouts(v) {
   return out;
 }
 
+/** Una ficha renovada no pierde las temporadas que TMDB no ha devuelto esta vez (un corte de red) */
+function keepSeasons(meta, prev, seasons) {
+  if (meta.seasons && prev?.seasons && prev.tmdbId === meta.tmdbId) {
+    for (const n of seasons) if (!meta.seasons[n] && prev.seasons[n]) meta.seasons[n] = prev.seasons[n];
+  }
+  return meta;
+}
+
+/** ¿Toca renovar la ficha de una serie? En emisión, dos veces al día; sin terminar, cada semana; terminada, no */
+function airingDue(e, now = Date.now()) {
+  const m = e?.meta;
+  if (!m?.seasons || e.failed || m.endYear || /^(Ended|Canceled)$/.test(m.status || '')) return false;
+  if (m.status === undefined) return true;   // fichas de antes de los próximos episodios
+  const from = new Date(now - 7 * 864e5).toISOString().slice(0, 10);
+  const live = !!m.coming || Object.values(m.seasons).some(s => Object.values(s.episodes || {}).some(x => x.airDate >= from));
+  return now - (e.at || 0) > (live ? 12 : 7 * 24) * 3600e3;
+}
+
 /** Ficha reducida para la lista (ver Library.view) */
 function slimMeta(m) {
   const out = {
@@ -173,6 +191,10 @@ class Library extends EventEmitter {
   }
 
   start() {
+    // series en emisión: cada hora se mira si alguna toca (ver airingDue)
+    this.airTimer = setInterval(() => this.refreshAiring(), 3600e3);
+    this.airTimer.unref?.();
+    setTimeout(() => this.refreshAiring(), 90e3).unref?.();
     this.restartWatcher();
     this.scan();
   }
@@ -1373,7 +1395,7 @@ class Library extends EventEmitter {
         // el emparejador nuevo da la misma película: vale la ficha que había
         prev.matcher = MATCHER_VERSION;
       } else {
-        const meta = it.type === 'movie' ? await api.movie(id) : await api.tv(id, it.seasons);
+        const meta = it.type === 'movie' ? await api.movie(id) : keepSeasons(await api.tv(id, it.seasons), prev?.lang === lang ? prev.meta : null, it.seasons);
         this.metadata.data[it.id] = { tmdbId: id, meta, at: Date.now(), lang, matcher: MATCHER_VERSION, manual: !!forcedId || !!prev?.manual, asked: it.type === 'series' ? it.seasons : undefined };
         for (const l of this.extraLangs()) await this.fetchLang(it, l);
       }
@@ -1400,14 +1422,36 @@ class Library extends EventEmitter {
     try {
       const api = this.tmdb(lang);
       const seasons = Object.keys(m.meta?.seasons || {}).map(Number);
-      const meta = it.type === 'movie' ? await api.movie(m.tmdbId) : await api.tv(m.tmdbId, seasons.length ? seasons : it.seasons);
       const st = this.langStore(lang);
+      const meta = it.type === 'movie' ? await api.movie(m.tmdbId) : keepSeasons(await api.tv(m.tmdbId, seasons.length ? seasons : it.seasons), st.data[it.id]?.meta, seasons);
       st.data[it.id] = { tmdbId: m.tmdbId, meta, at: Date.now() };
       st.save();
     } catch (e) {
       if (/no válida/.test(e.message)) throw e;
       console.warn(`Metadatos (${lang}):`, it.title, e.message);
     }
+  }
+
+  /** Las series sin terminar se vuelven a pedir a TMDB de vez en cuando: las fechas de los próximos episodios cambian */
+  async refreshAiring() {
+    const api = this.tmdb();
+    if (!api.enabled || this.fetching || this.airing) return 0;
+    this.airing = true;
+    let n = 0;
+    try {
+      for (const it of this.library.data.items.filter(i => i.type === 'series' && airingDue(this.metadata.data[i.id]))) {
+        if (this.fetching) break;   // se están pidiendo fichas: lo que falte, la próxima vez
+        const before = this.metadata.data[it.id];
+        await this.fetchItem(api, it);
+        if (this.metadata.data[it.id] !== before) n++;
+      }
+    } catch (e) {
+      console.warn('Series en emisión:', e.message);
+    } finally {
+      this.airing = false;
+      if (n) this.emit('library');
+    }
+    return n;
   }
 
   async fetchMissingMetadata(force = false) {

@@ -272,6 +272,21 @@ class TMDB {
         };
       } catch { /* temporada inexistente en TMDB */ }
     }
+    // la temporada que viene, si no está en disco: la del próximo episodio o la siguiente con fecha. Con un orden
+    // alternativo no: la numeración no es la de los archivos
+    let coming = null;
+    const from = new Date(Date.now() - 864e5).toISOString().slice(0, 10);   // desde ayer, por la zona horaria
+    const last = Math.max(0, ...seasons);
+    const next = group ? null : d.next_episode_to_air?.season_number
+      || (d.seasons || []).filter(s => s.season_number > last && s.air_date >= from).map(s => s.season_number).sort((a, b) => a - b)[0];
+    if (next && !seasonData[next]) {
+      const s = await this.get(`/tv/${id}/season/${next}`, { language: this.language }).catch(() => null);
+      const info = (d.seasons || []).find(x => x.season_number === next);
+      if (s || info) coming = {
+        season: next, name: s?.name || info?.name || '', airDate: s?.air_date || info?.air_date || null,
+        episodes: Object.fromEntries((s?.episodes || []).filter(e => e.air_date >= from).map(e => [e.episode_number, episode(e)]))
+      };
+    }
 
     return {
       tmdbId: d.id,
@@ -294,6 +309,8 @@ class TMDB {
       cast: castOf(d.credits),
       trailer: trailerOf(d.videos),
       recs: recsOf(d.recommendations),
+      status: d.status || '',
+      coming,
       seasons: seasonData
     };
   }
