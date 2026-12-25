@@ -25,6 +25,7 @@ import com.cinelocal.android.core.SkipSegments
 import com.cinelocal.android.core.SubClean
 import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.Settings
+import com.cinelocal.android.core.Versions
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.epMeta
 import com.cinelocal.android.ui.seriesState
@@ -203,12 +204,18 @@ class PlayerActivity : ComponentActivity() {
      * lo descargado y si se llega al PC.
      */
     private fun buildPlaylist(itemId: String, episodeId: String?): Int {
-        val t = repo.title(itemId) ?: return -1
+        val t = (repo.title(itemId) ?: return -1).let { t ->
+            // la versión pedida; si no, la que se dejó a medias o la de por defecto (sin conexión, una descargada)
+            val vs = t.item.versions
+            val asked = vs.firstOrNull { it.id == intent.getStringExtra(EXTRA_VERSION) }
+            val auto = Versions.current(t.item, repo.progress.value)
+            Versions.only(t, asked ?: auto?.takeIf { !repo.offline.value || isLocal(it.path) } ?: vs.firstOrNull { isLocal(it.path) } ?: auto)
+        }
         autoplay = repo.settings.value.autoplayNext
         if (t.isMovie) {
             isMovie = true
             autoplay = false
-            playlist = listOf(PlayItem(t.item.path, t.name, null, 0.0, t.item.subs, repo.segRequest(t, null)))
+            playlist = listOf(PlayItem(t.item.path, t.name, t.item.version, 0.0, t.item.subs, repo.segRequest(t, null)))
             paths = playlist.map { it.path }
             return 0
         }
@@ -489,17 +496,19 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_EPISODE = "episode"
         private const val EXTRA_FROM_START = "fromStart"
         private const val EXTRA_EXPLICIT = "explicit"
+        private const val EXTRA_VERSION = "version"
 
         /**
          * [explicit]: se tocó ese episodio en concreto (sin conexión y sin descargar, se avisa); si no
          * (Reproducir, Continuar…), sin conexión se reproduce el siguiente episodio descargado.
          */
-        fun intent(ctx: Context, itemId: String, episodeId: String?, fromStart: Boolean, explicit: Boolean = false) =
+        fun intent(ctx: Context, itemId: String, episodeId: String?, fromStart: Boolean, explicit: Boolean = false, version: String? = null) =
             Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_ITEM, itemId)
                 .putExtra(EXTRA_EPISODE, episodeId)
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_EXPLICIT, explicit)
+                .putExtra(EXTRA_VERSION, version)
     }
 }
 

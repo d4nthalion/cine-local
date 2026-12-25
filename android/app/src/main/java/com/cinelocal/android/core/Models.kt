@@ -36,7 +36,9 @@ data class LibraryItem(
     val seasons: List<Int> = emptyList(),
     val episodes: List<Episode> = emptyList(),
     val subs: List<SubFile> = emptyList(),
-    val tags: List<String> = emptyList()       // etiquetas propias de los administradores («VOSE», «4K»…)
+    val tags: List<String> = emptyList(),      // etiquetas propias de los administradores («VOSE», «4K»…)
+    val versions: List<MovieVersion> = emptyList(),   // varias versiones de la película, la de por defecto primero (Versions)
+    val version: String? = null                // el nombre de la versión elegida (Versions.only)
 ) {
     val isMovie get() = type == "movie"
 }
@@ -115,7 +117,8 @@ data class MetaEntry(
 
 /** Progreso por archivo, en segundos (mismo formato que progress.json del escritorio) */
 @Serializable
-data class Progress(val pos: Double = 0.0, val dur: Double = 0.0, val watched: Boolean = false, val at: Long = 0, val lb: Boolean = false)   // lb: marcada por Letterboxd
+data class Progress(val pos: Double = 0.0, val dur: Double = 0.0, val watched: Boolean = false, val at: Long = 0, val lb: Boolean = false,   // lb: marcada por Letterboxd
+    val v: String? = null, val own: Progress? = null)   // de otra versión de la película (ver Versions)
 
 /**
  * Título guardado en una lista propia (como src/main/lists.js): por su ficha de TMDB, así puede no estar en la

@@ -189,4 +189,4 @@ data class DlSummary(
 }
 
 /** Vídeos de un título: la película o todos los episodios */
-fun videoPaths(item: LibraryItem): List<String> = if (item.isMovie) listOf(item.path) else item.episodes.map { it.path }
+fun videoPaths(item: LibraryItem): List<String> = if (item.isMovie) (listOf(item.path) + item.versions.map { it.path }).distinct() else item.episodes.map { it.path }

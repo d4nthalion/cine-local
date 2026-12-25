@@ -350,6 +350,20 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 /* pistas de audio y subtítulos del archivo: la marcada es la que se pondrá al reproducir */
 .tracks { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: -12px 0 24px; }
 .tracks:empty { display: none; }
+/* versiones de una película (extendida, en color…): en la ficha y el diálogo para nombrarlas */
+.versions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -8px 0 22px; }
+.versions b { color: var(--text-3); font-weight: 500; font-size: 14px; margin-right: 4px; }
+.versions .chip small { margin-left: 8px; opacity: .7; font-size: 12px; }
+.modal-list.ver-edit { padding: 0 24px 12px; }
+.ver-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ver-def { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); white-space: nowrap; cursor: pointer; }
+.ver-def input { accent-color: var(--accent); }
+.ver-main { flex: 1; min-width: 0; }
+.ver-main .input { width: 100%; }
+.ver-main small { display: block; margin-top: 5px; color: var(--text-3); font-size: 12px; overflow-wrap: anywhere; }
+.ver-row .link-btn { white-space: nowrap; }
+.ver-help { color: var(--text-3); font-size: 13px; line-height: 1.5; margin: 14px 0 4px; }
+@media (max-width: 640px) { .ver-row { flex-wrap: wrap; } .ver-main { flex-basis: 100%; order: 3; } }
 .track-pick { display: inline-flex; align-items: center; gap: 8px; }
 .track-pick b { color: var(--text-3); font-weight: 500; font-size: 14px; }
 .track-select { font-size: 13px; max-width: 280px; }

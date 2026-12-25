@@ -18,6 +18,7 @@ import com.cinelocal.android.core.SegRequest
 import com.cinelocal.android.core.Settings
 import com.cinelocal.android.core.Title
 import com.cinelocal.android.core.UserState
+import com.cinelocal.android.core.Versions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -237,7 +238,7 @@ class Repository(private val context: Context) {
     /** Ruta del archivo → id del vídeo en el servidor (película o episodio) */
     private fun serverId(path: String): String? {
         for (it in library.value.items) {
-            if (it.isMovie) { if (it.path == path) return it.id } else it.episodes.firstOrNull { e -> e.path == path }?.let { e -> return e.id }
+            if (it.isMovie) { if (it.path == path) return it.id; it.versions.firstOrNull { v -> v.path == path }?.let { v -> return v.id } } else it.episodes.firstOrNull { e -> e.path == path }?.let { e -> return e.id }
         }
         return null
     }
@@ -279,9 +280,10 @@ class Repository(private val context: Context) {
         val lang = settings.value.metaLang
         library.set(LibraryData(r.items, now, r.error, r.links))
         metadata.set(r.items.associate { it.id to MetaEntry(r.meta[it.id]?.tmdbId, r.meta[it.id], lang, now, seasons = it.seasons) })
-        val local = progress.value
-        val newer = local.filter { (k, v) -> r.progress[k]?.let { v.at > it.at } ?: (v.at > lastSync) }
-        progress.set(r.progress + newer)
+        // archivo por archivo; lo de las películas con versiones se vuelve a calcular al final
+        val remote = Versions.raw(r.progress)
+        val newer = Versions.raw(progress.value).filter { (k, v) -> remote[k]?.let { v.at > it.at } ?: (v.at > lastSync) }
+        progress.set(r.items.fold(remote + newer) { all, it -> Versions.refresh(it, all) })
         // lo visto sin conexión (descargado) sube ahora
         for ((k, v) in newer) syncProgress(k, v, force = true)
         userState.update { it.copy(favorites = r.favorites, lists = r.lists, contHidden = r.contHidden) }
@@ -427,9 +429,12 @@ class Repository(private val context: Context) {
 
     fun progressOf(path: String): Progress? = progress.value[path]
 
+    /** La película con varias versiones a la que pertenece este archivo */
+    private fun versioned(path: String): LibraryItem? = library.value.items.firstOrNull { it.versions.any { v -> v.path == path } }
+
     /** Posición de inicio en segundos (como startOf() en main.js) */
     fun startOf(path: String, fromStart: Boolean): Double {
-        val pr = progress.value[path]
+        val pr = Versions.own(progress.value[path])
         if (fromStart || pr == null || pr.watched) return 0.0
         return if (pr.pos > 10 && pr.dur - pr.pos > 30) pr.pos else 0.0
     }
@@ -441,34 +446,38 @@ class Repository(private val context: Context) {
     private fun dropWatchedFromWatchlist(paths: Collection<String>) {
         if (paths.isEmpty()) return
         val set = paths.toSet()
-        val seen = titles.value.filter { it.isMovie && it.item.path in set }
+        val seen = titles.value.filter { t -> t.isMovie && (t.item.path in set || t.item.versions.any { v -> v.path in set }) }
         if (seen.isNotEmpty()) userState.update { it.copy(lists = Lists.withoutWatched(it.lists, seen)) }
     }
 
     fun saveProgress(path: String, pos: Double, dur: Double) {
         if (dur <= 0) return
-        val wasWatched = progress.value[path]?.watched == true
+        val film = versioned(path)
+        val wasWatched = Versions.own(progress.value[path])?.watched == true
         progress.update { all ->
-            val prev = all[path]
+            val prev = Versions.own(all[path])
             val watched = pos / dur >= 0.92 || (dur - pos < 120 && dur > 600)
-            all + (path to Progress(
+            val next = all + (path to Progress(
                 pos = if (watched) 0.0 else pos, dur = dur,
                 watched = watched || (prev?.watched == true && pos < 30),
                 at = System.currentTimeMillis()
             ))
+            film?.let { Versions.refresh(it, next) } ?: next
         }
-        progress.value[path]?.let {
+        Versions.own(progress.value[path])?.let {
             if (it.watched && !wasWatched) dropWatchedFromWatchlist(listOf(path))
             syncProgress(path, it, force = it.watched)
         }
     }
 
     fun markWatched(paths: List<String>, watched: Boolean) {
-        if (!watched) watchedSent.removeAll(paths.toSet())
+        // «no vista» es de la película entera: todas sus versiones (el servidor hace lo mismo)
+        val files = if (watched) paths else (paths + paths.flatMap { p -> versioned(p)?.versions.orEmpty().map { it.path } }).distinct()
+        if (!watched) watchedSent.removeAll(files.toSet())
         else dropWatchedFromWatchlist(paths.filter { progress.value[it]?.watched != true })
         progress.update { all ->
             if (watched) all + paths.associateWith { Progress(0.0, all[it]?.dur ?: 0.0, true, System.currentTimeMillis()) }
-            else all - paths.toSet()
+            else all - files.toSet()
         }
         if (settings.value.server) scope.launch(Dispatchers.IO) { runCatching { server().mark(paths, watched) } }
     }

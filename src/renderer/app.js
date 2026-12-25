@@ -108,7 +108,23 @@ function watchlistEntries() {
     .map(f => ({ f, it: f.tmdbId ? owned.get(f.tmdbId) || null : null }));
 }
 
-const byId = (id) => S.lib.items.find(i => i.id === id);
+const byId = (id) => S.lib.items.find(i => i.id === id) || S.lib.items.find(i => i.versions?.some(v => v.id === id));
+
+// Varias versiones de una película (extendida, en color…): un solo título con it.versions (server/library.js). En la
+// ficha se elige cuál; sin elegir, la que se dejó a medias o la de por defecto (la primera).
+const versionPick = {};   // id de la película → id de la versión elegida
+/** El progreso de una versión (en el de la película va el de la última vista: Library.progressView) */
+function versionProg(it, v) {
+  const p = prog(v.path);
+  return v.path === it.path && p?.v ? p.own : p;
+}
+/** La versión elegida de una película; sin versiones, ella misma */
+function versionOf(it) {
+  if (!it.versions) return it;
+  const p = prog(it.path);
+  return it.versions.find(v => v.id === versionPick[it.id])
+    || (p && !p.watched && p.pos > 30 && it.versions.find(v => v.id === (p.v || it.id))) || it.versions[0];
+}
 
 // La biblioteca llega «ligera» (carátula, título, año, duración, géneros…); la ficha completa (sinopsis, reparto,
 // episodios…) se pide al abrir el título y se guarda aquí, para no perderla cuando la biblioteca se vuelve a recibir.
@@ -404,9 +420,11 @@ function downloadLink(id, size, cls) {
   return `<a class="${cls} dl-file" href="/api/media/${encodeURIComponent(id)}/file?dl=1" download title="${title}" aria-label="${title}">${I.download}</a>`;
 }
 
-function playButtonFor(it) {
+/** detail: en la ficha, el de la versión elegida */
+function playButtonFor(it, detail = false) {
   if (it.type === 'movie') {
-    const p = prog(it.path);
+    const v = detail && it.versions ? versionOf(it) : null;
+    const p = v ? versionProg(it, v) : prog(it.path);
     if (p && !p.watched && p.pos > 30)
       return `<button class="btn btn-primary" data-play="${it.id}">${I.play}<span class="btn-progress">Continuar<small>${fmtLeft(p.dur - p.pos)}</small></span></button>`;
     return `<button class="btn btn-primary" data-play="${it.id}">${I.play}Reproducir</button>`;
@@ -2077,7 +2095,7 @@ const ACCESS_KIND = {
   'list-create': 'Lista creada', 'list-rename': 'Lista renombrada', 'list-update': 'Lista editada', 'list-delete': 'Lista borrada', 'list-add': 'Añadido a una lista', 'list-remove': 'Quitado de una lista', 'rec-send': 'Recomendación', 'list-share': 'Lista compartida', 'shared-edit': 'Cambio en una lista compartida', 'shared-leave': 'Lista compartida quitada',
   'collection-create': 'Colección creada', 'collection-update': 'Colección cambiada', 'collection-delete': 'Colección borrada',
   'request-create': 'Petición', 'request-cancel': 'Petición cancelada', 'request-resolve': 'Petición resuelta', 'request-remove': 'Petición borrada',
-  settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', poster: 'Carátula cambiada', tags: 'Etiquetas',
+  settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', versions: 'Versiones', poster: 'Carátula cambiada', tags: 'Etiquetas',
   'download-download': 'Descarga en aMule', 'download-cancel': 'Descarga cancelada', 'download-place': 'Descarga colocada', 'download-dismiss': 'Descarga quitada',
   'tv-link': 'Tele vinculada', 'tv-update': 'Actualización de la tele',
   'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', 'wrapped-adjust': 'Qué cuenta en el Wrapped', profile: 'Perfil', error: 'Error', 'client-error': 'Error en la app'
@@ -2654,13 +2672,14 @@ const usableSub = x => !WEB || x.text || x.image;
 
 function tracksHTML(it) {
   if (it.type !== 'movie') return '';
-  const t = tracksOf[it.id] || (tracksOf[it.id] = { info: null, pick: {} });
+  const vid = versionOf(it).id;   // las del archivo de la versión elegida
+  const t = tracksOf[vid] || (tracksOf[vid] = { info: null, pick: {} });
   if (t.info === null && !t.loading) {
     t.loading = true;
-    window.api.mediaInfo(it.id).then(i => { t.info = i?.audio ? i : false; }, () => { t.info = false; })
-      .finally(() => { t.loading = false; const el = $(`.tracks[data-id="${it.id}"]`); if (el) el.outerHTML = tracksHTML(it); });
+    window.api.mediaInfo(vid).then(i => { t.info = i?.audio ? i : false; }, () => { t.info = false; })
+      .finally(() => { t.loading = false; const el = $(`.tracks[data-id="${vid}"]`); if (el) el.outerHTML = tracksHTML(it); });
   }
-  if (!t.info || (!t.info.audio.length && !t.info.subs.length)) return `<div class="tracks" data-id="${it.id}"></div>`;
+  if (!t.info || (!t.info.audio.length && !t.info.subs.length)) return `<div class="tracks" data-id="${vid}"></div>`;
   const auto = autoTracks(t.info, t.pick.audio);
   const cur = { audio: t.pick.audio ?? auto.audio, sub: t.pick.sub ?? auto.sub };
   // el nombre de la pista suele repetir el idioma («Spanish (Spain)»): de él sólo se saca lo que añade algo
@@ -2678,12 +2697,12 @@ function tracksHTML(it) {
     return list.map((x, i) => label.filter(l => l === label[i]).length > 1 && x.title ? `${label[i]} (${x.title})` : label[i]);
   };
   const aLabels = labels(t.info.audio, 'Pista'), sLabels = labels(t.info.subs, 'Subtítulos');
-  const pick = (title, items, kind) => `<label class="track-pick"><b>${title}</b><select class="select track-select" data-track="${kind}" data-id="${it.id}">${items.map(x => `<option value="${esc(x.v)}"${x.on ? ' selected' : ''}${x.off ? ' disabled' : ''}>${esc(x.label)}</option>`).join('')}</select></label>`;
+  const pick = (title, items, kind) => `<label class="track-pick"><b>${title}</b><select class="select track-select" data-track="${kind}" data-id="${vid}">${items.map(x => `<option value="${esc(x.v)}"${x.on ? ' selected' : ''}${x.off ? ' disabled' : ''}>${esc(x.label)}</option>`).join('')}</select></label>`;
   const audio = t.info.audio.map((x, i) => ({ v: i, label: aLabels[i], on: cur.audio === i }));
   const subs = [{ v: 'off', label: 'Desactivados', on: cur.sub === 'off' }].concat(t.info.subs.map((x, i) => ({
     v: x.key, label: sLabels[i] + (usableSub(x) ? '' : ' (no se puede ver en el navegador)'), on: cur.sub === x.key, off: !usableSub(x)
   })));
-  return `<div class="tracks" data-id="${it.id}">${t.info.audio.length ? pick('Audio', audio, 'audio') : ''}${pick('Subtítulos', subs, 'sub')}</div>`;
+  return `<div class="tracks" data-id="${vid}">${t.info.audio.length ? pick('Audio', audio, 'audio') : ''}${pick('Subtítulos', subs, 'sub')}</div>`;
 }
 
 function pickTrack(id, kind, v) {
@@ -2692,6 +2711,40 @@ function pickTrack(id, kind, v) {
   t.pick[kind] = kind === 'audio' ? +v : v;
   const it = byId(id), el = $(`.tracks[data-id="${id}"]`);
   if (it && el) el.outerHTML = tracksHTML(it);
+}
+
+/** Elegir versión en la ficha: cambian el botón de reproducir, las pistas y la descarga */
+function versionsHTML(it) {
+  if (!it.versions) return '';
+  const cur = versionOf(it).id;
+  return `<div class="versions" role="group" aria-label="Versión"><b>Versión</b>${it.versions.map(v => {
+    const p = versionProg(it, v);
+    const st = p?.watched ? 'Vista' : p?.pos > 30 ? fmtLeft(p.dur - p.pos) : '';
+    return `<button class="chip ${v.id === cur ? 'on' : ''}" aria-pressed="${v.id === cur}" data-action="version" data-id="${it.id}" data-version="${v.id}" title="${esc(v.fileName)}">${esc(v.label)}${st ? `<small>${esc(st)}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+
+/** Nombre de cada versión, cuál se reproduce por defecto y corregir la ficha de una que no lo es */
+function editVersions(id) {
+  const it = byId(id);
+  if (!it?.versions) return;
+  const m = modal(`<div class="modal-head"><h2>Versiones</h2><p>${esc(T(it))}</p></div>
+    <div class="modal-list ver-edit">${it.versions.map((v, i) => `<div class="ver-row">
+      <label class="ver-def" title="La que se reproduce si no se elige otra"><input type="radio" name="verDef" value="${v.id}" ${i ? '' : 'checked'}><span>Por defecto</span></label>
+      <div class="ver-main"><input class="input" data-ver="${v.id}" maxlength="40" value="${v.named ? esc(v.label) : ''}" placeholder="${esc(v.label)}" aria-label="Nombre de la versión">
+        <small>${esc(v.fileName)} · ${fmtSize(v.size)}</small></div>
+      <button class="link-btn" data-ver-fix="${v.id}">No es esta película</button></div>`).join('')}
+      <p class="ver-help">Los archivos con la misma ficha de TMDB salen juntos. Para añadir otro que haya quedado suelto, corrige su coincidencia y elige esta película. Sin nombre, se usa el que dice el archivo.</p></div>
+    <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-action="close-modal">Cancelar</button>
+      <button class="btn btn-primary btn-sm" id="verSave">Guardar</button></div>`);
+  m.addEventListener('click', e => { const b = e.target.closest('[data-ver-fix]'); if (b) identify(b.dataset.verFix); });
+  $('#verSave', m).addEventListener('click', async () => {
+    try {
+      await window.api.setVersions(it.id, { labels: Object.fromEntries($$('[data-ver]', m).map(x => [x.dataset.ver, x.value])), def: $('[name=verDef]:checked', m).value });
+      closeModal();
+      toast('Versiones guardadas', 'ok');
+    } catch (e) { toast(errText(e), 'error'); }
+  });
 }
 
 /** Las pistas elegidas en la ficha, para el reproductor (sólo si se ha tocado algo) */
@@ -2710,8 +2763,9 @@ function viewDetail(id) {
   const credit = it.type === 'movie' ? (directorsOf(it).length ? `<b>Dirección</b>${directorsOf(it).map(d => `<a class="credit-link" data-director="${esc(dirKey(d))}">${esc(d.name)}</a>`).join(', ')}` : '') + writersLine(m)
     : (m.creators ? `<b>Creada por</b>${esc(m.creators)}` : '') + (m.networks?.length ? `&nbsp;&nbsp;·&nbsp;&nbsp;<b>Cadena</b>${esc(m.networks.join(', '))}` : '');
   let restart = '';
+  const ver = it.type === 'movie' ? versionOf(it) : it;
   if (it.type === 'movie') {
-    const p = prog(it.path);
+    const p = it.versions ? versionProg(it, ver) : prog(it.path);
     if (p && !p.watched && p.pos > 30) restart = `<button class="round-btn" title="Desde el principio" data-play="${it.id}" data-from-start="1">${I.restart}</button>`;
   }
   const watchedAll = it.type === 'movie' ? !!prog(it.path)?.watched : it.episodes.every(e => epSeen(it, e));
@@ -2723,7 +2777,8 @@ function viewDetail(id) {
   }
   body += `<h2 class="section-title">Información</h2><div class="file-info">
     ${m.originalTitle && m.originalTitle !== m.title ? `<b>Título original</b><span>${esc(m.originalTitle)}</span>` : ''}
-    ${it.type === 'movie' ? `<b>Archivo</b><span>${esc(it.path)}</span><b>Tamaño</b><span>${fmtSize(it.size)}</span>`
+    ${it.versions ? it.versions.map(v => `<b>${esc(v.label)}</b><span>${esc(v.path)} · ${fmtSize(v.size)}</span>`).join('')
+      : it.type === 'movie' ? `<b>Archivo</b><span>${esc(it.path)}</span><b>Tamaño</b><span>${fmtSize(it.size)}</span>`
       : `<b>Carpeta</b><span>${esc(it.path)}</span><b>Tamaño</b><span>${fmtSize(it.episodes.reduce((a, e) => a + e.size, 0))}</span>`}
     <b>Metadatos</b><span>${it.meta ? `TMDB #${m.tmdbId}${canFix(it) ? ` · <button class="link-btn" data-action="identify" data-id="${it.id}">Corregir coincidencia</button>` : ''}`
       : `${it.metaFailed ? 'No se encontró en TMDB' : 'Sin metadatos'}${canFix(it) ? ` · <button class="link-btn" data-action="identify" data-id="${it.id}">Identificar manualmente</button>` : ''}`}</span>
@@ -2746,24 +2801,26 @@ function viewDetail(id) {
         ${ratingLine(it)}
         ${lbLine(lbOf(it))}
         ${recLine(entryOf(it).key)}
+        ${versionsHTML(it)}
         ${tracksHTML(it)}
         <div class="actions">
-          ${playButtonFor(it)}
+          ${playButtonFor(it, true)}
           ${restart}
           <button class="round-btn ${wl ? 'on' : ''}" title="${wl ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist'}" data-action="wl-toggle" data-id="${it.id}">${wl ? I.bookmarkOn : I.bookmark}</button>
           <button class="round-btn ${saved ? 'on' : ''}" title="Guardar en una lista" data-action="lists-pick" data-id="${it.id}">${saved ? I.check : I.plus}</button>
           ${socialOn() ? `<button class="round-btn" title="Recomendar" data-action="recommend" data-id="${it.id}">${I.send}</button>` : ''}
-          ${it.type === 'movie' ? downloadLink(it.id, it.size, 'round-btn') : ''}
+          ${it.type === 'movie' ? downloadLink(ver.id, ver.size, 'round-btn') : ''}
           ${m.trailer ? `<button class="round-btn" title="Ver tráiler" data-action="trailer" data-url="${esc(m.trailer)}">${I.yt}</button>` : ''}
           <div class="menu-wrap">
             <button class="round-btn" title="Más opciones" data-action="menu">${I.more}</button>
             <div class="menu hidden" id="detailMenu">
               <button data-action="mark-all" data-id="${it.id}" data-watched="${watchedAll ? 0 : 1}">${watchedAll ? I.restart : I.eye}${watchedAll ? 'Marcar como no visto' : 'Marcar como visto'}</button>
               ${canFix(it) ? `<button data-action="identify" data-id="${it.id}">${I.tag}Corregir coincidencia</button>` : ''}
+              ${canFix(it) && it.versions ? `<button data-action="versions" data-id="${it.id}">${I.tag}Versiones…</button>` : ''}
               ${canFix(it) ? `<button data-action="poster" data-id="${it.id}">${I.image}Cambiar carátula</button>` : ''}
               ${canManage() ? `<button data-action="tags" data-id="${it.id}">${I.tag}Etiquetas</button>` : ''}
               ${emuleOn() ? `<button ${emuleFindAttrs(T(it), m.originalTitle, m.tmdbId && { tmdb: m.tmdbId, type: it.type, title: T(it), year: m.year })}>${I.download}Buscar en aMule</button>` : ''}
-              ${WEB ? '' : `<button data-action="reveal" data-path="${esc(it.type === 'movie' ? it.path : it.episodes[0].path)}">${I.folder}Abrir ubicación</button>`}
+              ${WEB ? '' : `<button data-action="reveal" data-path="${esc(it.type === 'movie' ? ver.path : it.episodes[0].path)}">${I.folder}Abrir ubicación</button>`}
             </div>
           </div>
         </div>
@@ -4134,8 +4191,11 @@ function onScroll() {
 
 // ---------------------------------------------------------------- acciones
 async function play(itemId, episodeId, fromStart) {
-  const tracks = episodeId ? null : tracksFor(itemId);
-  const r = await window.api.play({ itemId, episodeId, fromStart: !!fromStart, ...(tracks && { tracks }) });
+  // la versión elegida en la ficha sólo cuenta desde ella (en una carátula, la que se dejó a medias o la de por defecto)
+  const it = byId(itemId), here = S.route.name === 'detail' && byId(S.route.id) === it;
+  const versionId = here && it?.versions ? versionOf(it).id : undefined;
+  const tracks = episodeId ? null : tracksFor(versionId || itemId);
+  const r = await window.api.play({ itemId, episodeId, fromStart: !!fromStart, ...(versionId && { versionId }), ...(tracks && { tracks }) });
   if (!r.ok) {
     if (r.error === 'mpv-missing') mpvHelp();
     else toast(r.error, 'error');
@@ -4181,7 +4241,8 @@ function mpvHelp() {
 async function identify(id) {
   const it = byId(id);
   if (!it) return;
-  const m = modal(`<div class="modal-head"><h2>Corregir coincidencia</h2><p>${esc(it.type === 'movie' ? it.fileName : it.path)}</p></div>
+  const file = it.versions?.find(v => v.id === id) || it;
+  const m = modal(`<div class="modal-head"><h2>Corregir coincidencia</h2><p>${esc(it.type === 'movie' ? file.fileName : it.path)}</p></div>
     <form class="modal-search" id="idForm">
       <input class="input" name="q" value="${esc(it.title)}" placeholder="Título">
       <input class="input year" name="y" value="${esc(it.year || '')}" placeholder="Año">
@@ -4211,7 +4272,7 @@ async function identify(id) {
     const r = e.target.closest('[data-tmdb]');
     if (!r) return;
     list.innerHTML = '<p style="color:var(--text-3);padding:12px">Descargando metadatos…</p>';
-    fullMeta.delete(id);
+    fullMeta.delete(it.id);
     await window.api.identify({ itemId: id, tmdbId: +r.dataset.tmdb });
     closeModal();
     toast('Metadatos actualizados', 'ok');
@@ -4684,7 +4745,10 @@ document.addEventListener('click', async (e) => {
     }
     else if (a === 'trailer') window.api.openExternal(action.dataset.url);
     else if (a === 'menu') $('#detailMenu').classList.toggle('hidden');
-    else if (a === 'identify') { $('#detailMenu')?.classList.add('hidden'); identify(action.dataset.id); }
+    // con varias versiones, se elige a cuál se le corrige
+    else if (a === 'identify') { $('#detailMenu')?.classList.add('hidden'); if (byId(action.dataset.id)?.versions) editVersions(action.dataset.id); else identify(action.dataset.id); }
+    else if (a === 'versions') { $('#detailMenu')?.classList.add('hidden'); editVersions(action.dataset.id); }
+    else if (a === 'version') { versionPick[action.dataset.id] = action.dataset.version; render(true); }
     else if (a === 'poster') { $('#detailMenu')?.classList.add('hidden'); pickPoster(action.dataset.id); }
     else if (a === 'tags') { $('#detailMenu')?.classList.add('hidden'); editTags(action.dataset.id); }
     else if (a === 'reveal') window.api.showInFolder(action.dataset.path);

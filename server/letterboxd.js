@@ -86,8 +86,8 @@ class LetterboxdUsers extends EventEmitter {
     const seen = new Set(svc.snapshot().films.filter(f => f.watched && f.tmdbId).map(f => f.tmdbId));
     if (!seen.size) return 0;
     const done = new Set(svc.store.data.marked || []);
-    const prog = this.library.user(userName).data.progress;
-    const paths = this.library.library.data.items
+    const prog = this.library.progressView(userName);
+    const paths = this.library.titles(userName)
       .filter(it => it.type === 'movie' && seen.has(this.library.metaOf(it.id)?.tmdbId) && !prog[it.path] && !done.has(it.path))
       .map(it => it.path);
     if (!paths.length) return 0;

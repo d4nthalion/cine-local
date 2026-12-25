@@ -100,6 +100,7 @@ import com.cinelocal.android.core.LbEntry
 import com.cinelocal.android.core.Letterboxd
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.Title
+import com.cinelocal.android.core.Versions
 import com.cinelocal.android.data.Tmdb
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.SeriesMode
@@ -131,6 +132,7 @@ import com.cinelocal.android.ui.components.AppMenuItem
 import com.cinelocal.android.ui.components.Artwork
 import com.cinelocal.android.ui.components.EmptyState
 import com.cinelocal.android.ui.components.LbDots
+import com.cinelocal.android.ui.components.PillChip
 import com.cinelocal.android.ui.components.PlayRing
 import com.cinelocal.android.ui.components.PrimaryButton
 import com.cinelocal.android.ui.components.ProgressBar
@@ -196,7 +198,11 @@ fun DetailScreen(id: String, nav: Nav) {
     }
     var season by rememberSaveable(id) { mutableStateOf(st?.ep?.season ?: t.item.seasons.firstOrNull() ?: 1) }
     val canPlayFromStart = t.isMovie || t.item.episodes.isNotEmpty()
-    val playFromStart = { nav.play(t.id, st?.ep?.id, fromStart = true) }
+    // con varias versiones, la elegida: de ella son el botón, su progreso y la descarga
+    var versionId by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val version = t.item.versions.firstOrNull { it.id == versionId } ?: Versions.current(t.item, progress)
+    val tv = remember(t, version) { Versions.only(t, version) }
+    val playFromStart = { nav.play(t.id, st?.ep?.id, fromStart = true, version = version?.id) }
 
     val dla = rememberDlActions()
 
@@ -230,13 +236,16 @@ fun DetailScreen(id: String, nav: Nav) {
                     lbOf(t, lbById)?.let { LbLine(it, nav) }
 
                     if (t.isMovie) {
-                        PlayButtons(t, progress, st, nav)
+                        if (t.item.versions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            t.item.versions.forEach { v -> PillChip(v.label, v.id == version?.id) { versionId = v.id } }
+                        }
+                        PlayButtons(tv, progress, st, nav, version = version?.id)
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWl) { repo.toggleWatchlist(t) }
                             ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Lista", on = inLists) { showLists = true }
                             ActionIcon(Icons.Rounded.Check, "Vista", on = watched) { repo.markWatched(listOf(t.item.path), !watched) }
                             ActionIcon(Icons.Rounded.Replay, "Desde 0") { playFromStart() }
-                            DownloadAction(t, dlIndex, dla)
+                            DownloadAction(tv, dlIndex, dla)
                         }
                     } else {
                         // serie: el botón y, al lado, watchlist y lista (sin rótulo)
@@ -341,7 +350,8 @@ fun DetailScreen(id: String, nav: Nav) {
         }
     }
 
-    if (identifying) IdentifyDialog(t) { identifying = false }
+    // con versiones, se corrige la elegida (la otra se queda como está)
+    if (identifying) IdentifyDialog(version?.let { tv.copy(item = tv.item.copy(id = it.id)) } ?: t) { identifying = false }
     if (collecting) CollectionPickSheet(t) { collecting = false }
     if (tagging) TagsDialog(t.id, t.item.tags) { tagging = false }
 }
@@ -456,12 +466,12 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
 }
 
 @Composable
-private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav, bar: Boolean = true) {
+private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav, bar: Boolean = true, version: String? = null) {
     if (t.isMovie) {
-        val p = progress[t.item.path]
+        val p = if (version != null) Versions.own(progress[t.item.path]) else progress[t.item.path]
         val resume = p != null && !p.watched && p.pos > 30
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PrimaryButton(if (resume) "Continuar · " + fmtLeft(p!!.dur - p.pos).replaceFirstChar { it.lowercase() } else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id) }
+            PrimaryButton(if (resume) "Continuar · " + fmtLeft(p!!.dur - p.pos).replaceFirstChar { it.lowercase() } else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id, version = version) }
             if (resume && bar) ProgressLine(fraction(p))
         }
     } else if (st != null) {
@@ -480,7 +490,7 @@ private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesSta
 /** Descargar la película al móvil: un botón redondo más (el anillo con el progreso mientras baja; con algo descargado, menú) */
 @Composable
 private fun DownloadAction(t: Title, index: DownloadIndex, a: DlActions) {
-    val target = remember(t) { DlTarget(t, null, "«${t.name}»") }
+    val target = remember(t) { DlTarget(t, null, "«${t.name}»" + (t.item.version?.let { " ($it)" } ?: "")) }
     val s = DlSummary.of(target.paths, index)
     var menu by remember { mutableStateOf(false) }
     Box {

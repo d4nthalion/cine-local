@@ -715,6 +715,11 @@ ipcMain.handle('meta:setTags', async (_e, { id, tags }) => {
   send('library:updated', await remoteFetch());
   return it;
 });
+ipcMain.handle('meta:setVersions', async (_e, { id, labels, def }) => {
+  const it = await api().post(`/api/item/${encodeURIComponent(id)}/versions`, { labels, def });
+  send('library:updated', await remoteFetch());
+  return it;
+});
 ipcMain.handle('meta:identify', async (_e, { itemId, tmdbId }) => {
   const it = await api().post('/api/meta/identify', { itemId, tmdbId });
   send('library:updated', await remoteFetch());
@@ -723,13 +728,13 @@ ipcMain.handle('meta:identify', async (_e, { itemId, tmdbId }) => {
 
 // pistas de audio y subtítulos del archivo, para la ficha (sin CineLocal Server no hay: falla y no salen)
 ipcMain.handle('media:info', (_e, id) => api().get('/api/media/' + encodeURIComponent(id) + '/info'));
-ipcMain.handle('play', async (_e, { itemId, episodeId, fromStart, tracks }) => {
+ipcMain.handle('play', async (_e, { itemId, episodeId, fromStart, versionId, tracks }) => {
   const it = view().items.find(i => i.id === itemId);
   if (!it) throw new Error('Elemento no encontrado');
   const mpv = findMpv(settings.data.mpvPath, process.resourcesPath);
   if (!mpv) return { ok: false, error: 'mpv-missing' };
   let playlist;
-  try { playlist = await remotePlaylist(it, { itemId, episodeId, fromStart }); }
+  try { playlist = await remotePlaylist(it, { itemId, episodeId, fromStart, versionId }); }
   catch (e) { return { ok: false, error: e.message }; }
   if (tracks && playlist[0]) playlist[0].tracks = tracks;
   const uiDir = playerUiDir();

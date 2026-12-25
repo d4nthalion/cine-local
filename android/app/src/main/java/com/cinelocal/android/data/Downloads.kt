@@ -104,7 +104,7 @@ class DownloadManager(
     fun plan(t: Title, episodes: List<Episode>?, what: String): Plan {
         val idx = index.value
         val all = if (t.isMovie || episodes == null) listOf(
-            DlFile(t.item.path, t.id, null, t.name, null, t.item.size, t.item.subs.map { it.path })
+            DlFile(t.item.path, t.id, null, t.name, t.item.version, t.item.size, t.item.subs.map { it.path })
         ) else episodes.map { e ->
             val name = t.meta?.seasons?.get(e.season)?.episodes?.get(e.episode).title
             DlFile(e.path, t.id, e.id, t.name, e.label + (name?.let { " · $it" } ?: ""), e.size, e.subs.map { it.path })

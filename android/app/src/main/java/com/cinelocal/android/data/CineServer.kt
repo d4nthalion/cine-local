@@ -3,6 +3,7 @@ package com.cinelocal.android.data
 import com.cinelocal.android.core.Episode
 import com.cinelocal.android.core.LibraryItem
 import com.cinelocal.android.core.Meta
+import com.cinelocal.android.core.MovieVersion
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.ListEntry
@@ -48,12 +49,17 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val url: String? = null, val subs: List<Sub> = emptyList()
     )
 
+    @Serializable data class Ver(
+        val id: String, val path: String, val fileName: String = "", val label: String = "", val size: Long = 0,
+        val url: String? = null, val subs: List<Sub> = emptyList()
+    )
+
     @Serializable data class Item(
         val id: String, val type: String, val path: String, val title: String, val year: Int? = null,
         val fileName: String? = null, val size: Long = 0, val added: Double = 0.0,
         val seasons: List<Int> = emptyList(), val episodes: List<Ep> = emptyList(),
         val meta: JsonObject? = null, val url: String? = null, val subs: List<Sub> = emptyList(),
-        val tags: List<String> = emptyList(), val poster: String? = null
+        val tags: List<String> = emptyList(), val poster: String? = null, val versions: List<Ver> = emptyList()
     )
 
     @Serializable data class View(
@@ -163,6 +169,10 @@ class CineServer(url: String, private val token: String = "", private val http: 
             LibraryItem(
                 id = it.id, type = it.type, path = it.path, title = it.title, year = it.year, fileName = it.fileName,
                 size = it.size, added = it.added.toLong(), seasons = it.seasons, subs = subs(it.subs), tags = it.tags,
+                versions = it.versions.map { v ->
+                    v.url?.let { u -> links[v.path] = abs(u) }
+                    MovieVersion(v.id, v.path, v.fileName, v.label, v.size, subs(v.subs))
+                },
                 episodes = it.episodes.map { e ->
                     e.url?.let { u -> links[e.path] = abs(u) }
                     Episode(e.id, e.path, e.fileName, e.size, e.added.toLong(), e.season, e.episode, e.episodeEnd, e.guessed, subs(e.subs))

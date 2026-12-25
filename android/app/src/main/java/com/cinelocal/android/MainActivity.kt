@@ -198,8 +198,8 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     /** Toque en la barra de abajo: vuelve a la sección si está debajo en la pila; si no, cambia de pestaña */
     fun section(route: String) { if (nav.currentDestination?.route == route || !nav.popBackStack(route, false)) tab(route) }
     /** [explicit]: se tocó ese episodio en concreto (ver [PlayerActivity.intent]) */
-    fun play(itemId: String, episodeId: String? = null, fromStart: Boolean = false, explicit: Boolean = false) =
-        ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit))
+    fun play(itemId: String, episodeId: String? = null, fromStart: Boolean = false, explicit: Boolean = false, version: String? = null) =
+        ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit, version))
 }
 
 private fun tabsFor(more: Int) = listOf(

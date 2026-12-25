@@ -117,6 +117,8 @@ class LocalServer extends EventEmitter {
     route('POST', '/api/item/:id/poster', ({ p, b }) => lib().setPoster(p.id, b.poster || null));
     route('POST', '/api/item/:id/tags', ({ p, b }) => lib().setTags(p.id, b.tags));
 
+    route('POST', '/api/item/:id/versions', ({ p, b }) => lib().setVersions(p.id, b));
+
     // lista de reproducción con las rutas de los archivos (y los subtítulos externos de las películas)
     route('POST', '/api/play', ({ b }) => {
       const playlist = lib().playlist(USER, b);
@@ -126,7 +128,7 @@ class LocalServer extends EventEmitter {
       for (const e of playlist) {
         const f = lib().file(e.id);
         e.url = f.path;
-        e.subs = f.episode ? [] : findExternalSubs(this.rootOf(f.path), lib().item(f.item.id));
+        e.subs = f.episode ? [] : findExternalSubs(this.rootOf(f.path), { ...lib().item(f.item.id), path: f.path });
       }
       const s = lib().publicSettings(true, USER);
       return { ok: true, playlist, prefs: { audioLang: s.audioLang, subLang: s.subLang, subMode: s.subMode, autoplayNext: s.autoplayNext } };

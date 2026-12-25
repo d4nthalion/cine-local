@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { stripEdition, startsWithEdition, norm } = require('./versions');
 
 const VIDEO_EXT = new Set([
   '.mkv', '.mp4', '.avi', '.m4v', '.mov', '.wmv', '.ts', '.m2ts', '.mts',
@@ -25,7 +26,7 @@ const JUNK = [
   'aac', 'ac3', 'eac3', 'dts', 'dts-hd', 'truehd', 'atmos', 'ddp', 'dd5', 'flac', 'mp3', '5.1', '7.1', '2.0',
   'castellano', 'español', 'espanol', 'spanish', 'latino', 'english', 'ingles', 'inglés', 'vose', 'vos', 'subs',
   'multi', 'dual', 'dual audio', 'multisub', 'subbed', 'dubbed',
-  'proper', 'repack', 'extended', 'unrated', 'directors cut', "director's cut", 'remastered', 'imax',
+  'proper', 'repack', 'extended', 'extendida', 'versión extendida', 'version extendida', 'montaje del director', 'theatrical', 'unrated', 'directors cut', "director's cut", 'remastered', 'imax',
   'internal', 'limited', 'complete', 'completa', 'temporada', 'season', 'amzn', 'nf', 'hmax', 'dsnp', 'atvp'
 ];
 const JUNK_RE = new RegExp(
@@ -67,7 +68,7 @@ function parseName(raw) {
       // sólo es un año si detrás no queda más título ("2001 A Space Odyssey" no es del 2001)
       const rest = s.slice(r.index + r[0].length).trim();
       const restClean = rest.replace(/^[-–\s]+/, '');
-      if (!restClean || JUNK_RE.test(' ' + restClean.split(' ')[0] + ' ') || /^[\[(]/.test(restClean)) last = r;
+      if (!restClean || JUNK_RE.test(' ' + restClean.split(' ')[0] + ' ') || /^[\[(]/.test(restClean) || startsWithEdition(restClean)) last = r;
     }
     if (last) {
       year = parseInt(last[1], 10);
@@ -248,7 +249,7 @@ function scanCategories(root, entries, layout, options, items) {
       if (x.isFile()) { if (isVideo(x.name) && !SKIP_FILES.test(x.name)) items.push(movieItem(p)); continue; }
       if (!x.isDirectory() || SKIP_DIRS.test(x.name) || ignore.has(norm(x.name))) continue;
       if (looksLikeSeries(p)) { const s = scanSeries(p, x.name, options); if (s) items.push(s); }
-      else { const files = walkVideos(p); for (const f of files) items.push(movieItem(f, folderMovie && files.length === 1 ? p : null)); }
+      else items.push(...folderMovies(p, folderMovie));
     }
   }
 }
@@ -269,8 +270,7 @@ function scanMovies(dir, items, folderMovie = true) {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (SKIP_DIRS.test(e.name)) continue;
-      const files = walkVideos(full);
-      for (const f of files) items.push(movieItem(f, folderMovie && files.length === 1 ? full : null));
+      items.push(...folderMovies(full, folderMovie));
     } else if (e.isFile() && isVideo(e.name) && !SKIP_FILES.test(e.name)) {
       items.push(movieItem(full));
     }
@@ -296,9 +296,25 @@ function categoryDir(root, kind) {
   catch { return null; }
 }
 
-function movieItem(file, folder = null) {
+/**
+ * Las películas de una carpeta: con un solo vídeo, el título sale de la carpeta. Con varios, también el de los que son
+ * versiones de la misma («Qué bello es vivir (1946)/En color.mkv»): la carpeta lleva el año y el archivo se llama igual
+ * o sólo dice qué versión es. En las demás (una saga, una carpeta de género), cada uno el suyo.
+ */
+function folderMovies(dir, folderMovie = true) {
+  const files = walkVideos(dir);
+  if (!folderMovie) return files.map(f => movieItem(f));
+  if (files.length === 1) return [movieItem(files[0], dir)];
+  const own = parseName(path.basename(dir));
+  return files.map(f => {
+    const info = parseName(path.basename(f)), title = stripEdition(info.title);
+    const version = own.year && (!info.year || info.year === own.year) && (!title || title === norm(own.title));
+    return movieItem(f, null, version ? own : info);
+  });
+}
+
+function movieItem(file, folder = null, info = parseName(path.basename(folder || file))) {
   const st = safeStat(file);
-  const info = parseName(path.basename(folder || file));
   return {
     id: hashId('movie:' + file), type: 'movie', path: file, ...(folder && { folder }), fileName: path.basename(file),
     title: info.title, year: info.year,

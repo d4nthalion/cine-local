@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('api', {
   getPosters: (id) => ipcRenderer.invoke('meta:posters', id),
   setPoster: (id, poster) => ipcRenderer.invoke('meta:setPoster', { id, poster }),
   setTags: (id, tags) => ipcRenderer.invoke('meta:setTags', { id, tags }),
+  setVersions: (id, q) => ipcRenderer.invoke('meta:setVersions', { id, ...q }),
   play: (q) => ipcRenderer.invoke('play', q),
   mediaInfo: (id) => ipcRenderer.invoke('media:info', id),
   markProgress: (q) => ipcRenderer.invoke('progress:mark', q),

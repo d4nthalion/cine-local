@@ -10,6 +10,7 @@ const { setRating, SCALES } = require('./ratings');
 const { TMDB } = require('../src/main/metadata');
 const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
+const { versionLabels, groupProgress, stripEdition, norm } = require('../src/main/versions');
 const { applyListOp, cleanEntry, cleanItems, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
 const { WatchHistory } = require('./history');
@@ -151,6 +152,7 @@ class Library extends EventEmitter {
     this.social = store(dataDir, 'social.json', { recs: [] });
     this.socialVer = 0;
     this.visCache = new Map();
+    this.groupCache = new Map();
     // lo pone el servidor: a los administradores no se les limita nada
     this.isAdmin = () => false;
     this.users = new Map();
@@ -225,8 +227,10 @@ class Library extends EventEmitter {
     const c = this.visCache.get(key);
     if (c?.ver === ver) return c.ids;
     const picked = new Set(r?.items || []);
+    // elegir una película es elegir todas sus versiones (también las que lleguen después)
+    const films = new Set(this.library.data.items.filter(i => picked.has(i.id)).map(i => this.groupKey(i)));
     const ids = new Set(this.library.data.items.filter(i => {
-      if (r?.mode && picked.has(i.id) !== (r.mode === 'only')) return false;
+      if (r?.mode && films.has(this.groupKey(i)) !== (r.mode === 'only')) return false;
       // lo que se le ha elegido uno a uno («Sólo…») lo ve aunque esté en una carpeta privada
       return !hidden.some(f => isInside(f, i.path)) || (r?.mode === 'only' && picked.has(i.id));
     }).map(i => i.id));
@@ -238,6 +242,109 @@ class Library extends EventEmitter {
   canSee(userName, id) {
     const ids = this.visibleIds(userName);
     return !ids || ids.has(this.index.get(id)?.item.id || id);
+  }
+
+  // ---------- versiones: varios archivos de la misma película salen como un solo título ----------
+  /** Las películas con la misma ficha de TMDB son versiones de una; lo demás (y lo que no tiene ficha), cada uno lo suyo */
+  groupKey(it) {
+    const t = it.type === 'movie' ? this.metadata.data[it.id]?.tmdbId : null;
+    return t ? 'movie:' + t : it.id;
+  }
+
+  /**
+   * Los títulos que ve un usuario (sin usuario, todos), con las versiones juntas:
+   * { list: [título], groups: Map(id del título → sus archivos), mainOf: Map(id de cualquier versión → id del título) }
+   * El título es su archivo más antiguo que puede ver, así su id no cambia al llegar otra versión.
+   */
+  grouping(userName) {
+    const vis = this.visibleIds(userName);
+    const key = vis ? String(userName).toLowerCase() : '';
+    const ver = this.gen + '|' + this.rulesVer;
+    const c = this.groupCache.get(key);
+    if (c?.ver === ver) return c;
+    const by = new Map();
+    for (const it of this.library.data.items) {
+      const k = this.groupKey(it);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(it);
+    }
+    const mains = new Map(), groups = new Map(), mainOf = new Map();
+    for (const all of by.values()) {
+      const seen = (vis ? all.filter(i => vis.has(i.id)) : all).sort((a, b) => (a.added || 0) - (b.added || 0) || a.path.localeCompare(b.path));
+      if (!seen.length) continue;
+      const main = seen[0];
+      mains.set(main.id, seen.length > 1 ? { ...main, added: Math.max(...seen.map(i => i.added || 0)) } : main);
+      if (seen.length > 1) groups.set(main.id, seen);
+      if (all.length > 1) for (const i of all) mainOf.set(i.id, main.id);
+    }
+    const g = { ver, list: this.library.data.items.map(i => mains.get(i.id)).filter(Boolean), groups, mainOf };
+    this.groupCache.set(key, g);
+    return g;
+  }
+
+  titles(userName) { return this.grouping(userName).list; }
+  /** El id del título de cualquiera de sus versiones (el mismo, si no tiene) */
+  mainId(id, userName) { return this.grouping(userName).mainOf.get(id) || id; }
+
+  /** Un título con sus versiones; of(id): cada archivo con su ficha y lo suyo (withCustom). La primera, la de por defecto */
+  withVersions(main, files, of) {
+    const items = files.map(f => of(f.id));
+    const it = { ...of(main.id), added: Math.max(...files.map(f => f.added || 0)) };
+    const custom = f => this.custom.data[f.id] || {};
+    const titles = [it.meta?.title, it.meta?.originalTitle, this.metadata.data[main.id]?.meta?.title, stripEdition(it.title)].filter(Boolean);
+    const labels = versionLabels(files.map(f => ({ path: f.path, custom: custom(f).label })), titles);
+    const def = files.find(f => custom(f).def) || files[0];
+    it.versions = files.map((f, i) => ({ id: f.id, path: f.path, fileName: f.fileName, size: f.size, added: f.added, label: labels[i], ...(custom(f).label && { named: true }) }))
+      .sort((a, b) => (b.id === def.id) - (a.id === def.id));
+    // la carátula y las etiquetas puestas a cualquiera de ellas; «VOSE», sólo si lo son todas
+    const withPoster = !it.poster && items.find(x => x.poster);
+    if (withPoster) {
+      it.poster = withPoster.poster;
+      if (it.meta && /^https:/.test(it.poster)) it.meta = { ...it.meta, poster: it.poster };
+    }
+    const allVose = items.every(x => x.autoTags?.includes(VOSE));
+    const tags = [...new Set(items.flatMap(x => (x.tags || []).filter(t => allVose || !x.autoTags?.includes(t))))];
+    delete it.tags; delete it.autoTags;
+    if (tags.length) it.tags = tags;
+    if (allVose) it.autoTags = [VOSE];
+    return it;
+  }
+
+  /**
+   * El progreso de un usuario para las apps: en la ruta de cada película con versiones va el de la que cuenta
+   * (groupProgress), con v: el id de esa versión y own: el de ese archivo, si es otro. Así también vale para las apps
+   * que sólo miran la ruta de la película.
+   */
+  progressView(userName) {
+    const raw = this.user(userName).data.progress;
+    const { groups } = this.grouping(userName);
+    if (!groups.size) return raw;
+    const out = { ...raw };
+    for (const files of groups.values()) {
+      const best = groupProgress(files, raw), main = files[0].path;
+      if (best && best.v.path !== main) out[main] = { ...best.p, v: best.v.id, own: raw[main] || null };
+    }
+    return out;
+  }
+
+  /** Nombre de cada versión (labels: { id: nombre }; vacío, el del archivo) y cuál se reproduce por defecto (def: id) */
+  setVersions(id, { labels, def } = {}) {
+    const main = this.mainId(id);
+    const files = this.grouping().groups.get(main);
+    if (!files) throw new Error('Esta película sólo tiene una versión');
+    if (def !== undefined && !files.some(f => f.id === def)) throw new Error('Versión no encontrada');
+    for (const f of files) {
+      const c = { ...this.custom.data[f.id] };
+      if (labels && typeof labels[f.id] === 'string') {
+        const l = labels[f.id].replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (l) c.label = l; else delete c.label;
+      }
+      if (def !== undefined) { if (f.id === def) c.def = true; else delete c.def; }
+      this.saveCustom(f.id, c);
+    }
+    this.custom.save();
+    this.emit('library');
+    return this.item(main);
   }
 
   // ---------- carpetas privadas: sólo las ven los usuarios elegidos (y los administradores) ----------
@@ -341,7 +448,7 @@ class Library extends EventEmitter {
     const key = String(userName).toLowerCase();
     const r = this.rules.data.users[key] || {};
     return {
-      name: key, mode: r.mode || 'all', items: r.items || [], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv, social: !!r.social, profiles: !!r.profiles,
+      name: key, mode: r.mode || 'all', items: [...new Set((r.items || []).map(id => this.mainId(id)))], blocked: !!r.blocked, mod: r.mod || [], dl: !!r.dl, tv: !!r.tv, social: !!r.social, profiles: !!r.profiles,
       folders: this.privateFolders().filter(f => f.users.includes(key)).map(f => f.path), seenAt: this.rules.data.seen?.[key] || null
     };
   }
@@ -426,16 +533,18 @@ class Library extends EventEmitter {
    * Para las apps de antes de la Watchlist («Mi lista» = favorites): los títulos de la biblioteca que están en ella,
    * en su orden
    */
-  favoritesOf(u) {
+  favoritesOf(u, userName) {
     const wl = (u.lists || []).find(l => l.id === WATCHLIST);
     if (!wl?.items.length) return [];
     // por su ficha o, si se guardó antes de tenerla, por su id
     const byKey = new Map();
-    for (const it of this.library.data.items) {
+    const g = this.grouping(userName);
+    for (const it of g.list) {
       const t = this.metadata.data[it.id]?.meta?.tmdbId;
       if (t) byKey.set(`${it.type}:${t}`, it.id);
       byKey.set('id:' + it.id, it.id);
     }
+    for (const [id, main] of g.mainOf) byKey.set('id:' + id, main);
     return [...new Set(wl.items.map(e => byKey.get(e.key)).filter(Boolean))];
   }
 
@@ -487,8 +596,8 @@ class Library extends EventEmitter {
     }
     const wl = (u.data.lists || []).find(l => l.id === WATCHLIST);
     const wanted = new Set([...(wl?.items || []).map(e => e.key), ...watch]);
-    for (const it of this.library.data.items) {
-      if (!(it.added > since) || !this.canSee(userName, it.id)) continue;
+    for (const it of this.titles(userName)) {
+      if (!(it.added > since)) continue;
       const m = this.metaOf(it.id, lang);
       const tmdb = this.metadata.data[it.id]?.tmdbId;
       out.push({ kind: tmdb && wanted.has(`${it.type}:${tmdb}`) ? 'watchlist' : 'new', id: it.id, at: Math.round(it.added), type: it.type, title: m?.title || it.title, year: m?.year || it.year || null, poster: small(this.custom.data[it.id]?.poster?.startsWith('https:') ? this.custom.data[it.id].poster : m?.poster) });
@@ -532,8 +641,9 @@ class Library extends EventEmitter {
     const me = String(userName).toLowerCase(), lang = this.langOf(userName);
     const since = Date.now() - 60 * 864e5;
     const small = p => p ? p.replace(/\/w\d+\//, '/w185/') : null;
-    const byId = new Map(this.library.data.items.map(i => [i.id, i]));
     const vis = this.visibleIds(userName);
+    const titles = new Map(this.titles(userName).map(i => [i.id, i]));
+    const byId = { get: id => titles.get(this.mainId(id, userName)), has: id => titles.has(this.mainId(id, userName)) };
     const out = [];
     for (const a of this.announcements.data.items) {
       if (!((a.arrivedAt || a.createdAt) > since) || (a.to?.length && !a.to.includes(me))) continue;
@@ -558,10 +668,10 @@ class Library extends EventEmitter {
         if (!it || (vis && !vis.has(it.id))) continue;
         const m = this.metaOf(it.id, lang);
         const custom = this.custom.data[it.id]?.poster;
-        out.push({ ...base, type: it.type, title: m?.title || it.title, year: m?.year || it.year || null,
+        out.push({ ...base, target: it.id, type: it.type, title: m?.title || it.title, year: m?.year || it.year || null,
           poster: small(custom?.startsWith('https:') ? custom : m?.poster), backdrop: m?.backdrop?.replace('/original/', '/w1280/') || null });
       } else if (a.kind === 'collection') {
-        const items = (a.items || []).filter(id => byId.has(id) && (!vis || vis.has(id)));
+        const items = [...new Set((a.items || []).filter(id => byId.has(id)).map(id => byId.get(id).id))];
         if (!items.length) continue;
         const c = this.collections.data.items.find(x => x.id === a.target);
         const first = items.map(id => this.metaOf(id, lang)).find(m => m?.poster);
@@ -626,7 +736,7 @@ class Library extends EventEmitter {
 
   /** El título de la biblioteca con esa ficha de TMDB (película o serie), si está */
   idOfTmdb(type, tmdb) {
-    for (const it of this.library.data.items) if (it.type === type && this.metadata.data[it.id]?.tmdbId === tmdb) return it.id;
+    for (const it of this.titles()) if (it.type === type && this.metadata.data[it.id]?.tmdbId === tmdb) return it.id;
     return null;
   }
 
@@ -702,12 +812,13 @@ class Library extends EventEmitter {
     const byKey = new Map();
     for (const it of this.library.data.items) {
       const t = this.metadata.data[it.id]?.tmdbId;
-      if (t) byKey.set(`${it.type}:${t}`, it.id);
+      if (t) byKey.set(`${it.type}:${t}`, this.mainId(it.id, userName));
     }
     return this.collections.data.items
       .map(({ extra, ...c }) => {
         const items = [], missing = [];
-        for (const x of c.items) {
+        for (const c0 of c.items) {
+          const x = this.mainId(c0, userName);
           let id = ids.has(x) ? x : null;
           const k = !id && x.match(TMDB_KEY);
           if (k) {
@@ -909,21 +1020,18 @@ class Library extends EventEmitter {
    */
   view(userName, { slim = false } = {}) {
     const u = this.user(userName).data;
-    const all = this.items(this.langOf(userName), slim);
-    const vis = this.visibleIds(userName);
-    const items = vis ? all.filter(i => vis.has(i.id)) : all;
     return {
-      items,
+      items: this.itemsFor(userName, slim),
       scannedAt: this.library.data.scannedAt,
       error: this.library.data.error,
       nas: null,
-      progress: u.progress,
+      progress: this.progressView(userName),
       // quitados a mano de «Continuar viendo»: { [id del título]: cuándo } (hideContinue)
       contHidden: u.contHidden || {},
       // sus notas (server/ratings.js) y la escala en la que puntúa
       ratings: u.ratings || {},
       ratingScale: u.ratingScale || 'stars',
-      favorites: this.favoritesOf(u),
+      favorites: this.favoritesOf(u, userName),
       lists: u.lists || [],
       collections: this.collectionsView(userName),
       // colecciones nuevas desde la última vez (el aviso al estilo de las novedades de Steam)
@@ -942,7 +1050,16 @@ class Library extends EventEmitter {
     };
   }
 
-  /** Los títulos con su ficha en un idioma (la misma lista para todos los que lo usan; no se modifica) */
+  /** Los títulos que ve un usuario, en su idioma y con las versiones juntas */
+  itemsFor(userName, slim) {
+    const lang = this.langOf(userName), list = this.items(lang, slim);
+    const c = this.visibleIds(userName) ? {} : this.itemsCache.get(lang + '|' + slim);
+    if (c.grouped) return c.grouped;
+    const g = this.grouping(userName), byId = new Map(list.map(i => [i.id, i]));
+    return c.grouped = g.list.map(it => g.groups.has(it.id) ? this.withVersions(it, g.groups.get(it.id), id => byId.get(id)) : byId.get(it.id));
+  }
+
+  /** Los archivos (con las versiones sueltas) y su ficha en un idioma (la misma lista para todos; no se modifica) */
   items(lang, slim) {
     const k = lang + '|' + slim;
     let c = this.itemsCache.get(k);
@@ -959,12 +1076,10 @@ class Library extends EventEmitter {
 
   /** La misma lista ya en JSON (para montar la respuesta de /api/library sin volver a convertirla) */
   itemsJson(userName, slim) {
-    const lang = this.langOf(userName);
-    this.items(lang, slim);
-    const c = this.itemsCache.get(lang + '|' + slim);
-    const vis = this.visibleIds(userName);
-    if (vis) return JSON.stringify(c.list.filter(i => vis.has(i.id)));
-    return c.json || (c.json = JSON.stringify(c.list));
+    const list = this.itemsFor(userName, slim);
+    if (this.visibleIds(userName)) return JSON.stringify(list);
+    const c = this.itemsCache.get(this.langOf(userName) + '|' + slim);
+    return c.json || (c.json = JSON.stringify(list));
   }
 
   /** Cambia si cambia algo de lo que lleva su /api/library: la biblioteca, su idioma o sus datos */
@@ -983,13 +1098,17 @@ class Library extends EventEmitter {
       .map(it => ({ type: 'series', path: it.path, meta: { tmdbId: this.metadata.data[it.id]?.tmdbId || null } }));
   }
 
-  /** Un título con su ficha completa, en el idioma del usuario */
+  /** Un título con su ficha completa, en el idioma del usuario (con el id de una versión, el título con todas) */
   item(id, userName) {
+    id = this.mainId(id, userName);
     if (userName && !this.canSee(userName, id)) return null;
-    const it = this.library.data.items.find(i => i.id === id);
-    if (!it) return null;
-    const m = this.metadata.data[it.id];
-    return this.withCustom({ ...it, meta: this.metaOf(it.id, this.langOf(userName)), metaFailed: !!m?.failed });
+    const lang = this.langOf(userName);
+    const of = x => {
+      const it = this.library.data.items.find(i => i.id === x);
+      return it ? this.withCustom({ ...it, meta: this.metaOf(x, lang), metaFailed: !!this.metadata.data[x]?.failed }) : null;
+    };
+    const files = this.grouping(userName).groups.get(id);
+    return files ? this.withVersions(files[0], files, of) : of(id);
   }
 
   /**
@@ -1060,13 +1179,21 @@ class Library extends EventEmitter {
   /** Guarda lo elegido a mano de un título (carátula, etiquetas); sin nada, se borra la entrada */
   setCustom(id, patch) {
     if (!this.library.data.items.some(i => i.id === id) && !TMDB_KEY.test(id)) throw new Error('Elemento no encontrado');
-    const c = { ...this.custom.data[id], ...patch };
-    for (const k of Object.keys(c)) if (c[k] == null || (Array.isArray(c[k]) && !c[k].length)) delete c[k];
-    if (c.poster || c.tags) this.custom.data[id] = { ...c, at: Date.now() };
-    else delete this.custom.data[id];
+    this.saveCustom(id, { ...this.custom.data[id], ...patch });
+    // la carátula y las etiquetas son del título: las que tuviera otra de sus versiones dejan de contar
+    for (const f of this.grouping().groups.get(this.mainId(id)) || []) {
+      if (f.id === id || !this.custom.data[f.id]) continue;
+      this.saveCustom(f.id, { ...this.custom.data[f.id], ...Object.fromEntries(Object.keys(patch).map(k => [k, null])) });
+    }
     this.custom.save();
     this.emit('library');
     return TMDB_KEY.test(id) ? { id, tags: this.custom.data[id]?.tags || [] } : this.item(id);
+  }
+
+  saveCustom(id, c) {
+    c = Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'at' && v != null && !(Array.isArray(v) && !v.length)));
+    if (Object.keys(c).length) this.custom.data[id] = { ...c, at: Date.now() };
+    else delete this.custom.data[id];
   }
 
   /** Etiquetas puestas por un administrador («VOSE», «4K», «IMAX»…): se ven en la carátula y en la ficha */
@@ -1093,6 +1220,7 @@ class Library extends EventEmitter {
   async posters(id) {
     const it = this.item(id);
     if (!it) throw new Error('Elemento no encontrado');
+    id = it.id;
     const tmdbId = this.metadata.data[id]?.meta?.tmdbId;
     const list = tmdbId ? await this.requireTmdb().posters(it.type, tmdbId) : [];
     return { posters: list, current: it.poster || it.meta?.poster || null, custom: !!it.poster, tmdb: this.metadata.data[id]?.meta?.poster || null };
@@ -1196,9 +1324,10 @@ class Library extends EventEmitter {
     if (api.enabled) {
       for (const a of added) if (this.needsFetch(a.it, this.settings.data.metaLang)) await this.fetchItem(api, a.it).catch(() => {});
     }
+    const news = new Set(added.map(a => a.it.id));
     this.emit('new', added.map(({ it, eps, newShow }) => {
       const m = this.metadata.data[it.id]?.meta;
-      let sub = it.type === 'movie' ? 'Película' : 'Serie nueva';
+      let sub = it.type === 'movie' ? (this.library.data.items.some(o => o.id !== it.id && !news.has(o.id) && this.groupKey(o) === this.groupKey(it)) ? 'Nueva versión' : 'Película') : 'Serie nueva';
       if (it.type === 'series' && !newShow) {
         sub = eps.length === 1 ? `Nuevo episodio · T${eps[0].season}:E${eps[0].episode}` : `${eps.length} episodios nuevos`;
       }
@@ -1234,6 +1363,9 @@ class Library extends EventEmitter {
       const prev = this.metadata.data[it.id];
       let id = forcedId || (prev?.manual || prev?.matcher === MATCHER_VERSION ? prev?.tmdbId : null);
       if (!id) id = await api.findBest(it.type, it.title, it.year);
+      // «Qué bello es vivir en color»: sin la versión, si con ella no sale nada
+      const plain = it.type === 'movie' ? stripEdition(it.title) : '';
+      if (!id && plain && plain !== norm(it.title)) id = await api.findBest(it.type, plain, it.year);
       if (!id) {
         this.metadata.data[it.id] = { failed: true, at: Date.now(), lang, matcher: MATCHER_VERSION };
       } else if (!forcedId && id === prev?.tmdbId && prev.meta && prev.lang === lang && prev.matcher !== MATCHER_VERSION
@@ -1417,7 +1549,7 @@ class Library extends EventEmitter {
     if (!it) throw new Error('Elemento no encontrado');
     await this.fetchItem(this.tmdb(), it, tmdbId);
     this.emit('library');
-    return this.view(userName).items.find(i => i.id === itemId);
+    return this.item(itemId, userName);
   }
 
   requireTmdb(lang) {
@@ -1442,7 +1574,7 @@ class Library extends EventEmitter {
       this.dropFromWatchlist(userName, [f]);
     }
     u.save();
-    return u.data.progress;
+    return this.progressView(userName);
   }
 
   /**
@@ -1506,6 +1638,11 @@ class Library extends EventEmitter {
     const byPath = new Map([...this.index.values()].map(f => [f.path, f]));
     const newlyWatched = [];
     const known = (paths || []).filter(p => byPath.has(p));
+    // «no vista» es de la película entera: todas sus versiones
+    if (!watched) {
+      const g = this.grouping(userName);
+      for (const p of [...known]) for (const f of g.groups.get(g.mainOf.get(byPath.get(p).item.id)) || []) if (!known.includes(f.path)) known.push(f.path);
+    }
     for (const p of known) {
       const f = byPath.get(p);
       const was = u.data.progress[p];
@@ -1523,7 +1660,7 @@ class Library extends EventEmitter {
     }
     if (!keepWatchlist) this.dropFromWatchlist(userName, newlyWatched);
     u.save();
-    return u.data.progress;
+    return this.progressView(userName);
   }
 
   /**
@@ -1614,9 +1751,9 @@ class Library extends EventEmitter {
   }
 
   /** «movie:123» → id del título de la biblioteca (una vez por consulta; idOfTmdb recorre toda la biblioteca) */
-  tmdbIds() {
+  tmdbIds(userName) {
     const out = new Map();
-    for (const it of this.library.data.items) { const t = this.metadata.data[it.id]?.tmdbId; if (t) out.set(`${it.type}:${t}`, it.id); }
+    for (const it of this.library.data.items) { const t = this.metadata.data[it.id]?.tmdbId; if (t) out.set(`${it.type}:${t}`, this.mainId(it.id, userName)); }
     return out;
   }
 
@@ -1636,7 +1773,7 @@ class Library extends EventEmitter {
     const me = String(userName).toLowerCase();
     const hidden = new Set(this.user(userName).data.prefs?.recHidden || []);
     const since = Date.now() - 180 * 864e5;
-    const ids = this.tmdbIds();
+    const ids = this.tmdbIds(userName);
     // las de un título sin ficha de TMDB (un vídeo de la biblioteca) que no puede ver, fuera: sólo se sabría su nombre
     return this.social.data.recs.filter(r => r.at > since && r.to.includes(me) && !hidden.has(r.id))
       .map(r => ({ id: r.id, from: r.from, text: r.text, at: r.at, entry: r.entry, itemId: this.socialItem(userName, r.entry, ids) }))
@@ -1648,7 +1785,7 @@ class Library extends EventEmitter {
     const me = String(userName).toLowerCase();
     const hidden = new Set(this.user(userName).data.prefs?.sharedHidden || []);
     const out = [];
-    const ids = this.tmdbIds();
+    const ids = this.tmdbIds(userName);
     for (const owner of this.socialPeople(userName)) {
       for (const l of this.user(owner).data.lists || []) {
         if (!l.share?.to?.includes(me) || hidden.has(owner + '/' + l.id)) continue;
@@ -1720,7 +1857,7 @@ class Library extends EventEmitter {
       if (!l.share.edit) throw new Error('Esa lista sólo se puede ver');
       if (q.op === 'shared-update') {
         // lo que él no ve sigue en la lista, en su sitio (no lo puede quitar sin saberlo)
-        const ids = this.tmdbIds();
+        const ids = this.tmdbIds(userName);
         const hidden = l.items.filter(e => { const id = this.entryId(e, ids); return id && !this.canSee(userName, id); });
         const mine = cleanItems(Array.isArray(q.items) ? q.items : []).filter(e => !hidden.some(h => h.key === e.key));
         const items = [];
@@ -1733,7 +1870,7 @@ class Library extends EventEmitter {
       }
       // lo que hay en la lista y él no ve (carpetas privadas) no le sale: tampoco lo puede quitar sin saberlo
       const e = cleanEntry(q.entry), had = l.items.find(x => x.key === e.key);
-      if (had) { const id = this.entryId(had); if (id && !this.canSee(userName, id)) throw new Error('Ese título no lo puedes cambiar en esta lista'); }
+      if (had) { const id = this.entryId(had, this.tmdbIds(userName)); if (id && !this.canSee(userName, id)) throw new Error('Ese título no lo puedes cambiar en esta lista'); }
       ou.data.lists = applyListOp(ou.data.lists, { op: 'toggle', id: l.id, entry: q.entry });
       ou.save();
       return done([owner, ...l.share.to.filter(n => n !== me)]);
@@ -1752,7 +1889,7 @@ class Library extends EventEmitter {
       u.data.lists = applyListOp(u.data.lists, { op: 'toggle', id: WATCHLIST, entry });
       u.save();
     }
-    return this.favoritesOf(u.data);
+    return this.favoritesOf(u.data, userName);
   }
 
   setLastPlayed(userName, itemId, episodeId) {
@@ -1761,10 +1898,14 @@ class Library extends EventEmitter {
     u.save();
   }
 
-  /** Lista de reproducción como la de la app de escritorio, con ids en vez de rutas */
-  playlist(userName, { itemId, episodeId, fromStart }) {
-    const it = this.view(userName).items.find(i => i.id === itemId);
+  /**
+   * Lista de reproducción como la de la app de escritorio, con ids en vez de rutas. versionId: qué versión de la
+   * película; sin él, la que se dejó a medias y, si no, la de por defecto
+   */
+  playlist(userName, { itemId, episodeId, fromStart, versionId }) {
+    const it = this.item(itemId, userName);
     if (!it) return null;
+    itemId = it.id;
     const prog = this.user(userName).data.progress;
     const startOf = p => {
       const pr = prog[p];
@@ -1772,7 +1913,11 @@ class Library extends EventEmitter {
       return pr.pos > 10 && pr.dur - pr.pos > 30 ? pr.pos : 0;
     };
     const skip = (type, e) => it.meta?.tmdbId ? { type, tmdbId: it.meta.tmdbId, ...(e && { season: e.season, episode: e.episode }) } : null;
-    if (it.type === 'movie') return [{ id: it.id, itemId, title: it.meta?.title || it.title, start: startOf(it.path), skip: skip('movie') }];
+    if (it.type === 'movie') {
+      const best = it.versions && groupProgress(it.versions, prog);
+      const v = it.versions ? it.versions.find(x => x.id === versionId) || (best && !best.p.watched && best.p.pos > 30 && best.v) || it.versions[0] : it;
+      return [{ id: v.id, itemId, title: (it.meta?.title || it.title) + (v.label ? ' · ' + v.label : ''), start: startOf(v.path), skip: skip('movie') }];
+    }
     const eps = it.episodes;
     const idx = Math.max(0, eps.findIndex(e => e.id === episodeId));
     const list = { ...this.settings.data, ...this.prefs(userName) }.autoplayNext ? eps.slice(idx) : [eps[idx]];

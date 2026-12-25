@@ -406,7 +406,7 @@ function withLinks(v, user) {
     return { url: `/api/media/${id}/file?${sig}`, subs };
   };
   v.items = v.items.map(it => it.type === 'movie'
-    ? { ...it, ...link(it.id, it.path) }
+    ? { ...it, ...link(it.id, it.path), ...(it.versions && { versions: it.versions.map(x => ({ ...x, ...link(x.id, x.path) })) }) }
     : { ...it, episodes: it.episodes.map(e => ({ ...e, ...link(e.id, e.path) })) });
 }
 // carátula: las de TMDB para elegir, y cambiarla (otra de TMDB o una imagen subida, ya reducida) o volver a la de la ficha.
@@ -423,6 +423,17 @@ route('POST', '/api/item/:id/poster', async (req, res, { p, user }) => {
   act(req, user, 'poster', it && titleOf({ item: it }), b.poster ? (b.poster.startsWith('data:') ? 'Imagen propia' : 'Otra de TMDB') : 'La de la ficha');
   try { json(res, 200, library.setPoster(p.id, b.poster || null)); }
   catch (e) { throw httpError(400, e.message); }
+});
+// versiones de una película: el nombre de cada una y cuál se reproduce por defecto (quien puede corregir su ficha)
+route('POST', '/api/item/:id/versions', async (req, res, { p, user }) => {
+  const b = await readBody(req);
+  const files = library.grouping().groups.get(library.mainId(p.id)) || [];
+  if (!library.canModerate(user, p.id) || files.some(f => !library.canModerate(user, f.id))) throw httpError(403, 'No puedes cambiar las versiones de este título');
+  let it;
+  try { it = library.setVersions(p.id, b); }
+  catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'versions', titleOf({ item: it }), it.versions.map(v => v.label).join(', '));
+  json(res, 200, library.item(p.id, user));
 });
 // etiquetas propias de un título («VOSE», «4K»…): sólo los administradores
 route('POST', '/api/item/:id/tags', async (req, res, { p, user }) => {
@@ -502,7 +513,7 @@ route('POST', '/api/progress/mark', async (req, res, { user }) => {
   const b = await readBody(req);
   const f = [...library.index.values()].find(x => x.path === b.paths?.[0]);
   // al registro sólo si cambia algo: la app de Android 0.14.0 vuelve a marcarla cada 10 s durante los créditos
-  const had = library.user(user).data.progress;
+  const had = library.progressView(user);
   const changes = (b.paths || []).some(p => !!b.watched !== !!had[p]?.watched || (!b.watched && had[p]));
   if (changes) act(req, user, b.watched ? 'watched' : 'unwatched', f && (b.paths.length > 1 ? titleOf({ item: f.item }) : titleOf(f)), b.paths?.length > 1 ? `${b.paths.length} archivos` : null);
   const prog = library.markProgress(user, b);
