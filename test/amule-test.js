@@ -145,7 +145,7 @@ const tmdb = {
       isAdmin: u => String(u).toLowerCase() === 'admin',
       downloadRoots: u => (String(u).toLowerCase() === 'admin' ? roots : String(u).toLowerCase() === 'vorgak' ? [nas2v, nas2s] : []),
       rootLabel: r => (r === root ? 'danthalion-nas' : 'vorgak4b · ' + path.basename(r)),
-      folderLabel: d => d, pinMatch() {}, scan() {}, ...extra
+      folderLabel: d => d, pinMatch() {}, scan() {}, idOfTmdb: () => null, ...extra
     };
   }
 
@@ -210,6 +210,35 @@ const tmdb = {
     fs.writeFileSync(path.join(root, '@amule', 'incoming', 'otra.mkv'), 'y');
     data.pending.x = { hash: 'x', name: 'otra.mkv', file: path.join(root, '@amule', 'incoming', 'otra.mkv') };
     await assert.rejects(svc.placePending('admin', { hash: 'x', entry: { tmdb: 10331, type: 'movie' }, dest: path.join(root, 'Peticiones') }), /Ya existe/);
+  });
+
+  await test('otra versión de una película: con su nombre, junto a la que ya está', async () => {
+    const H = ['7', '8', '9'].map(c => c.repeat(32)), pins = [];
+    const names = ['Matrix (1999) en color.mkv', 'Matrix.1999.Extended.1080p.mkv', 'Matrix.1999.720p.mkv'];
+    let list = H.map((hash, i) => ({ hash, name: names[i], state: 'downloading', size: 10 }));
+    const client = { transfers: async () => ({ status: {}, downloads: list }), fileOp: async () => {}, download: async () => {} };
+    const data = { plans: {}, tracked: {}, pending: {}, placed: [] };
+    const library = fakeLibrary({ idOfTmdb: (type, id) => (id === 603 ? 'matrix' : null), pinMatch: (...a) => pins.push(a) });
+    const svc = new AmuleService({ client, library, store: { data, save() {} }, incoming: path.join(root, '@amule', 'incoming') });
+    fs.writeFileSync(path.join(root, 'Peliculas', 'The Matrix (1999).mkv'), 'la de siempre');
+    const entry = { tmdb: 603, type: 'movie', title: 'Matrix', year: 1999 };
+    // con el nombre elegido; sin él, el que dice el archivo; y si no dice nada, no se pisa: queda pendiente con su ficha
+    await svc.download('admin', { hash: H[0], entry, version: '  Coloreada:  2020 ' });
+    await svc.download('admin', { hash: H[1], entry });
+    await svc.download('admin', { hash: H[2], entry });
+    await svc.refresh();
+    for (const d of list) fs.writeFileSync(path.join(root, '@amule', 'incoming', d.name), d.name);
+    list = list.map(d => ({ ...d, state: 'complete' }));
+    await svc.refresh();
+    await new Promise(r => setTimeout(r, 100));
+    assert.deepStrictEqual(fs.readdirSync(path.join(root, 'Peliculas')).filter(f => /Matrix/.test(f)).sort(),
+      ['The Matrix (1999) - Coloreada - 2020.mkv', 'The Matrix (1999) - Extendida.mkv', 'The Matrix (1999).mkv']);
+    assert.strictEqual(fs.readFileSync(path.join(root, 'Peliculas', 'The Matrix (1999).mkv'), 'utf8'), 'la de siempre');
+    assert.deepStrictEqual(pins.map(p => p[3]).sort(), ['', 'Coloreada: 2020']);
+    assert.match(data.pending[H[2]].reason, /Ya existe/);
+    assert.strictEqual(data.pending[H[2]].suggestion.tmdb, 603);
+    await svc.placePending('admin', { hash: H[2], entry, version: '720p' });
+    assert.ok(fs.existsSync(path.join(root, 'Peliculas', 'The Matrix (1999) - 720p.mkv')));
   });
 
   await test('moderador: sólo en su NAS, sólo lo suyo', async () => {

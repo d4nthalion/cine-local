@@ -8,6 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { isVideo } = require('../../src/main/scanner');
 const { episodeOf, identify, englishNames, targetPath, moveInto, isInside } = require('./organize');
+const { editionOf } = require('../../src/renderer/versions');
+
+/** Nombre de una versión («En color»), como en Library.setVersions */
+const cleanVersion = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
 
 const FAST = 4000;      // con aMule respondiendo
 const SLOW = 15000;     // aMule parado o sin configurar
@@ -160,6 +164,7 @@ class AmuleService extends EventEmitter {
         title: String(e.title || '').slice(0, 200), year: +e.year || null
       }),
       dest: plan.dest ? this.checkDest(plan.by, plan.dest) : '',
+      ...(cleanVersion(plan.version) && { version: cleanVersion(plan.version) }),
       by: keyOf(plan.by),
       at: Date.now()
     };
@@ -167,18 +172,18 @@ class AmuleService extends EventEmitter {
   }
 
   /** Descargar un resultado de la búsqueda o un enlace ed2k, con su plan */
-  async download(user, { hash, link, entry, dest }) {
+  async download(user, { hash, link, entry, dest, version }) {
     if (!this.rootsFor(user).length) throw httpError(409, 'No hay ninguna carpeta de tu biblioteca en la que se pueda escribir');
     if (dest) this.checkDest(user, dest);   // antes de descargar: si la carpeta no vale, que no empiece
     if (link) {
       const m = /\|file\|[^|]+\|\d+\|([0-9a-f]{32})\|/i.exec(String(link));
       if (m && this.data.plans[m[1].toLowerCase()] && !this.owns(user, m[1])) throw httpError(409, 'Otra persona ya está descargando ese archivo');
       await this.run(c => c.addLink(link));
-      if (m) this.setPlan(m[1], { entry, dest, by: user });
+      if (m) this.setPlan(m[1], { entry, dest, version, by: user });
     } else {
       if (this.data.plans[String(hash || '').toLowerCase()] && !this.owns(user, hash)) throw httpError(409, 'Otra persona ya está descargando ese archivo');
       await this.run(c => c.download(String(hash || '')));
-      this.setPlan(hash, { entry, dest, by: user });
+      this.setPlan(hash, { entry, dest, version, by: user });
     }
     this.republish();
   }
@@ -260,17 +265,19 @@ class AmuleService extends EventEmitter {
         info = found;
       }
       // las descargas sin dueño (lanzadas en aMule, o de antes de que lo hubiera) son de los administradores
-      await this.place({ hash: d.hash, name: d.name, file, info, dest: plan?.dest || '', by: plan?.by || null });
+      await this.place({ hash: d.hash, name: d.name, file, info, dest: plan?.dest || '', version: plan?.version || '', by: plan?.by || null });
     } catch (e) {
-      await keep(e.message);
+      // con la ficha que se eligió, para no tener que buscarla otra vez al colocarla
+      await this.addPending(d, file, e.message, plan?.tmdb ? { type: plan.type, tmdb: plan.tmdb, title: plan.title, year: plan.year } : null);
     }
   }
 
   /**
    * Renombra y mueve; deja fijada la ficha para que el escaneo no la confunda con otra.
+   * version: nombre de la versión de una película; sin él, si ya la hay en la biblioteca, el que diga el archivo.
    * by: quien la coloca (sus carpetas) · owner: de quién es (para que la vea en «Colocadas»)
    */
-  async place({ hash, name, file, info, dest, by, owner = by }) {
+  async place({ hash, name, file, info, dest, version = '', by, owner = by }) {
     const api = this.library.tmdb();
     if (!api.enabled) throw new Error('Falta la API key de TMDB');
     const admin = !by || this.library.isAdmin(by);
@@ -282,10 +289,12 @@ class AmuleService extends EventEmitter {
     const destAbs = dest ? (path.isAbsolute(dest) ? dest : path.join(main, dest)) : null;   // antes, relativo a la principal
     if (destAbs && !roots.some(r => within(r, destAbs))) throw new Error('No puedes guardar en esa carpeta');
     const names = await englishNames(api, info);
-    const target = targetPath({ info, names, ext: path.extname(name).toLowerCase(), roots: auto, dest: destAbs, items: this.library.seriesFolders() });
+    if (info.type !== 'movie') version = '';
+    const edition = version || (info.type === 'movie' && this.library.idOfTmdb('movie', info.tmdb) ? editionOf(name, [names.title, info.title]) : '');
+    const target = targetPath({ info, names, ext: path.extname(name).toLowerCase(), roots: auto, dest: destAbs, items: this.library.seriesFolders(), version: edition });
     if (!roots.some(r => isInside(r, target))) throw new Error('La carpeta de destino no está dentro de la biblioteca');
     await moveInto(file, target);
-    this.library.pinMatch(info.type, info.type === 'movie' ? target : path.dirname(target), info.tmdb);
+    this.library.pinMatch(info.type, info.type === 'movie' ? target : path.dirname(target), info.tmdb, version);
     const label = this.library.folderLabel(target);
     this.data.placed.unshift({ hash, name, dest: label, by: owner ? keyOf(owner) : null, at: Date.now() });
     this.data.placed.length = Math.min(this.data.placed.length, KEEP_PLACED);
@@ -302,7 +311,7 @@ class AmuleService extends EventEmitter {
 
   async addPending(d, file, reason, suggestion) {
     const plan = this.data.plans[d.hash];
-    this.data.pending[d.hash] = { hash: d.hash, name: d.name, size: d.size, file, reason, suggestion, dest: plan?.dest || '', by: plan?.by || null, at: Date.now() };
+    this.data.pending[d.hash] = { hash: d.hash, name: d.name, size: d.size, file, reason, suggestion, dest: plan?.dest || '', version: plan?.version || '', by: plan?.by || null, at: Date.now() };
     // el destino ya va en la pendiente; sin plan ni seguimiento, quitarla de la lista no la hace volver
     delete this.data.plans[d.hash];
     delete this.data.tracked[d.hash];
@@ -314,7 +323,7 @@ class AmuleService extends EventEmitter {
   }
 
   /** Coloca una pendiente con la ficha y la carpeta que se eligen. body: { hash, entry, dest } */
-  async placePending(user, { hash, entry, dest }) {
+  async placePending(user, { hash, entry, dest, version }) {
     const p = this.data.pending[String(hash || '').toLowerCase()];
     if (!p || !this.owns(user, p.hash)) throw httpError(404, 'Esa descarga ya no está pendiente');
     if (!fs.existsSync(p.file)) throw httpError(409, 'El archivo ya no está en la carpeta de descargas de aMule');
@@ -331,7 +340,7 @@ class AmuleService extends EventEmitter {
     if (this.busy.has(p.hash)) throw httpError(409, 'Ya se está colocando');
     this.busy.add(p.hash);
     try {
-      return await this.place({ hash: p.hash, name: p.name, file: p.file, info: { type, tmdb, season: ep?.season, episode: ep?.episode }, dest: destAbs, by: user, owner: p.by || keyOf(user) });
+      return await this.place({ hash: p.hash, name: p.name, file: p.file, info: { type, tmdb, season: ep?.season, episode: ep?.episode }, dest: destAbs, version: cleanVersion(version), by: user, owner: p.by || keyOf(user) });
     } catch (e) {
       throw e.status ? e : httpError(400, e.message);
     } finally {

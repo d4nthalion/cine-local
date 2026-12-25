@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { stripEdition, startsWithEdition, norm } = require('./versions');
+const { stripEdition, startsWithEdition, norm } = require('../renderer/versions');
 
 const VIDEO_EXT = new Set([
   '.mkv', '.mp4', '.avi', '.m4v', '.mov', '.wmv', '.ts', '.m2ts', '.mts',

@@ -161,6 +161,7 @@ function indexHtml() {
     // rutas absolutas: la misma página se sirve en /peliculas/…, /series/…, etc. (ver la navegación de app.js)
     .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/web/web.css"><link rel="icon" href="/web/icon.svg">')
     .replace('<script src="filename.js"></script>', '<script src="/filename.js"></script>')
+    .replace('<script src="versions.js"></script>', '<script src="/versions.js"></script>')
     .replace('<link rel="stylesheet" href="wrapped.css">', '<link rel="stylesheet" href="/wrapped.css">')
     .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
     .replace('<link rel="stylesheet" href="profile.css">', '<link rel="stylesheet" href="/profile.css">')
@@ -804,7 +805,7 @@ route('POST', '/api/downloads', async (req, res, { user }) => {
   const ops = {
     search: () => amule.search(user, { query: b.query, method: b.method }),
     results: () => amule.searchResults(user),
-    download: () => amule.download(user, { hash: b.hash, link: b.link, entry: b.entry, dest: b.dest }).then(() => ({ ok: true })),
+    download: () => amule.download(user, { hash: b.hash, link: b.link, entry: b.entry, dest: b.dest, version: b.version }).then(() => ({ ok: true })),
     op: () => amule.fileOp(user, b.hash, b.op).then(() => ({ ok: true })),
     place: () => amule.placePending(user, b).then(dest => ({ ok: true, dest })),
     dismiss: () => { amule.dismissPending(user, b.hash); return { ok: true }; },

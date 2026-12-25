@@ -1,11 +1,13 @@
 // Coloca en la biblioteca lo que termina de descargar aMule: lo identifica en TMDB, lo renombra con el título en
 // inglés y lo mueve a la carpeta elegida o, en automático, a «Películas» o a la carpeta de su serie.
 //   Película: «Night of the Living Dead (1968).mkv»
+//   Otra versión de una película: «It's a Wonderful Life (1946) - En color.mkv»
 //   Episodio: «Series/Dracula (2020)/Dracula (2020) 1x01 The Rules of the Beast.mkv»
 const fs = require('fs');
 const path = require('path');
 const { parseName, categoryDir } = require('../../src/main/scanner');
 const { parseFileName } = require('../../src/renderer/filename');
+const { stripEdition } = require('../../src/renderer/versions');
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -43,9 +45,12 @@ async function identify(fileName, api) {
   let id = await api.findBest(type, title, year);
   // el título original que venía entre paréntesis, por si con el otro no hay nada
   for (const alt of parsed.title ? parsed.alts : []) if (!id) id = await api.findBest(type, alt, year).catch(() => null);
+  // «Qué bello es vivir en color»: el título, sin el nombre de la versión
+  const plain = type === 'movie' ? stripEdition(title) : '';
+  if (!id && plain && plain !== norm(title)) id = await api.findBest(type, plain, year).catch(() => null);
   if (!id) return null;
-  const hit = (await api.searchMatch(type, title, year).catch(() => [])).find(r => r.id === id);
-  const sameTitle = !!hit && [...hit.titles, hit.originalTitle].some(t => norm(t) === norm(title));
+  const hit = (await api.searchMatch(type, plain || title, year).catch(() => [])).find(r => r.id === id);
+  const sameTitle = !!hit && [...hit.titles, hit.originalTitle].some(t => norm(t) === norm(title) || (plain && norm(t) === norm(plain)));
   const certain = sameTitle && (type === 'series' ? !year || !hit.year || Math.abs(+hit.year - year) <= 1 : !!year && +hit.year === year);
   return { type, tmdb: id, title: hit?.title || title, year: hit?.year ? +hit.year : year || null, season: ep?.season, episode: ep?.episode, certain };
 }
@@ -71,12 +76,12 @@ const pad = n => String(n).padStart(2, '0');
 /**
  * Ruta final. info: { type, tmdb, season, episode } · names: englishNames() · ext: «.mkv»
  * roots: las carpetas de biblioteca entre las que elige «Automática» (la primera con «Películas» o «Series», o la
- * primera) · dest: carpeta elegida o null para «Automática» · items: series de la biblioteca, para reutilizar su carpeta
+ * primera) · version: nombre de la versión de una película · dest: carpeta elegida o null para «Automática» · items: series de la biblioteca, para reutilizar su carpeta
  */
-function targetPath({ info, names, ext, roots, dest, items = [] }) {
+function targetPath({ info, names, ext, roots, dest, items = [], version = '' }) {
   const show = withYear(names.title, names.year);
   const category = kind => roots.map(r => categoryDir(r, kind)).find(Boolean) || roots[0];
-  if (info.type === 'movie') return path.join(dest || category('movies'), show + ext);
+  if (info.type === 'movie') return path.join(dest || category('movies'), show + (safeName(version) ? ' - ' + safeName(version) : '') + ext);
   const file = safeName(`${show} ${info.season}x${pad(info.episode)}${names.epTitle ? ' ' + names.epTitle : ''}`) + ext;
   const series = items.filter(it => it.type === 'series' && (dest ? path.resolve(it.path) === path.resolve(dest) || isInside(dest, it.path) : roots.some(r => isInside(r, it.path))));
   // la carpeta elegida ya es la de una serie: ahí mismo

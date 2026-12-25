@@ -14,7 +14,7 @@ data class MovieVersion(
 )
 
 /**
- * Películas con varias versiones en un solo título (las junta CineLocal Server; ver src/main/versions.js).
+ * Películas con varias versiones en un solo título (las junta CineLocal Server; ver src/renderer/versions.js).
  *
  * En la ruta de la película va el progreso de la versión que cuenta: si es la de otro archivo, con [Progress.v] (su
  * versión) y [Progress.own] (el del archivo de esa ruta). Así las carátulas, Continuar viendo… sólo miran esa ruta.

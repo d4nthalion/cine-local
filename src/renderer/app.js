@@ -3435,12 +3435,19 @@ function confirmModal(title, text, okLabel) {
 
 /**
  * Dónde y como qué va una descarga. mode «download»: antes de empezar (ficha opcional: sin ella se identifica por el
- * nombre al terminar) · «place»: una pendiente (ficha obligatoria). Devuelve { entry, dest } o null si se cancela.
+ * nombre al terminar) · «place»: una pendiente (ficha obligatoria). Si la película ya está en la biblioteca, se añade
+ * como otra versión suya (version: su nombre). Devuelve { entry, dest, version } o null si se cancela.
  */
-function placeDialog({ mode, name, entry = null, dest = '' }) {
+function placeDialog({ mode, name, entry = null, dest = '', version = '' }) {
   return new Promise(resolve => {
     const st = { entry, dest, browse: dest || '', auto: !dest, searching: !entry && mode === 'place' };
     const guess = parseFileName(name);
+    const { editionOf, stripEdition } = window.versions;
+    // sin ficha elegida: una película que ya tienes con ese título, por si es otra versión
+    const names = [guess.title, ...(guess.alts || [])].filter(Boolean).map(stripEdition).filter(Boolean);
+    const same = guess.type === 'series' ? null : S.lib.items.find(i => i.type === 'movie' && i.meta?.tmdbId
+      && (!guess.year || !Y(i) || Math.abs(Y(i) - guess.year) <= 1)
+      && [T(i), i.meta.originalTitle, i.title].some(t => t && names.includes(stripEdition(t))));
     const m = modal(`<div class="modal-head"><h2>${mode === 'place' ? 'Colocar en la biblioteca' : 'Descargar'}</h2><p class="pl-file">${esc(name)}</p></div>
       <div class="pl-sec"><h3>Título</h3><div id="plEntry"></div>
         <form class="modal-search hidden" id="plForm">
@@ -3453,6 +3460,10 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
         <div class="pl-ep hidden" id="plEp"><label>Temporada <input class="input" name="season" inputmode="numeric" value="${guess.season ?? ''}"></label>
           <label>Episodio <input class="input" name="episode" inputmode="numeric" value="${guess.episode ?? ''}"></label></div>
       </div>
+      <div class="pl-sec hidden" id="plVer"><h3>Versión</h3><p class="pl-vermsg" id="plVerMsg"></p>
+        <input class="input" name="version" maxlength="40" aria-label="Nombre de la versión" placeholder="Nombre: En color, Extendida…" autocomplete="off">
+        <div class="chips">${['En color', 'Blanco y negro', 'Extendida', 'Montaje del director', '4K'].map(v => `<button type="button" class="chip" data-ver-name="${v}">${v}</button>`).join('')}</div>
+      </div>
       <div class="pl-sec"><h3>Carpeta</h3>
         <label class="pl-radio"><input type="radio" name="plDest" value="auto" ${st.auto ? 'checked' : ''}> Automática <small>${isAdmin() ? 'películas a «Películas»; episodios a la carpeta de su serie' : 'en tu NAS: películas a su carpeta de películas; episodios a la de su serie'}</small></label>
         <label class="pl-radio"><input type="radio" name="plDest" value="pick" ${st.auto ? '' : 'checked'}> Elegir carpeta</label>
@@ -3461,11 +3472,25 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
       <div class="modal-foot" style="gap:10px"><button class="btn btn-ghost btn-sm" data-r="0">Cancelar</button>
         <button class="btn btn-accent btn-sm" data-r="1">${mode === 'place' ? 'Colocar' : `${I.download}Descargar`}</button></div>`);
     const form = $('#plForm', m), list = $('#plList', m), ep = $('#plEp', m), browser = $('#plBrowser', m);
+    const ver = $('#plVer', m), verName = $('[name="version"]', m);
+    verName.value = version;
+    let verAuto = !version;   // hasta que se escriba otro, el que dice el archivo
+    const ownedNow = () => st.entry && st.entry.type !== 'series' ? ownedOf({ tmdb: st.entry.tmdb, type: 'movie' }) : null;
+    const paintVersion = () => {
+      const it = ownedNow();
+      ver.classList.toggle('hidden', !it);
+      if (!it) return;
+      $('#plVerMsg', m).textContent = `Ya tienes esta película${it.versions ? ` (${it.versions.map(v => v.label).join(', ')})` : ''}: se añadirá como otra versión, en la misma ficha.`;
+      if (verAuto) verName.value = editionOf(name, [T(it), it.meta?.originalTitle, st.entry.title].filter(Boolean), { quality: true });
+    };
+    verName.addEventListener('input', () => { verAuto = false; });
     const paintEntry = () => {
       const e = st.entry;
       $('#plEntry', m).innerHTML = e
         ? `<div class="pl-chosen"><span><b>${esc(e.title)}</b>${e.year ? ` (${e.year})` : ''} · ${e.type === 'series' ? 'Serie' : 'Película'}</span><button class="link-btn" data-act="change">Cambiar</button>${mode === 'download' ? '<button class="link-btn" data-act="clear">Sin ficha</button>' : ''}</div>`
-        : `<div class="pl-chosen"><span>${mode === 'place' ? 'Elige la ficha:' : 'Sin ficha: al terminar se identificará por el nombre del archivo (si no es seguro, quedará pendiente).'}</span>${st.searching ? '' : '<button class="link-btn" data-act="change">Elegir ficha</button>'}</div>`;
+        : `<div class="pl-chosen"><span>${mode === 'place' ? 'Elige la ficha:' : 'Sin ficha: al terminar se identificará por el nombre del archivo (si no es seguro, quedará pendiente).'}</span>${st.searching ? '' : '<button class="link-btn" data-act="change">Elegir ficha</button>'}</div>
+          ${same ? `<div class="pl-same"><span>¿Es otra versión de <b>${esc(T(same))}</b>${Y(same) ? ` (${Y(same)})` : ''}, que ya tienes?</span><button class="btn btn-ghost btn-sm" data-act="same">Añadir como versión</button></div>` : ''}`;
+      paintVersion();
       form.classList.toggle('hidden', !st.searching);
       list.classList.toggle('hidden', !st.searching);
       // la temporada y el episodio sólo hacen falta al colocar una serie a mano
@@ -3511,6 +3536,9 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
       const t = e.target;
       const act = t.closest('[data-act]')?.dataset.act;
       if (act === 'change') { st.searching = true; paintEntry(); search(); return; }
+      if (act === 'same') { st.entry = { tmdb: same.meta.tmdbId, type: 'movie', title: T(same), year: Y(same) || null }; st.searching = false; paintEntry(); return; }
+      const vn = t.closest('[data-ver-name]');
+      if (vn) { verName.value = vn.dataset.verName; verAuto = false; return; }
       if (act === 'clear') { st.entry = null; st.searching = false; paintEntry(); return; }
       const r = t.closest('.result[data-tmdb]');
       if (r) {
@@ -3526,7 +3554,9 @@ function placeDialog({ mode, name, entry = null, dest = '' }) {
       if (b.dataset.r === '0') { closeModal(); return resolve(null); }
       if (mode === 'place' && !st.entry) return toast('Elige la ficha del título', 'error');
       if (!st.auto && !st.browse) return toast('Elige la carpeta', 'error');
-      const out = { entry: st.entry ? { ...st.entry } : null, dest: st.auto ? '' : st.browse };
+      const version = ownedNow() ? verName.value.trim() : '';
+      if (ownedNow() && !version) { verName.focus(); return toast('Ponle un nombre a la versión', 'error'); }
+      const out = { entry: st.entry ? { ...st.entry } : null, dest: st.auto ? '' : st.browse, ...(version && { version }) };
       if (mode === 'place' && st.entry.type === 'series') {
         const season = $('[name="season"]', m).value.trim(), episode = $('[name="episode"]', m).value.trim();
         if (season || episode) Object.assign(out.entry, { season: +season, episode: +episode });
@@ -4524,7 +4554,7 @@ async function emuleAction(a, el) {
     else if (a === 'dl-place') {
       const p = (S.emule.snap.pending || []).find(x => x.hash === d.hash);
       if (!p) return;
-      const plan = await placeDialog({ mode: 'place', name: p.name, entry: p.suggestion, dest: p.dest });
+      const plan = await placeDialog({ mode: 'place', name: p.name, entry: p.suggestion, dest: p.dest, version: p.version });
       if (!plan) return;
       const r = await call('place', { hash: p.hash, name: p.name, ...plan });
       toast(`Colocada en la biblioteca: ${r.dest}`, 'ok');

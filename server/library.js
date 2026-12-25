@@ -10,7 +10,7 @@ const { setRating, SCALES } = require('./ratings');
 const { TMDB } = require('../src/main/metadata');
 const { LibraryWatcher, isStable } = require('../src/main/watcher');
 const { GENERIC_EPISODE } = require('../src/main/discord');
-const { versionLabels, groupProgress, stripEdition, norm } = require('../src/main/versions');
+const { versionLabels, groupProgress, stripEdition, norm } = require('../src/renderer/versions');
 const { applyListOp, cleanEntry, cleanItems, withWatchlist, WATCHLIST } = require('../src/main/lists');
 const { store } = require('./store');
 const { WatchHistory } = require('./history');
@@ -1536,9 +1536,11 @@ class Library extends EventEmitter {
   /**
    * Ficha ya sabida de una película (su archivo) o una serie (su carpeta) que va a aparecer en el próximo escaneo,
    * como si se hubiera corregido a mano: lo que descarga aMule no se empareja por el nombre. No toca una que ya tenga.
+   * version: el nombre elegido para esa versión de la película
    */
-  pinMatch(type, p, tmdbId) {
+  pinMatch(type, p, tmdbId, version = '') {
     const id = hashId((type === 'movie' ? 'movie:' : 'series:') + p);
+    if (type === 'movie' && version) { this.saveCustom(id, { ...this.custom.data[id], label: version }); this.custom.save(); }
     if (this.metadata.data[id]?.tmdbId) return;
     this.metadata.data[id] = { tmdbId, manual: true, at: 0 };
     this.metadata.save();

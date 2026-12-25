@@ -1,7 +1,8 @@
 // Varias versiones de la misma película (extendida, montaje del director, en color y en blanco y negro, 4K y 1080p…):
 // cada una es un archivo con su id y su progreso, y en la biblioteca salen como un solo título (server/library.js).
-// Aquí, lo que no depende de la biblioteca: el nombre de cada versión según su archivo y el progreso del conjunto.
+// Lo usan el servidor, el escáner y el diálogo de descargas (app.js, como window.versions). Aquí, lo que no depende de la biblioteca: el nombre de cada versión según su archivo y el progreso del conjunto.
 
+(function () {
 /** minúsculas, sin acentos y sólo con letras, números y «&» («Director's.Cut» → «director s cut») */
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^\p{L}\p{N}&]+/gu, ' ').trim();
@@ -99,4 +100,13 @@ function groupProgress(versions, progress) {
   return all.find(x => x.p.watched || x.p.pos >= min) || all[0] || null;
 }
 
-module.exports = { versionLabels, groupProgress, stripEdition, startsWithEdition, norm };
+/** El nombre de la versión que dice un archivo («En color», «Extendida»…), o la calidad si se pide; '' si nada */
+function editionOf(name, titles = [], { quality = false } = {}) {
+  const base = String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '');
+  return editionsIn(base, titles).join(' · ') || (quality ? qualityOf(base) : '');
+}
+
+const api = { versionLabels, groupProgress, stripEdition, startsWithEdition, editionOf, norm };
+if (typeof module === 'object' && module.exports) module.exports = api;
+else window.versions = api;
+})();

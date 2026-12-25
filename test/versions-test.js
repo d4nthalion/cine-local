@@ -1,10 +1,10 @@
-// Varias versiones de una película en un solo título (server/library.js, src/main/versions.js): node test/versions-test.js
+// Varias versiones de una película en un solo título (server/library.js, src/renderer/versions.js): node test/versions-test.js
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Library } = require('../server/library');
-const { versionLabels, stripEdition } = require('../src/main/versions');
+const { versionLabels, stripEdition } = require('../src/renderer/versions');
 const { parseName } = require('../src/main/scanner');
 
 const names = (files, ...titles) => versionLabels(files.map(f => ({ path: '/m/' + f })), titles);
@@ -99,6 +99,13 @@ assert.deepStrictEqual(parseName('Alien 1979 Directors Cut 1080p.mkv'), { title:
   library.setTags(bn.id, []);
   assert.strictEqual(library.item(bn.id).tags, undefined);
   assert.strictEqual(library.item(bn.id).versions[0].label, 'Coloreada 2007');
+
+  // lo que coloca aMule: con el nombre elegido desde el primer escaneo
+  const got = P("It's a Wonderful Life (1946) - Coloreada.mkv");
+  mk(got);
+  library.pinMatch('movie', got, 1585, 'Coloreada: 2007');
+  await library.scan();
+  assert.ok(film('ana')[0].versions.some(v => v.label === 'Coloreada: 2007'), 'versión recién descargada');
 
   // una colección con dos de sus versiones: una sola vez, y también por su ficha
   library.collectionOp('admin', { op: 'create', name: 'Navidad', items: [color.id, bn.id, 'movie:1585', heat.id] });

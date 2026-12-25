@@ -67,6 +67,17 @@ app.on('browser-window-created', async (_e, win) => {
       await js(`markPaths([byId('${id}').path], false)`); await wait(300);
       check(await js('Object.keys(S.lib.progress).length === 0'), '«no vista» quita el progreso de todas');
       await snap('4-final');
+      // descargar otra: reconoce la película que ya se tiene y propone el nombre de la versión
+      await js("window.__plan = placeDialog({ mode: 'download', name: 'Que.bello.es.vivir.(1946).Extendida.[BDrip.1080p].mkv' }); 0"); await snap('5-descarga');
+      check(await js("/¿Es otra versión de/.test(document.querySelector('#plEntry').textContent) && document.querySelector('#plVer').classList.contains('hidden')"), 'descargas: pregunta si es otra versión');
+      await js("document.querySelector('[data-act=same]').click()"); await snap('6-descarga-version');
+      check(await js("document.querySelector('[name=version]').value === 'Extendida'"), 'propone el nombre que dice el archivo');
+      await js("document.querySelector('[data-r=\"1\"]').click()");
+      const plan = await js('window.__plan');
+      check(plan.version === 'Extendida' && plan.entry.tmdb === 1585, 'y se envía: ' + JSON.stringify(plan));
+      await js("window.__plan = placeDialog({ mode: 'download', name: 'Alien.1979.mkv' }); 0");
+      check(await js("!document.querySelector('[data-act=same]')"), 'de una que no se tiene, no pregunta');
+      await js("document.querySelector('[data-r=\"0\"]').click()");
       // corregir una de ellas la separa
       const other = await js(`byId('${id}').versions.find(v => v.label === 'Coloreada').id`);
       await js(`window.api.identify({ itemId: '${other}', tmdbId: 949 })`); await wait(1000);

@@ -599,6 +599,12 @@ a.round-btn, a.check-btn { text-decoration: none; box-sizing: border-box; }
 .pl-list { max-height: 34vh; padding: 0; margin: 0 -12px; }
 .pl-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; color: var(--text-2); }
 .pl-chosen b { color: var(--text); }
+.pl-same { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; color: var(--text-2); }
+.pl-same span { flex: 1; min-width: 200px; }
+.pl-same b { color: var(--text); }
+.pl-vermsg { margin: 0 0 10px; font-size: 13.5px; color: var(--text-2); }
+#plVer .input { width: 100%; }
+#plVer .chips { margin-top: 10px; }
 .pl-ep { display: flex; gap: 14px; margin-top: 10px; }
 .pl-ep label { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13.5px; }
 .pl-ep .input { width: 70px; min-width: 0; }
