@@ -15,11 +15,17 @@ const myName = () => String(S.me?.user || '').toLowerCase();
 /** El perfil que se ve: el de la dirección o el propio */
 const profileName = () => String((S.route.name === 'profile' && S.route.id) || myName()).toLowerCase();
 
+/** Las iniciales, en un SVG: el texto normal se redondea a píxeles enteros y, según el tamaño, queda alto o bajo */
+function pfInitials(t) {
+  const size = t.length === 1 ? 21 : 17;   // en un círculo de 40; la mayúscula mide 0,7 de la letra
+  return `<svg class="pf-ini" viewBox="0 0 40 40" aria-hidden="true"><text x="20" y="${(20 + size * 0.35).toFixed(2)}" font-size="${size}">${esc(t)}</text></svg>`;
+}
+
 /** Foto redonda del usuario (la suya o sus iniciales) */
 function pfAvatar(p, cls = '') {
   const name = p?.name || p?.user || '?';
   const initials = name.split(/[\s._-]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  return `<span class="pf-avatar ${cls}" style="--h:${hue(name)}">${p?.photo ? `<img src="${esc(imgSrc(p.photo))}" alt="">` : `<b>${esc(initials)}</b>`}</span>`;
+  return `<span class="pf-avatar ${cls}" style="--h:${hue(name)}">${p?.photo ? `<img src="${esc(imgSrc(p.photo))}" alt="">` : pfInitials(initials)}</span>`;
 }
 
 /** Los perfiles que puede ver y los nombres visibles de con quien tiene trato */
