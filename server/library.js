@@ -1050,6 +1050,8 @@ class Library extends EventEmitter {
       progress: this.progressView(userName),
       // quitados a mano de «Continuar viendo»: { [id del título]: cuándo } (hideContinue)
       contHidden: u.contHidden || {},
+      // ocultos de Inicio, Películas y Series: { «movie:603» o «id:…»: cuándo } (hideTitles)
+      hidden: u.hidden || {},
       // sus notas (server/ratings.js) y la escala en la que puntúa
       ratings: u.ratings || {},
       ratingScale: u.ratingScale || 'stars',
@@ -1668,6 +1670,18 @@ class Library extends EventEmitter {
     u.data.contHidden = Object.fromEntries(Object.entries(h).filter(([id]) => known.has(id)));
     u.save();
     return u.data.contHidden;
+  }
+
+  /** Ocultar títulos de sus vistas generales, sólo para ese usuario (undo: volver a enseñarlos). Por su clave de lista */
+  hideTitles(userName, { keys, undo } = {}) {
+    const list = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && (TMDB_KEY.test(k) || /^id:[a-f0-9]{6,40}$/.test(k))).slice(0, 50) : [];
+    if (!list.length) throw new Error('Elemento no encontrado');
+    const u = this.user(userName);
+    const h = { ...(u.data.hidden || {}) };
+    for (const k of list) if (undo) delete h[k]; else h[k] = Date.now();
+    u.data.hidden = h;
+    u.save();
+    return h;
   }
 
   /** Poner o quitar la nota de un título (rating: null la quita) y, de paso, la escala que usa por defecto */

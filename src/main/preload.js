@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   social: { people: () => ipcRenderer.invoke('social:people'), op: (q) => ipcRenderer.invoke('social:op', q) },
   hideContinue: (q) => ipcRenderer.invoke('continue:hide', q),
+  hideTitles: (q) => ipcRenderer.invoke('titles:hide', q),
   rate: (q) => ipcRenderer.invoke('ratings:set', q),
   collections: { op: (q) => ipcRenderer.invoke('collections:op', q), seen: () => ipcRenderer.invoke('collections:seen'), image: (q) => ipcRenderer.invoke('collections:image', q) },
   toggleFullscreen: () => ipcRenderer.invoke('window:toggleFullscreen'),
@@ -73,6 +74,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   showInFolder: (p) => ipcRenderer.invoke('shell:showItem', p),
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
+  copyImage: (dataUrl) => ipcRenderer.invoke('clipboard:image', dataUrl),
   // descargas con el aMule del servidor (sólo administradores)
   emule: {
     get: () => ipcRenderer.invoke('downloads:get'),

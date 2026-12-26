@@ -654,6 +654,11 @@ route('POST', '/api/continue/hide', async (req, res, { user }) => {
   try { json(res, 200, library.hideContinue(user, b)); }
   catch (e) { throw e.status ? e : httpError(400, e.message); }
 });
+route('POST', '/api/hidden', async (req, res, { user }) => {
+  const b = await readBody(req);
+  try { json(res, 200, library.hideTitles(user, b)); }
+  catch (e) { throw e.status ? e : httpError(400, e.message); }
+});
 route('GET', '/api/requests', (req, res, { user }) => json(res, 200, requestsView(user)));
 // campana: peticiones propias resueltas y novedades de la biblioteca
 route('GET', '/api/notifications', (req, res, { user, q }) => json(res, 200, library.notifications(user, requests.list(user, false),

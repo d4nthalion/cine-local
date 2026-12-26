@@ -25,6 +25,7 @@ const I = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 5h7l2 2h9v12H3zm2 4v8h14V9z"/></svg>',
   search: '<svg viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>',
   yt: '<svg viewBox="0 0 24 24"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3z"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M4 3l17 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   eye: '<svg viewBox="0 0 24 24"><path d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>',
   tag: '<svg viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11zm4 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>',
   image: '<svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zm2 2v9.6l4-4 4 4 2.5-2.5L19 16.6V6zm11 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg>',
@@ -186,6 +187,8 @@ function listEntryCard(e) {
   return missingCard({ id: e.type === 'movie' ? e.tmdb : null, title: e.title, year: e.year, poster: e.poster },
     { sub: [e.year, 'No la tienes'].filter(Boolean).join(' · '), entry: e });
 }
+/** Ocultado por el usuario de Inicio, Películas y Series (sigue en el buscador, en sus listas y en las colecciones) */
+const isHidden = (it) => !!S.lib.hidden && itemKeys(it).some(k => S.lib.hidden[k]);
 const DAY = 864e5;
 
 function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
@@ -400,6 +403,133 @@ async function hideContinue(itemId, undo = false) {
   if (S.route.name === 'home') render(true);
   if (!undo) toast(`«${T(byId(itemId) || { title: '' })}» quitado de Continuar viendo · Deshacer`, '', () => hideContinue(itemId, true));
 }
+
+/** Ocultar un título de Inicio, Películas y Series (o volver a enseñarlo): sólo para ti, con «Deshacer» en el aviso */
+async function hideTitle(itemId, undo = false) {
+  const it = byId(itemId);
+  if (!it) return;
+  try {
+    S.lib.hidden = await window.api.hideTitles({ keys: undo ? itemKeys(it) : [entryOf(it).key], undo });
+  } catch (e) { toast(errText(e), 'error'); return; }
+  render(true);
+  toast(undo ? `«${T(it)}» vuelve a salir` : `«${T(it)}» oculta · Deshacer`, '', undo ? null : () => hideTitle(itemId, true));
+}
+
+// ---------------------------------------------------------------- menú de una carátula (clic derecho, o mantener pulsado en el móvil)
+/** La imagen de una tarjeta a tamaño completo (las de TMDB se enseñan reducidas) */
+const fullImage = src => src.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//, '$1original/');
+/** Copiar una imagen al portapapeles, en PNG (lo único que aceptan los navegadores) */
+async function copyImage(src) {
+  const png = (async () => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    return WEB ? new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error('PNG')), 'image/png')) : c.toDataURL('image/png');
+  })();
+  try {
+    // en la web se pide el portapapeles ya, con la imagen por llegar: después del clic el navegador podría no dejar
+    if (WEB) await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    else await window.api.copyImage(await png);
+    toast('Imagen copiada', 'ok');
+  } catch { toast('No se ha podido copiar la imagen', 'error'); }
+}
+
+/** Los botones son los mismos data-… que en la ficha: los atiende el clic general */
+function cardMenuHTML(el) {
+  const b = (icon, text, attrs) => `<button role="menuitem" ${attrs}>${icon}${esc(text)}</button>`;
+  const shown = el.querySelector('.art img')?.src, src = shown ? esc(fullImage(shown)) : '';
+  const image = !src ? '' : '<hr>' + b(I.image, 'Copiar imagen', `data-action="img-copy" data-src="${src}"`)
+    + b(I.share, WEB ? 'Abrir imagen en otra pestaña' : 'Abrir imagen en el navegador', `data-action="img-open" data-src="${src}"`);
+  const it = byId(el.dataset.open || el.dataset.play);
+  if (!it) {
+    // no está en la biblioteca: lo que sepa su tarjeta
+    if (!el.dataset.titleId) return '';
+    const raw = el.querySelector('[data-action="wl-toggle"][data-entry]')?.dataset.entry;
+    const e = raw ? JSON.parse(raw) : null, data = raw ? `data-entry="${esc(raw)}"` : '';
+    return [
+      b(I.info, 'Ver ficha', `data-title-type="${el.dataset.titleType}" data-title-id="${el.dataset.titleId}"`),
+      e && hasRequests() && !myRequest(e.key) ? b(I.download, 'Pedir', `data-action="request" ${data}`) : '',
+      e ? '<hr>' + b(inWatchlist(e.key) ? I.bookmarkOn : I.bookmark, inWatchlist(e.key) ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist', `data-action="wl-toggle" ${data}`) + b(I.plus, 'Guardar en una lista…', `data-action="lists-pick" ${data}`) : '',
+      e && socialOn() ? b(I.send, 'Recomendar…', `data-action="recommend" ${data}`) : '',
+      image
+    ].join('');
+  }
+  const id = `data-id="${it.id}"`, seen = isSeen(it), series = it.type === 'series';
+  const wl = watchlistOf().items.some(x => itemKeys(it).includes(x.key));
+  const st = series ? seriesState(it) : null, p = series ? st.p : prog(it.path);
+  const resume = series ? st.mode === 'resume' || st.mode === 'next' : p && !p.watched && p.pos > 30;
+  const rate = /data-rate="([^"]*)"/.exec(ratingLine(it) || '');
+  return [
+    b(I.play, (resume ? 'Continuar' : 'Reproducir') + (series ? ' ' + epLabel(st.ep) : ''), `data-play="${it.id}"${series ? ` data-ep="${st.ep.id}"` : ''}`),
+    !series && resume ? b(I.restart, 'Desde el principio', `data-play="${it.id}" data-from-start="1"`) : '',
+    b(I.info, 'Ver ficha', `data-open="${it.id}"`),
+    '<hr>',
+    b(seen ? I.restart : I.eye, `Marcar ${series ? 'toda la serie ' : ''}como ${seen ? 'no ' : ''}${series ? 'vista' : 'visto'}`, `data-action="mark-all" ${id} data-watched="${seen ? 0 : 1}"`),
+    rate ? b(I.star, 'Puntuar…', `data-rate="${rate[1]}"`) : '',
+    b(wl ? I.bookmarkOn : I.bookmark, wl ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist', `data-action="wl-toggle" ${id}`),
+    b(I.plus, 'Guardar en una lista…', `data-action="lists-pick" ${id}`),
+    socialOn() ? b(I.send, 'Recomendar…', `data-action="recommend" ${id}`) : '',
+    '<hr>',
+    el.dataset.play && resume ? b(I.close, 'Quitar de Continuar viendo', `data-action="cont-hide" ${id}`) : '',
+    isHidden(it) ? b(I.eye, 'Volver a mostrar', `data-action="unhide" ${id}`) : b(I.eyeOff, 'Ocultar de Inicio y ' + (series ? 'Series' : 'Películas'), `data-action="hide" ${id}`),
+    image,
+    canFix(it) || canManage() ? '<hr>' : '',
+    canFix(it) ? b(I.image, 'Cambiar carátula', `data-action="poster" ${id}`) + b(I.tag, 'Corregir coincidencia', `data-action="identify" ${id}`) : '',
+    canManage() ? b(I.tag, 'Etiquetas', `data-action="tags" ${id}`) : ''
+  ].join('');
+}
+
+let cardMenu = null;
+function closeCardMenu(focus = false) {
+  if (!cardMenu) return;
+  const { el, from } = cardMenu;
+  cardMenu = null;
+  el.remove();
+  if (focus) from.focus({ preventScroll: true });
+}
+function openCardMenu(from, x, y) {
+  closeCardMenu();
+  const html = cardMenuHTML(from);
+  if (!html) return false;
+  const el = document.createElement('div');
+  el.className = 'menu card-menu';
+  el.setAttribute('role', 'menu');
+  el.innerHTML = `<div class="cm-title">${esc(from.querySelector('.cap .t')?.textContent || '')}</div>${html}${WEB ? '<div class="cm-hint">Mayús + clic derecho: menú del navegador</div>' : ''}`;
+  document.body.appendChild(el);
+  // siempre entero dentro de la ventana
+  el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + 'px';
+  el.style.top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8)) + 'px';
+  cardMenu = { el, from };
+  el.querySelector('button').focus({ preventScroll: true });
+  return true;
+}
+// en window y al bajar: antes que nadie (el de puntuar corta el clic). Se quita después de que lo atienda quien toque
+window.addEventListener('click', e => { if (cardMenu && e.target.closest?.('.card-menu button')) { const m = cardMenu; setTimeout(() => { if (cardMenu === m) closeCardMenu(); }); } }, true);
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest?.('.card-menu')) { e.preventDefault(); return; }
+  const c = e.shiftKey ? null : e.target.closest?.('.card[data-open], .card[data-play], .card[data-title-id]');   // con Mayús, el del navegador
+  if (!c) { closeCardMenu(); return; }
+  const r = c.getBoundingClientRect();
+  // con el teclado (tecla Menú) no hay ratón: junto a la carátula
+  if (openCardMenu(c, e.clientX || r.left + 20, e.clientY || r.top + 20)) e.preventDefault();
+});
+document.addEventListener('pointerdown', e => { if (cardMenu && !e.target.closest('.card-menu')) closeCardMenu(); }, true);
+document.addEventListener('scroll', e => { if (cardMenu && !cardMenu.el.contains(e.target)) closeCardMenu(); }, true);
+document.addEventListener('wheel', e => { if (cardMenu && !e.target.closest('.card-menu')) closeCardMenu(); }, { passive: true, capture: true });
+window.addEventListener('resize', () => closeCardMenu());
+window.addEventListener('blur', () => closeCardMenu());
+document.addEventListener('keydown', e => {
+  if (!cardMenu) return;
+  if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeCardMenu(true); return; }
+  const list = [...cardMenu.el.querySelectorAll('button')], i = list.indexOf(document.activeElement);
+  const to = e.key === 'ArrowDown' ? (i + 1) % list.length : e.key === 'ArrowUp' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
+  if (to >= 0) { e.preventDefault(); list[to].focus(); }
+  e.stopPropagation();
+}, true);
 
 function row(title, inner, key, more) {
   if (!inner) return '';
@@ -698,11 +828,11 @@ async function loadPerson(key) {
 }
 
 function viewHome() {
-  const items = S.lib.items;
-  if (!items.length) return viewEmpty();
+  if (!S.lib.items.length) return viewEmpty();
+  const items = S.lib.items.filter(i => !isHidden(i));
 
   const withArt = items.filter(i => i.meta?.backdrop);
-  if (!S.heroList.length || S.heroList.some(id => !byId(id)?.meta?.backdrop)) {
+  if (!S.heroList.length || S.heroList.some(id => !byId(id)?.meta?.backdrop || isHidden(byId(id)))) {
     const pool = withArt;
     // prioriza lo añadido recientemente y lo que se está viendo
     const recent = sortItems(pool, 'added').slice(0, 10);
@@ -711,7 +841,7 @@ function viewHome() {
   }
   const hero = heroHTML();
 
-  const cont = continueList();
+  const cont = continueList().filter(c => !isHidden(c.it));
   const recent = sortItems(items, 'added').slice(0, 24);
   const series = sortItems(items.filter(i => i.type === 'series'), 'added');
   const movies = sortItems(items.filter(i => i.type === 'movie'), 'added');
@@ -739,9 +869,10 @@ function viewHome() {
   }
   // lo recomendado con todo lo que has visto y tus notas de Letterboxd; luego, el director y el actor que más te gustan
   const rec = recommendations();
-  if (rec.list.length >= 4) rows += row('Recomendado para ti', rec.list.slice(0, 24).map(r => card(r.it, r.why)).join(''), 'for-you');
-  for (const r of rec.rows) rows += row(r.title, r.list.map(x => card(x.it, x.why)).join(''), r.key);
-  for (const b of becauseYouWatched().slice(0, 1)) rows += row(`Porque viste «${T(b.from)}»`, b.items.map(card).join(''), 'because-' + b.from.id);
+  const forMe = rec.list.filter(r => !isHidden(r.it));
+  if (forMe.length >= 4) rows += row('Recomendado para ti', forMe.slice(0, 24).map(r => card(r.it, r.why)).join(''), 'for-you');
+  for (const r of rec.rows) rows += row(r.title, r.list.filter(x => !isHidden(x.it)).map(x => card(x.it, x.why)).join(''), r.key);
+  for (const b of becauseYouWatched().slice(0, 1)) rows += row(`Porque viste «${T(b.from)}»`, b.items.filter(i => !isHidden(i)).map(card).join(''), 'because-' + b.from.id);
   // sólo si encaja con lo que ves (si no, no sale)
   const forYou = recommendedCollections();
   if (forYou.length) rows += row('Colecciones para ti', forYou.map(r => sagaCard(r.c, r.note)).join(''), 'coll-for-you');
@@ -1531,18 +1662,24 @@ const categoriesOf = (items, min = 3) => CATEGORIES.map(c => [c.name, items.filt
 const GRID_PAGE = 60;   // carátulas que se pintan de cada vez; el resto, al bajar
 function gridList(kind) {
   const f = S.filters[kind];
-  const base = S.lib.items.filter(i => i.type === (kind === 'movies' ? 'movie' : 'series'));
+  const all = S.lib.items.filter(i => i.type === (kind === 'movies' ? 'movie' : 'series'));
+  const hidden = all.filter(isHidden);
+  // el filtro «Ocultas» enseña sólo esas; al recuperar la última, vuelve a «Todas»
+  if (f.seen === 'hidden' && !hidden.length) f.seen = 'all';
+  const base = f.seen === 'hidden' ? hidden : all.filter(i => !isHidden(i));
   const byCat = f.cat ? base.filter(i => inCategory(i, f.cat)) : base;
   const list = f.seen === 'seen' ? byCat.filter(isSeen) : f.seen === 'unseen' ? byCat.filter(i => !isSeen(i)) : byCat;
-  return { base, byCat, list: sortItems(list, f.sort, f.seed) };
+  return { all, hidden, base, byCat, list: sortItems(list, f.sort, f.seed) };
 }
 
 function viewGrid(kind) {
   const f = S.filters[kind];
-  const { base, byCat, list } = gridList(kind);
+  const { all, hidden, base, byCat, list } = gridList(kind);
   const cats = categoriesOf(base);
   if (f.cat && !cats.some(([c]) => c === f.cat)) cats.push([f.cat, byCat.length]);
-  const seen = byCat.filter(isSeen).length;
+  // los recuentos de los otros filtros, también con «Ocultas» puesto
+  const rest = f.seen === 'hidden' ? all.filter(i => !isHidden(i) && (!f.cat || inCategory(i, f.cat))) : byCat;
+  const seen = rest.filter(isSeen).length;
   const title = kind === 'movies' ? 'Películas' : 'Series';
   const shown = Math.max(GRID_PAGE, f.shown || 0);
   return `<div class="page">
@@ -1550,9 +1687,10 @@ function viewGrid(kind) {
     ${kind === 'movies' ? movieTabs('movies') : seriesTabs('series')}
     <div class="toolbar">
       <div class="chips">
-        <button class="chip ${f.seen === 'all' ? 'on' : ''}" data-seen="all">Todas · ${byCat.length}</button>
+        <button class="chip ${f.seen === 'all' ? 'on' : ''}" data-seen="all">Todas · ${rest.length}</button>
         <button class="chip ${f.seen === 'seen' ? 'on' : ''}" data-seen="seen">Vistas · ${seen}</button>
-        <button class="chip ${f.seen === 'unseen' ? 'on' : ''}" data-seen="unseen">Sin ver · ${byCat.length - seen}</button>
+        <button class="chip ${f.seen === 'unseen' ? 'on' : ''}" data-seen="unseen">Sin ver · ${rest.length - seen}</button>
+        ${hidden.length ? `<button class="chip ${f.seen === 'hidden' ? 'on' : ''}" data-seen="hidden">Ocultas · ${hidden.length}</button>` : ''}
       </div>
       <div class="spacer"></div>
       <select class="select" data-sort="${kind}">
@@ -1566,7 +1704,7 @@ function viewGrid(kind) {
       </div>` : ''}
     ${list.length ? `<div class="grid" id="grid" data-kind="${kind}">${list.slice(0, shown).map(card).join('')}</div>
         ${list.length > shown ? `<div class="grid-more" id="gridMore"><span class="spinner sm"></span></div>` : ''}`
-      : `<div class="empty"><p>${base.length ? 'No hay ninguna con estos filtros.' : `No hay ${title.toLowerCase()} en tu biblioteca.`}</p></div>`}
+      : `<div class="empty"><p>${all.length ? 'No hay ninguna con estos filtros.' : `No hay ${title.toLowerCase()} en tu biblioteca.`}</p></div>`}
   </div>`;
 }
 
@@ -4722,6 +4860,9 @@ document.addEventListener('click', async (e) => {
     const a = action.dataset.action;
     if (a === 'back') back();
     else if (a === 'cont-hide') hideContinue(action.dataset.id);
+    else if (a === 'img-copy') copyImage(action.dataset.src);
+    else if (a === 'img-open') { if (WEB) window.open(action.dataset.src, '_blank', 'noopener,noreferrer'); else window.api.openExternal(action.dataset.src); }
+    else if (a === 'hide' || a === 'unhide') hideTitle(action.dataset.id, a === 'unhide');
     else if (a === 'coll-new') openCollectionEditor(null);
     else if (a === 'coll-edit') openCollectionEditor(action.dataset.id);
     else if (a === 'coll-save') saveCollection();

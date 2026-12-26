@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, net, Notification, clipboard, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, net, Notification, clipboard, safeStorage, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Player, findMpv } = require('./player');
@@ -841,6 +841,11 @@ ipcMain.handle('continue:hide', async (_e, q) => {
   if (remoteView) remoteView.contHidden = h;
   return h;
 });
+ipcMain.handle('titles:hide', async (_e, q) => {
+  const h = await api().post('/api/hidden', q);
+  if (remoteView) remoteView.hidden = h;
+  return h;
+});
 ipcMain.handle('favorites:toggle', async (_e, id) => {
   const f = await api().post('/api/favorites/toggle', { id });
   if (remoteView) remoteView.favorites = f;
@@ -863,6 +868,11 @@ ipcMain.handle('shell:open', (_e, url) => {
 });
 ipcMain.handle('shell:showItem', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('clipboard:write', (_e, text) => clipboard.writeText(String(text)));
+ipcMain.handle('clipboard:image', (_e, dataUrl) => {
+  const img = /^data:image\/png;base64,/.test(dataUrl) ? nativeImage.createFromDataURL(dataUrl) : null;
+  if (!img || img.isEmpty()) throw new Error('Imagen no válida');
+  clipboard.writeImage(img);
+});
 
 ipcMain.handle('update:status', () => updater.status());
 ipcMain.handle('update:check', () => updater.check());
