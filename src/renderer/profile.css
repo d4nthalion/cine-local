@@ -3,7 +3,10 @@
 .pf-avatar { --h: 270; position: relative; flex: none; display: grid; place-items: center; width: 40px; aspect-ratio: 1; border-radius: 50%; overflow: hidden;
   background: linear-gradient(150deg, hsl(var(--h) 55% 42%), hsl(calc(var(--h) + 45) 60% 24%)); color: #fff; }
 .pf-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pf-avatar b { font-size: 15px; font-weight: 700; letter-spacing: .02em; line-height: 1; }
+/* la mayúscula, en el centro justo: la caja del texto deja más hueco arriba que abajo. Se recorta a la letra o, donde no
+   se puede (Chromium de antes de la 133, el de la app), se sube lo que baja Segoe UI */
+.pf-avatar b { font-size: 15px; font-weight: 700; letter-spacing: .02em; line-height: 1; transform: translateY(-.067em); }
+@supports (text-box: trim-both cap alphabetic) { .pf-avatar b { transform: none; text-box: trim-both cap alphabetic; } }
 .pf-avatar.sm { width: 32px; }
 .pf-avatar.sm b { font-size: 12px; }
 .pf-avatar.xl { width: clamp(110px, 11vw, 150px); box-shadow: 0 0 0 4px var(--bg), 0 18px 40px rgba(0,0,0,.55); }
