@@ -71,6 +71,11 @@ class Profiles {
         if (t) { cache[k] = t; changed = true; }
       }));
     }
+    // objetivos, plan del mes y listas del escaparate: como en las listas (título y carátula, sin esperar a TMDB)
+    const own = this.library.ownKeys(viewer), local = l => l.map(e => this.library.localEntry(viewer, e, own));
+    if (v.goals) v.goals = v.goals.map(g => g.items ? { ...g, items: local(g.items) } : g);
+    if (v.plan?.items) v.plan = { ...v.plan, items: local(v.plan.items) };
+    if (v.showcase) v.showcase = v.showcase.map(l => ({ ...l, items: local(l.items) }));
     if (changed) { this.titles.data = { ...this.titles.data, [lang]: cache }; this.titles.save(); }
     for (const e of entries) { const t = cache[keyOf(e)]; if (t) e.title = t; }
     return v;

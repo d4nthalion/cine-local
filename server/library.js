@@ -88,6 +88,9 @@ function airingDue(e, now = Date.now()) {
   return now - (e.at || 0) > (live ? 12 : 7 * 24) * 3600e3;
 }
 
+// el título y la carátula de lo que no está en la biblioteca se vuelven a pedir pasados estos días (Library.localEntry)
+const ENTRY_DAYS = 60;
+
 /** Ficha reducida para la lista (ver Library.view) */
 function slimMeta(m) {
   const out = {
@@ -142,6 +145,13 @@ class Library extends EventEmitter {
     // que la ficha principal (el emparejamiento y las correcciones van sólo en metadata.json)
     this.langStores = new Map();
     this.people = store(dataDir, 'people.json', {});
+    // título y carátula, en cada idioma, de lo que está en listas o colecciones sin estar en la biblioteca (localEntry):
+    // { [idioma]: { 'movie:603': { title, poster, overview, at } } }
+    this.entryLang = store(dataDir, 'entry-lang.json', {});
+    this.entryVer = 0;
+    this.entryWant = new Map();   // «idioma|movie:603» → usuarios que lo esperan
+    this.entryFailed = new Map(); // «idioma|movie:603» → cuándo falló
+    this.entryBusy = false;
     // carátulas elegidas a mano: { [id del título]: { poster } }; aparte de metadata.json para que no las borre recargar las fichas
     this.custom = store(dataDir, 'custom.json', {});
     // idiomas de las pistas de cada película, para la etiqueta automática «VOSE»: { [id]: { key, audio, subs, ext } }
@@ -853,8 +863,8 @@ class Library extends EventEmitter {
           items.push(x);
           const e = extra?.[x] || {};
           const tags = this.custom.data[x]?.tags;
-          missing.push({ key: x, type: k[1], tmdb: +k[2], title: e.title || '', year: e.year || null, poster: e.poster || null,
-            backdrop: e.backdrop || null, overview: e.overview || '', ...(tags?.length ? { tags } : {}) });
+          missing.push(this.localEntry(userName, { key: x, type: k[1], tmdb: +k[2], title: e.title || '', year: e.year || null, poster: e.poster || null,
+            backdrop: e.backdrop || null, overview: e.overview || '', ...(tags?.length ? { tags } : {}) }));
         }
         return { ...c, items, missing };
       })
@@ -1001,6 +1011,63 @@ class Library extends EventEmitter {
     return x && x.tmdbId === m.tmdbId ? x.meta : m.meta;
   }
 
+  /**
+   * Una entrada de lista (o de colección) con el título y la carátula en el idioma de las fichas de userName: se guarda con
+   * los del idioma de quien la añadió. Lo que aún no se sabe se pide a TMDB aparte (fetchEntries) y, mientras, sale
+   * como se guardó. No cambia la entrada. own: claves de lo que tiene en la biblioteca (sale con su propia ficha).
+   */
+  localEntry(userName, e, own) {
+    if (!e?.tmdb || !this.settings.data.tmdbKey) return e;
+    const key = `${e.type === 'series' ? 'series' : 'movie'}:${e.tmdb}`;
+    if (own?.has(key)) return e;
+    const lang = this.langOf(userName), c = this.entryLang.data[lang]?.[key];
+    if (!c || Date.now() - c.at > ENTRY_DAYS * 864e5) this.wantEntry(lang, key, userName);
+    if (!c) return e;
+    return { ...e, title: c.title, poster: c.poster || e.poster || null, ...('overview' in e && { overview: c.overview || e.overview }) };
+  }
+
+  /** Las claves de TMDB de lo que tiene y puede ver en la biblioteca */
+  ownKeys(userName) {
+    return new Set([...this.tmdbIds(userName)].filter(([, id]) => this.canSee(userName, id)).map(([k]) => k));
+  }
+
+  /** Listas (o cualquier cosa con items) con sus entradas en el idioma de userName */
+  localLists(userName, lists, own = this.ownKeys(userName)) {
+    return lists.map(l => ({ ...l, items: l.items.map(e => this.localEntry(userName, e, own)) }));
+  }
+
+  wantEntry(lang, key, userName) {
+    const k = lang + '|' + key;
+    if (Date.now() - (this.entryFailed.get(k) || 0) < 3600e3) return;
+    if (!this.entryWant.has(k)) this.entryWant.set(k, new Set());
+    if (userName) this.entryWant.get(k).add(String(userName).toLowerCase());
+    if (this.entryBusy) return;
+    this.entryBusy = true;
+    Promise.resolve().then(() => this.fetchEntries()).catch(e => { this.entryBusy = false; console.error('Títulos de las listas:', e.message); });
+  }
+
+  /** Pide a TMDB lo apuntado por wantEntry, de 6 en 6, y al acabar avisa a quien lo esperaba ('titles') */
+  async fetchEntries() {
+    const changed = new Set();
+    while (this.entryWant.size) {
+      await Promise.all([...this.entryWant].slice(0, 6).map(async ([k, who]) => {
+        const [lang, key] = k.split('|'), [type, id] = key.split(':');
+        try {
+          const d = await this.tmdb(lang).get(`/${type === 'series' ? 'tv' : 'movie'}/${id}`, { language: lang });
+          const title = d.title || d.name;
+          if (!title) throw new Error('Sin título');
+          const all = this.entryLang.data[lang] || (this.entryLang.data[lang] = {}), old = all[key];
+          all[key] = { title, poster: d.poster_path ? 'https://image.tmdb.org/t/p/w500' + d.poster_path : null, overview: cut(d.overview, 600) || '', at: Date.now() };
+          this.entryLang.save();
+          if (old?.title !== title || old?.poster !== all[key].poster) for (const u of this.entryWant.get(k) || who) changed.add(u);
+        } catch { this.entryFailed.set(k, Date.now()); }
+        this.entryWant.delete(k);
+      }));
+    }
+    this.entryBusy = false;   // antes de avisar: lo que se pida a partir de aquí es otra tanda
+    if (changed.size) { this.entryVer++; this.emit('titles', [...changed]); }
+  }
+
   async setSettings(patch) {
     const before = { ...this.settings.data };
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => EDITABLE.has(k) && !PREF_KEYS.has(k)));
@@ -1041,7 +1108,7 @@ class Library extends EventEmitter {
    * (la ficha completa se pide al abrir el título con item()); con miles de títulos la completa pesa varios MB.
    */
   view(userName, { slim = false } = {}) {
-    const u = this.user(userName).data;
+    const u = this.user(userName).data, own = this.ownKeys(userName);
     return {
       items: this.itemsFor(userName, slim),
       scannedAt: this.library.data.scannedAt,
@@ -1056,7 +1123,7 @@ class Library extends EventEmitter {
       ratings: u.ratings || {},
       ratingScale: u.ratingScale || 'stars',
       favorites: this.favoritesOf(u, userName),
-      lists: u.lists || [],
+      lists: this.localLists(userName, u.lists || [], own),
       collections: this.collectionsView(userName),
       // colecciones nuevas desde la última vez (el aviso al estilo de las novedades de Steam)
       collectionsSeenAt: this.collectionsSeenAt(userName),
@@ -1108,7 +1175,7 @@ class Library extends EventEmitter {
 
   /** Cambia si cambia algo de lo que lleva su /api/library: la biblioteca, su idioma o sus datos */
   cacheKey(userName) {
-    return `${this.gen}|${this.langOf(userName)}|${this.user(userName).ver}|${this.rulesVer}|${this.annVer}|${this.socialVer}`;
+    return `${this.gen}|${this.langOf(userName)}|${this.user(userName).ver}|${this.rulesVer}|${this.annVer}|${this.socialVer}|${this.entryVer}`;
   }
 
   /** Títulos de la biblioteca con su ficha (para dar por conseguidas las peticiones) */
@@ -1754,7 +1821,7 @@ class Library extends EventEmitter {
     this.dropListImages(before, u.data.lists);
     // una lista compartida que cambia (o se borra): a los demás se les pone al día
     if (shared?.to?.length) { this.socialVer++; this.emit('social', shared.to); }
-    return u.data.lists;
+    return this.localLists(userName, u.data.lists);
   }
 
   /** Las imágenes subidas para listas que ya no usa ninguna (al cambiarlas, al volver a «Automática» o al borrar la lista) */
@@ -1778,7 +1845,7 @@ class Library extends EventEmitter {
     u.save();
     if (old) this.removeCollectionImage(old);
     if (l.share?.to?.length) { this.socialVer++; this.emit('social', l.share.to); }
-    return u.data.lists;
+    return this.localLists(userName, u.data.lists);
   }
 
   // ---------- lo social: listas compartidas y recomendaciones (sólo con el permiso) ----------
@@ -1837,7 +1904,8 @@ class Library extends EventEmitter {
     // las de un título sin ficha de TMDB (un vídeo de la biblioteca) que no puede ver, fuera: sólo se sabría su nombre
     return this.social.data.recs.filter(r => r.at > since && r.to.includes(me) && !hidden.has(r.id))
       .map(r => ({ id: r.id, from: r.from, text: r.text, at: r.at, entry: r.entry, itemId: this.socialItem(userName, r.entry, ids) }))
-      .filter(r => r.entry.tmdb || r.itemId);
+      .filter(r => r.entry.tmdb || r.itemId)
+      .map(r => r.itemId ? r : { ...r, entry: this.localEntry(userName, r.entry) });
   }
 
   /** Las listas que otros comparten con él (sin las que ha quitado), con sólo los títulos que puede ver */
@@ -1855,7 +1923,7 @@ class Library extends EventEmitter {
           ...(l.poster && { poster: l.poster }), ...(l.backdrop && { backdrop: l.backdrop }) });
       }
     }
-    return out.sort((a, b) => b.at - a.at);
+    return this.localLists(userName, out.sort((a, b) => b.at - a.at));
   }
 
   /**

@@ -234,6 +234,8 @@ requests.on('resolved', r => {
 library.on('watchlist', name => sendTo(u => u.toLowerCase() === name, 'library:changed', () => ({})));
 // una recomendación o una lista compartida (o que cambia): a quien le toca se le vuelve a pedir la biblioteca
 library.on('social', names => { const to = new Set(names); sendTo(u => to.has(u.toLowerCase()), 'library:changed', () => ({})); });
+// títulos y carátulas de sus listas en su idioma, recién llegados de TMDB
+library.on('titles', names => { const to = new Set(names); sendTo(u => to.has(u.toLowerCase()), 'library:changed', () => ({})); });
 library.on('meta:progress', p => broadcast('meta:progress', p));
 library.on('toast', t => broadcast('toast', t));
 // títulos nuevos: a cada uno, sólo lo que puede ver (las carpetas privadas y los límites de cada usuario)
@@ -1039,7 +1041,7 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   library.history.closeIdle(true);
   wrapped.store.flushSync();

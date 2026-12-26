@@ -39,6 +39,7 @@ class LocalServer extends EventEmitter {
     });
     // una película vista sale de la Watchlist: la ventana vuelve a pedir la biblioteca (lleva las listas)
     lib.on('watchlist', () => ev('library:changed', {}));
+    lib.on('titles', () => ev('library:changed', {}));
     lib.on('meta:progress', p => ev('meta:progress', p));
     lib.on('toast', t => ev('toast', t));
     lib.on('new', l => ev('library:new', l));
@@ -58,7 +59,7 @@ class LocalServer extends EventEmitter {
 
   flush(lib = this.library) {
     if (!lib) return;
-    for (const s of [lib.settings, lib.library, lib.metadata, lib.people, lib.custom]) s.flushSync();
+    for (const s of [lib.settings, lib.library, lib.metadata, lib.people, lib.custom, lib.entryLang]) s.flushSync();
     for (const u of lib.users.values()) u.flushSync();
   }
 
