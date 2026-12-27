@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,8 @@ import kotlinx.coroutines.launch
 /** La pestaña de Listas que está abierta (Watchlist, Mis listas o Letterboxd), compartida con Colecciones */
 object ListsTab {
     var value by mutableIntStateOf(0)
+    /** la lista que hay que abrir al llegar (desde el perfil) */
+    var pending by mutableStateOf<String?>(null)
     const val WATCHLIST = 0
     const val MINE = 1
     const val COLLECTIONS = 2
@@ -125,6 +128,12 @@ fun ListsScreen(nav: Nav) {
     val tab = ListsTab.value.let { if (it == ListsTab.LETTERBOXD && !lbOn) ListsTab.WATCHLIST else it }
     val opened = mine.firstOrNull { it.id == open }.takeIf { tab == ListsTab.MINE }
     BackHandler(opened != null) { open = null }
+    LaunchedEffect(ListsTab.pending) {
+        val id = ListsTab.pending ?: return@LaunchedEffect
+        ListsTab.value = if (id == Lists.WATCHLIST) ListsTab.WATCHLIST else ListsTab.MINE
+        open = id.takeIf { it != Lists.WATCHLIST }
+        ListsTab.pending = null
+    }
 
     fun op(block: suspend () -> Unit) = scope.launch {
         error = try { block(); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }

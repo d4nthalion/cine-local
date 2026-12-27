@@ -41,10 +41,21 @@ import com.cinelocal.android.ui.theme.CL
 import com.cinelocal.android.ui.theme.Dur
 import com.cinelocal.android.ui.theme.EaseEmphasized
 
-data class NavTab(val route: String, val label: String, val icon: ImageVector, val iconSelected: ImageVector, val badge: Int = 0)
+data class NavTab(val route: String, val label: String, val icon: ImageVector, val iconSelected: ImageVector, val badge: Int = 0,
+    /** en vez del icono (la foto del perfil); recibe si está marcada */
+    val picture: (@Composable (Boolean) -> Unit)? = null
+)
+
+/** Un número con el degradado de la marca */
+@Composable
+fun CountBadge(n: Int, modifier: Modifier = Modifier) = Box(
+    modifier.defaultMinSize(minWidth = 16.dp).height(16.dp).background(BrandGradient, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp),
+    contentAlignment = Alignment.Center
+) { Text(if (n > 9) "9+" else "$n", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold), color = CL.onAccent) }
 
 /**
- * Barra inferior: las secciones de la barra de arriba de la web (Inicio, Películas, Series, Listas) y "Más".
+ * Barra inferior: las secciones de la barra de arriba de la web (Inicio, Películas, Series, Listas) y el perfil
+ * (con la carpeta compartida, sin perfil, "Más").
  * La pestaña marcada va en blanco con su icono relleno; las demás en gris. [badge]: un número con el degradado.
  */
 @Composable
@@ -66,13 +77,8 @@ fun BottomNav(tabs: List<NavTab>, selected: String?, onSelect: (NavTab) -> Unit)
                         Modifier.size(width = 56.dp, height = 30.dp).background(if (sel) Color(0x38A855F7) else Color.Transparent, RoundedCornerShape(15.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(t.icon, null, Modifier.size(22.dp), tint = c)
-                        if (t.badge > 0) Box(
-                            Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 1.dp)
-                                .defaultMinSize(minWidth = 16.dp).height(16.dp)
-                                .background(BrandGradient, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) { Text(if (t.badge > 9) "9+" else "${t.badge}", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold), color = CL.onAccent) }
+                        if (t.picture != null) t.picture.invoke(sel) else Icon(t.icon, null, Modifier.size(22.dp), tint = c)
+                        if (t.badge > 0) CountBadge(t.badge, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 1.dp))
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(t.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium), color = c, maxLines = 1)

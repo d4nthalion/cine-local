@@ -110,4 +110,30 @@ class CineServerTest {
         AdminApi(sv).place("h", AdminApi.Target(1585, "movie", "X", null), null, null, null, "4K")
         assertEquals("4K", bodyOf(sent[5])["version"]!!.jsonPrimitive.content)
     }
+
+    @Test fun perfilConHuecosYObjetivos() {
+        val body = """{"user":"ana","mine":true,"name":"Ana","photo":"/api/collection-image/x.jpg","movies":[{"key":"movie:603","tmdb":603,"type":"movie","title":"Matrix","year":1999,"poster":null},null,{"key":"id:ab","id":"ab","type":"movie","title":"X","year":null}],
+            "since":null,"stats":{"year":2026,"movies":3,"hours":12},"recent":[{"key":"series:7","type":"series","item":null,"title":"S","episodes":3,"label":"T1 · E1–E3","at":5,"score":85.5}],
+            "goals":[{"id":"g","kind":"set","title":"K","items":[{"key":"movie:1","tmdb":1,"type":"movie","title":"A"}],"progress":{"done":0,"total":1,"before":0,"items":{"movie:1":"todo"},"doneAt":null,"status":"open"}}],
+            "plan":null,"yearStats":null,"days":{"year":2026,"from":"2026-01-01","to":"2026-01-02","minutes":{"2026-01-01":90}},"achievements":[{"id":"classic","icon":"clock","name":"C","got":false}],"watching":null,"showcase":[]}"""
+        val sent = mutableListOf<Request>()
+        val sv = CineServer("https://cine.example.com", "tok", fake(body = body, sent = sent))
+        val p = sv.profile("ana")
+        assertEquals("https://cine.example.com/api/profile/ana", sent[0].url.toString())
+        assertEquals(listOf("Matrix", null, "X"), p.movies.map { it?.title })
+        assertEquals("T1 · E1–E3", p.recent.single().label); assertEquals("todo", p.goals.single().progress.items["movie:1"])
+        // se guarda y se vuelve a leer igual (con sus huecos)
+        assertEquals(p, JsonStore.json.decodeFromString(com.cinelocal.android.core.Profile.serializer(), JsonStore.json.encodeToString(com.cinelocal.android.core.Profile.serializer(), p)))
+        // favoritas: con los huecos y las carátulas propias sin el dominio
+        sv.setProfile(kotlinx.serialization.json.buildJsonObject { put("movies", sv.entries(listOf(null, p.movies[0]!!.copy(poster = "https://cine.example.com/api/collection-image/y.jpg")))) })
+        val m = bodyOf(sent[1])["movies"] as kotlinx.serialization.json.JsonArray
+        assertEquals(kotlinx.serialization.json.JsonNull, m[0])
+        assertEquals("/api/collection-image/y.jpg", m[1].jsonObject["poster"]!!.jsonPrimitive.content)
+        assertEquals("movie", m[1].jsonObject["type"]!!.jsonPrimitive.content)
+        sv.saveGoal(com.cinelocal.android.core.Goal(kind = "count", title = "R", target = 50, year = 2027))
+        val g = bodyOf(sent[2])["goal"]!!.jsonObject
+        assertEquals(50, g["target"]!!.jsonPrimitive.int); assertFalse("items" in g || "id" in g)
+        sv.setProfileImage("photo", byteArrayOf(-1, -40, -1))
+        assertEquals("data:image/jpeg;base64,/9j/", bodyOf(sent[3])["data"]!!.jsonPrimitive.content)
+    }
 }

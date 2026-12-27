@@ -187,7 +187,7 @@ private fun MissingMenu(c: CardTarget.Missing, nav: Nav, scope: CoroutineScope, 
     val groups = listOf(
         buildList {
             add(SheetAction(Icons.Outlined.Info, "Ver ficha", onClick = act(c.onOpen)))
-            if (movie && c.lb.key !in user.requested && (if (settings.server) c.lb.tmdbId != null else settings.ntfyReady))
+            if (c.lb.key !in user.requested && (if (settings.server) c.lb.tmdbId != null else movie && settings.ntfyReady))
                 add(SheetAction(Icons.Rounded.Add, "Pedir", onClick = act {
                     scope.launch { repo.say(attempt { repo.requestDownload(c.lb) }?.let { "No se ha podido pedir: $it" } ?: "«$name» pedida") }
                 }))

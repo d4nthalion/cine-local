@@ -24,9 +24,10 @@ object Lists {
         else ListEntry("id:${t.id}", id = t.id, type = type, title = t.name, year = t.year)
     }
 
-    /** Película que no está en la biblioteca (de la watchlist o buscada en TMDB) */
+    /** Película (o serie) que no está en la biblioteca (de la watchlist o buscada en TMDB) */
     fun entryOf(e: LbEntry): ListEntry? = e.tmdbId?.let {
-        ListEntry("movie:$it", tmdb = it, type = "movie", title = e.localTitle ?: e.film.title, year = e.film.year, poster = e.poster)
+        val type = if (e.series) "series" else "movie"
+        ListEntry("$type:$it", tmdb = it, type = type, title = e.localTitle ?: e.film.title, year = e.film.year, poster = e.poster)
     }
 
     /** El título de la biblioteca de una entrada, si lo tienes */
@@ -35,7 +36,7 @@ object Lists {
         else titles.firstOrNull { it.id == e.id }
 
     /** Para pintarla con MissingCard / RequestSheet como cualquier película que no tienes */
-    fun asLbEntry(e: ListEntry) = LbEntry("tmdb:${e.tmdb}", LbFilm(e.title, e.year), e.tmdb, e.poster, e.title)
+    fun asLbEntry(e: ListEntry) = LbEntry((if (e.type == "series") "tv:" else "tmdb:") + e.tmdb, LbFilm(e.title, e.year), e.tmdb, e.poster, e.title)
 
     fun contains(lists: List<UserList>, key: String) = lists.any { l -> l.items.any { it.key == key } }
 

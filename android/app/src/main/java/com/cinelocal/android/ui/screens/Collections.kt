@@ -400,7 +400,7 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
         itemsIndexed(cells, key = { _, x -> if (x is Title) x.id else (x as CineServer.Missing).key }) { i, x ->
             if (x is CineServer.Missing) {
                 com.cinelocal.android.ui.components.MissingCard(
-                    com.cinelocal.android.core.LbEntry("tmdb:${x.tmdb}", com.cinelocal.android.core.LbFilm(x.title, x.year), x.tmdb, x.poster, x.title), null,
+                    com.cinelocal.android.core.LbEntry((if (x.type == "series") "tv:" else "tmdb:") + x.tmdb, com.cinelocal.android.core.LbFilm(x.title, x.year), x.tmdb, x.poster, x.title), null,
                     tags = x.tags, sub = listOfNotNull(if (c.ranked) "#${i + 1}" else null, x.year?.toString(), if (x.type == "series") "Serie" else null).joinToString(" · "),
                     entry = com.cinelocal.android.core.ListEntry(x.key, x.tmdb, null, x.type, x.title, x.year, x.poster),
                     onTags = if (me?.admin == true) ({ tagging = x.key }) else null

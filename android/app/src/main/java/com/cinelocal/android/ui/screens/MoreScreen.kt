@@ -53,8 +53,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.repo
+import com.cinelocal.android.ui.components.BackTopBar
 import com.cinelocal.android.ui.components.MainTopBar
-import com.cinelocal.android.ui.components.UserInitial
+import com.cinelocal.android.ui.components.UserAvatar
 import com.cinelocal.android.ui.components.rememberDlIndex
 import com.cinelocal.android.ui.components.tapRow
 import com.cinelocal.android.ui.theme.BrandGradient
@@ -62,7 +63,7 @@ import com.cinelocal.android.ui.theme.CL
 import kotlinx.coroutines.launch
 
 /**
- * "Más": lo que en la web está en el menú del usuario y en Administración. Arriba quién eres; luego la biblioteca
+ * "Más" (con el servidor, el menú de arriba a la derecha del perfil): lo que en la web está en el menú del usuario y en Administración. Arriba quién eres; luego la biblioteca
  * (colecciones, directores), tu cuenta (peticiones, descargas en el móvil, ajustes) y, si eres administrador,
  * la administración del servidor.
  */
@@ -85,14 +86,16 @@ fun MoreScreen(nav: Nav) {
     val admin = server && me?.admin == true
 
     Column(Modifier.fillMaxSize()) {
-        MainTopBar(nav)
+        // con el servidor se llega desde el perfil; con la carpeta compartida es una sección de la barra de abajo
+        if (server) BackTopBar("Más", onBack = { nav.back() }) else MainTopBar(nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             // quién eres
             Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val name = if (server) me?.user.orEmpty().ifEmpty { "…" } else "Este móvil"
-                Box(Modifier.size(52.dp).background(BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
-                    if (server) UserInitial(name, 52.dp)
-                    else Icon(Icons.Outlined.PersonOutline, null, Modifier.size(26.dp), tint = Color.White)
+                val card = me?.profile
+                val name = if (server) card?.name ?: me?.user.orEmpty().ifEmpty { "…" } else "Este móvil"
+                if (server) UserAvatar(name, card?.photo, 52.dp)
+                else Box(Modifier.size(52.dp).background(BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.PersonOutline, null, Modifier.size(26.dp), tint = Color.White)
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

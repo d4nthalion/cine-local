@@ -74,6 +74,7 @@ import com.cinelocal.android.Nav
 import com.cinelocal.android.core.DlSummary
 import com.cinelocal.android.core.LbEntry
 import com.cinelocal.android.core.Lists
+import com.cinelocal.android.core.Profiles
 import com.cinelocal.android.core.videoPaths
 import com.cinelocal.android.core.Title
 import com.cinelocal.android.repo
@@ -132,6 +133,7 @@ fun HomeScreen(nav: Nav) {
     val lbEntries by repo.lbEntries.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
     val soon by repo.upcoming.collectAsStateWithLifecycle()
+    val plan = repo.profile.flow.collectAsStateWithLifecycle().value.plan
 
     // sin biblioteca: Entrar (con CineLocal Server) o, desde ahí, la carpeta de red en Ajustes
     if (!settings.configured) { LoginScreen(nav); return }
@@ -252,12 +254,23 @@ fun HomeScreen(nav: Nav) {
             // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
             if (soon.isNotEmpty()) section("Próximamente") {
                 items(soon, key = { "up-" + it.id }) { u ->
-                    val lb = LbEntry("tmdb:${u.tmdb}", com.cinelocal.android.core.LbFilm(u.title, u.year), u.tmdb, u.poster, u.title)
+                    val lb = LbEntry((if (u.type == "series") "tv:" else "tmdb:") + u.tmdb, com.cinelocal.android.core.LbFilm(u.title, u.year), u.tmdb, u.poster, u.title)
                     // la fecha va en la etiqueta; debajo, el año (no cabe más)
                     // en cines (aún sin fecha digital) se distingue de lo que llega a CineLocal
                     val cine = u.dateKind == "cinema" && u.date != null
                     MissingCard(lb, CARD_W, lb.key in user.requested, soon = u.date?.let { (if (cine) "Cines · " else "") + upDay(it, short = true) } ?: "Pronto", soonCinema = cine,
                         entry = com.cinelocal.android.core.ListEntry("${u.type}:${u.tmdb}", u.tmdb, null, u.type, u.title, u.year, u.poster)) { sheet = lb }
+                }
+            }
+            // lo que toca ver este mes según los objetivos del perfil
+            if (settings.server) plan?.takeIf { it.items.isNotEmpty() }?.let { p ->
+                section(Profiles.planTitle(p, home = true), { nav.tab("profile") }) {
+                    items(p.items, key = { "plan-" + it.key }) { e ->
+                        val l = e.asList()
+                        val t = Lists.owned(l, titles)
+                        if (t != null) PosterCard(t, isWatched(t, progress), movieProgress(t), CARD_W, lbOf(t, lbById), sub = e.goalTitle) { nav.detail(t.id) }
+                        else if (l.tmdb != null) Lists.asLbEntry(l).let { lb -> MissingCard(lb, CARD_W, lb.key in user.requested, sub = e.goalTitle, entry = l) { sheet = lb } }
+                    }
                 }
             }
             // la Watchlist (la primera) y las listas propias: lo que tienes, y lo que no, apagado (como la de Letterboxd)

@@ -82,7 +82,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Ficha de una película que no está en la biblioteca (de la watchlist, de una lista, de un actor o buscada en TMDB),
+ * Ficha de una película o serie que no está en la biblioteca (de la watchlist, de una lista, de un actor o buscada en TMDB),
  * a pantalla completa como el mockup: fondo, «No está en tu biblioteca», datos, Pedir (a Peticiones de CineLocal
  * Server o, sin servidor, por ntfy), Buscar en aMule (quien puede descargar), Watchlist y Guardar en lista, quién la ha
  * pedido, la sinopsis, dirección y reparto, y lo del mismo director que ya tienes.
@@ -116,13 +116,14 @@ fun RequestSheet(
     var error by remember { mutableStateOf<String?>(null) }
     val title = e.localTitle ?: e.film.title
     val entry = Lists.entryOf(e)
+    val kind = if (e.series) "series" else "movie"
     var showLists by remember { mutableStateOf(false) }
-    val meta by produceState<Meta?>(null, e.tmdbId) { value = e.tmdbId?.let { repo.tmdbTitle("movie", it) } }
+    val meta by produceState<Meta?>(null, e.tmdbId) { value = e.tmdbId?.let { repo.tmdbTitle(kind, it) } }
     // quién más la ha pedido (con el servidor)
     var askedBy by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(e.tmdbId, requestedAt) {
         if (settings.server && e.tmdbId != null) askedBy = runCatching {
-            repo.requestsView().items.firstOrNull { it.tmdb == e.tmdbId && it.type == "movie" && it.status == "pending" }?.users?.map { it.user }.orEmpty()
+            repo.requestsView().items.firstOrNull { it.tmdb == e.tmdbId && it.type == kind && it.status == "pending" }?.users?.map { it.user }.orEmpty()
         }.getOrDefault(emptyList())
     }
     val close = onDismiss
@@ -197,7 +198,7 @@ fun RequestSheet(
                     // quien puede descargar con aMule la busca directamente (y se coloca sola al terminar)
                     if (me?.downloads == true && e.tmdbId != null) AccentButton("Buscar en aMule", Modifier.fillMaxWidth(), Icons.Rounded.Download) {
                         close()
-                        nav.amuleSearch(e.film.title + (e.film.year?.let { " $it" } ?: ""), com.cinelocal.android.data.AdminApi.Target(e.tmdbId, "movie", title, e.film.year))
+                        nav.amuleSearch(e.film.title + (e.film.year?.let { " $it" } ?: ""), com.cinelocal.android.data.AdminApi.Target(e.tmdbId, kind, title, e.film.year))
                     }
                     if (entry != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val inWl = Lists.watchlist(state.lists)?.let { Lists.contains(listOf(it), entry.key) } == true

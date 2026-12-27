@@ -15,6 +15,7 @@ Versión para móvil de [CineLocal](../README.md): tus películas y series de la
 * El progreso, las listas y las vistas son de cada móvil (con CineLocal Server, los de tu usuario). La **Watchlist** (marcador en la ficha y en el destacado) sustituye a «Mi lista»; en *Listas* está primero y, con Letterboxd, su watchlist va en otra pestaña. Añadir y quitar de una lista se ve al momento.
 * En la ficha de una serie, *Marcar temporada como vista*. Un episodio con dos archivos cuenta como visto si se ha visto cualquiera.
 * **Menú de una carátula:** manteniéndola pulsada (en cualquier pantalla): reproducir, marcar como vista, puntuar, Watchlist, listas, copiar, compartir o abrir la imagen a tamaño completo y **ocultarla de Inicio, Películas y Series**, sólo para ese usuario (sigue en Buscar, en las listas y en las colecciones; el filtro *Ocultas* las recupera). Quien corrige tiene ahí también carátula, emparejamiento y etiquetas (`ui/screens/CardMenu.kt`).
+* **Perfil** (con CineLocal Server), en la última pestaña de la barra: foto, frase y fondo, las cifras del año, las **películas y series favoritas** (se eligen tocando una casilla; con *Editar* se cambian, se quitan y se arrastran), lo último visto, los objetivos con el plan del mes (también en Inicio), las listas que enseñas, tu año, los logros y los perfiles de los demás. Es el mismo de la web. Las tres rayas de arriba abren el menú *Más* (colecciones, directores, peticiones, descargas, ajustes y administración). Con carpeta compartida no hay perfil y la pestaña sigue siendo *Más* (`core/Profile.kt`, `ui/screens/ProfileScreen.kt`, `ProfileEdit.kt` y `Goals.kt`).
 * **Series en emisión** (con CineLocal Server): en la ficha, cuándo sale el siguiente episodio y la lista de los que faltan con su fecha.
 * **Varias versiones de una película** en la misma ficha y, para los administradores, al descargar o colocar con aMule una que ya se tiene, la opción de añadirla como otra versión (`core/Editions.kt`, la misma lógica que `src/renderer/versions.js`).
 * **Letterboxd**, igual que en escritorio (ver abajo).
@@ -117,7 +118,7 @@ Para publicar: sube `versionCode` y `versionName` en `app/build.gradle.kts`, com
 |---|---|
 | `core/` | Modelos, reconocimiento de nombres, escáner, idiomas y elección de actualizaciones. Sin dependencias de Android (preparado para reutilizar en Android TV). |
 | `data/` | Acceso SMB (smbj), TMDB (OkHttp), Letterboxd (WebView), actualizaciones (`Updater`), descargas (`DownloadManager` y `DownloadService`), almacenamiento JSON y `Repository` (equivale a `main.js`). |
-| `ui/` | Pantallas en Compose: Inicio, Películas/Series, Listas, Buscar, Ficha, Descargas y Ajustes. |
+| `ui/` | Pantallas en Compose: Inicio, Películas/Series, Listas, Buscar, Ficha, Perfil, Descargas y Ajustes. |
 | `player/` | Reproductor con LibVLC y sus controles. |
 
 Bibliotecas: Compose (BOM 2026.06.01), LibVLC 3.6.5 (LGPL), smbj 0.14.0 + BouncyCastle (para NTLM), OkHttp, Coil y kotlinx.serialization. El APK incluye LibVLC para `arm64-v8a` (móviles) y `x86_64` (emulador).

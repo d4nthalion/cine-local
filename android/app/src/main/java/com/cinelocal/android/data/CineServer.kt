@@ -4,6 +4,10 @@ import com.cinelocal.android.core.Episode
 import com.cinelocal.android.core.LibraryItem
 import com.cinelocal.android.core.Meta
 import com.cinelocal.android.core.MovieVersion
+import com.cinelocal.android.core.Goal
+import com.cinelocal.android.core.Profile
+import com.cinelocal.android.core.ProfileCard
+import com.cinelocal.android.core.ProfileEntry
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.Rating
 import com.cinelocal.android.core.SubFile
@@ -11,10 +15,12 @@ import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.UserList
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -302,8 +308,43 @@ class CineServer(url: String, private val token: String = "", private val http: 
     // ---------------------------------------------------------------- sesión, ajustes, campana y registro
 
     /** mod: carpetas de los NAS en los que, sin ser administrador, puede corregir coincidencias (moderador) */
-    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false, val tvLink: Boolean = false)
+    @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false, val tvLink: Boolean = false,
+        /** puede ver los perfiles de otros (y ellos el suyo); su nombre visible y su foto */
+        val profiles: Boolean = false, val profile: ProfileCard? = null)
     fun me(): Me = json.decodeFromString(get("/api/me"))
+
+    // ---------------------------------------------------------------- perfil (server/profile.js)
+
+    @Serializable data class People(val people: List<ProfileCard> = emptyList())
+    /** Los perfiles de los demás que puede ver */
+    fun people(): List<ProfileCard> = json.decodeFromString<People>(get("/api/profiles")).people
+    fun profile(user: String): Profile = json.decodeFromString(get("/api/profile/" + java.net.URLEncoder.encode(user, "UTF-8").replace("+", "%20")))
+    /** Cambiar lo que venga en [patch] (name, bio, letterboxd, photo, backdrop, movies, series, movies5, series5, showcase); lo demás queda igual */
+    fun setProfile(patch: JsonObject): Profile = json.decodeFromString(request(post("/api/profile", patch.toString())))
+    /** kind: photo (cuadrada) o backdrop (16:9), ya encuadrada, en JPEG */
+    fun setProfileImage(kind: String, jpeg: ByteArray): Profile {
+        val data = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(jpeg)
+        return json.decodeFromString(request(post("/api/profile/image", """{"kind":${json.encodeToString(kind)},"data":"$data"}""")))
+    }
+    fun saveGoal(g: Goal): Profile {
+        val goal = buildJsonObject {
+            if (g.id.isNotEmpty()) put("id", g.id)
+            put("kind", g.kind); put("title", g.title)
+            g.start?.let { put("start", it) }; g.deadline?.let { put("deadline", it) }; g.perMonth?.let { put("perMonth", it) }
+            if (g.kind == "count") { put("target", g.target); put("year", g.year) }
+            else {
+                put("items", entries(g.items)); put("countBefore", g.countBefore)
+                g.source?.let { put("source", buildJsonObject { put("kind", it.kind); put("name", it.name) }) }
+            }
+        }
+        return json.decodeFromString(request(post("/api/profile/goal", buildJsonObject { put("op", "save"); put("goal", goal) }.toString())))
+    }
+    fun deleteGoal(id: String): Profile = json.decodeFromString(request(post("/api/profile/goal", """{"op":"delete","id":${json.encodeToString(id)}}""")))
+
+    /** Títulos para mandar al perfil: las imágenes propias, sin el dominio (el servidor sólo admite así las suyas) */
+    fun entries(list: List<ProfileEntry?>): JsonElement = json.encodeToJsonElement(
+        ListSerializer(ProfileEntry.serializer().nullable), list.map { it?.copy(poster = it.poster?.removePrefix(base), backdrop = it.backdrop?.removePrefix(base), goalTitle = null) }
+    )
 
     /** Sus ajustes (los del servidor con sus preferencias encima): de aquí sólo se usa el idioma de las fichas */
     @Serializable data class UserSettings(val metaLang: String = "es-ES", val userMetaLang: String = "")
@@ -371,7 +412,9 @@ class CineServer(url: String, private val token: String = "", private val http: 
     /** Una película o serie en la que ha trabajado una persona (TMDB, a través del servidor) */
     @Serializable data class Credit(
         val id: Int, val title: String = "", val year: Int? = null, val poster: String? = null,
-        val character: String? = null, val popularity: Double = 0.0, val votes: Int = 0
+        val character: String? = null, val popularity: Double = 0.0, val votes: Int = 0,
+        /** estreno (AAAA-MM-DD) y minutos: para dejar fuera lo que no ha salido y los cortos */
+        val date: String? = null, val runtime: Int? = null
     )
     /** Ficha de una persona: biografía y lo que ha dirigido (films), interpretado (acted) y los ids de sus series (shows) */
     @Serializable data class PersonInfo(

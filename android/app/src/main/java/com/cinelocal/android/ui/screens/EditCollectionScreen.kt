@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 private val ROW = 64.dp
 
 /** Un título del editor: de la biblioteca o, si aún no está, lo que se sabe de él por TMDB */
-private data class Pick(val key: String, val name: String, val year: Int?, val poster: String?, val backdrop: String?, val missing: Boolean, val series: Boolean)
+internal data class Pick(val key: String, val name: String, val year: Int?, val poster: String?, val backdrop: String?, val missing: Boolean, val series: Boolean)
 
 /**
  * Editar una colección de los administradores (como el mockup): nombre, tipo (colección o top), el fondo, los títulos
@@ -221,7 +221,7 @@ private fun EditBar(nav: Nav, canSave: Boolean, busy: Boolean, onSave: () -> Uni
  * (cambiar la lista a mitad del gesto lo cortaría)
  */
 @Composable
-private fun ReorderList(items: List<String>, pick: (String) -> Pick?, ranked: Boolean, onMove: (List<String>) -> Unit, onRemove: (String) -> Unit) {
+internal fun ReorderList(items: List<String>, pick: (String) -> Pick?, ranked: Boolean, onMove: (List<String>) -> Unit, onRemove: (String) -> Unit) {
     val step = with(LocalDensity.current) { (ROW + 1.dp).toPx() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
@@ -359,7 +359,7 @@ private fun AddTitlesSheet(
 }
 
 @Composable
-private fun AddRow(poster: String?, name: String, sub: String, onClick: () -> Unit) {
+internal fun AddRow(poster: String?, name: String, sub: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().tapRow(onClick = onClick).padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 34.dp, height = 51.dp).clip(RoundedCornerShape(4.dp)).background(CL.bg3)) {
             Artwork(poster, name, null, Modifier.fillMaxSize(), placeholderSize = 8)
@@ -375,7 +375,10 @@ private fun AddRow(poster: String?, name: String, sub: String, onClick: () -> Un
 /** El fondo: el automático o el de uno de sus títulos */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackdropSheet(all: List<Pair<String, String>>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun BackdropSheet(
+    all: List<Pair<String, String>>, current: String, onPick: (String) -> Unit,
+    auto: String = "Automático: el del primer título que lo tenga", onUpload: (() -> Unit)? = null, onDismiss: () -> Unit
+) {
     val opts = all.distinctBy { it.second }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -387,9 +390,13 @@ private fun BackdropSheet(all: List<Pair<String, String>>, current: String, onPi
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Fondo", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = CL.text)
             Text(
-                "Automático: el del primer título que lo tenga", Modifier.padding(horizontal = 20.dp, vertical = 10.dp).tapFade { onPick("") },
+                auto, Modifier.padding(horizontal = 20.dp, vertical = 10.dp).tapFade { onPick("") },
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (current.isEmpty()) FontWeight.Bold else FontWeight.Normal),
                 color = if (current.isEmpty()) Color(0xFFC084FC) else CL.text
+            )
+            if (onUpload != null) Text(
+                "Elegir una imagen del móvil…", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).tapFade(onClick = onUpload),
+                style = MaterialTheme.typography.bodyMedium, color = CL.text
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 opts.forEach { (n, url) ->

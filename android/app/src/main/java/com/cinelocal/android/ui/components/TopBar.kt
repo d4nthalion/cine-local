@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +53,7 @@ import com.cinelocal.android.ui.theme.CL
  * bgAlpha: 0 = transparente sobre el destacado, 1 = fondo bg al 94 %.
  */
 @Composable
-fun MainTopBar(nav: Nav, bgAlpha: Float = 1f, compactLogo: Boolean = false) {
+fun MainTopBar(nav: Nav, bgAlpha: Float = 1f, compactLogo: Boolean = false, end: @Composable () -> Unit = {}) {
     val repo = LocalContext.current.repo
     val status by repo.status.collectAsStateWithLifecycle()
     Column(
@@ -63,7 +64,7 @@ fun MainTopBar(nav: Nav, bgAlpha: Float = 1f, compactLogo: Boolean = false) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BrandLogo(small = compactLogo)
             Spacer(Modifier.weight(1f))
-            // como la cabecera de la web: buscar y avisos; escanear es deslizar hacia abajo y Ajustes está en "Más"
+            // como la cabecera de la web: buscar y avisos; escanear es deslizar hacia abajo y Ajustes está en el menú del perfil
             if (status.scanning) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CL.text2, trackColor = Color.Transparent)
@@ -72,6 +73,7 @@ fun MainTopBar(nav: Nav, bgAlpha: Float = 1f, compactLogo: Boolean = false) {
             DownloadsIcon(nav)
             BarIcon(Icons.Rounded.Search, "Buscar", onClick = nav::search)
             BellIcon(nav)
+            end()
         }
         OfflineBanner()
         if (status.metaTotal > 0) {
@@ -95,6 +97,16 @@ private fun BellIcon(nav: Nav) {
     Box {
         BarIcon(Icons.Rounded.Notifications, if (unread > 0) "Notificaciones, $unread sin ver" else "Notificaciones", onClick = nav::notifications)
         if (unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp).size(8.dp).background(com.cinelocal.android.ui.theme.BrandGradient, CircleShape))
+    }
+}
+
+/** El menú de siempre («Más»), arriba a la derecha del perfil; con el número de peticiones pendientes (administradores) */
+@Composable
+fun MenuIcon(nav: Nav) {
+    val n by LocalContext.current.repo.pendingRequests.collectAsStateWithLifecycle()
+    Box {
+        BarIcon(Icons.Rounded.Menu, if (n > 0) "Menú y ajustes, $n peticiones pendientes" else "Menú y ajustes", onClick = nav::more)
+        if (n > 0) CountBadge(n, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp))
     }
 }
 

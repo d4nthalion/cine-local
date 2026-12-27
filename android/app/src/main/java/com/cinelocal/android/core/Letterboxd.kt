@@ -41,7 +41,10 @@ data class LbData(
 )
 
 /** Película de Letterboxd con su id de TMDB, lista para pintar */
-data class LbEntry(val key: String, val film: LbFilm, val tmdbId: Int?, val poster: String?, val localTitle: String?)
+data class LbEntry(val key: String, val film: LbFilm, val tmdbId: Int?, val poster: String?, val localTitle: String?) {
+    /** Una serie que no tienes: también se abre con la ficha de lo que no tienes (su clave es «tv:<id>») */
+    val series get() = key.startsWith("tv:")
+}
 
 /** Película leída de una página o del RSS, antes de juntarla con lo ya conocido */
 data class LbParsed(

@@ -41,7 +41,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.cinelocal.android.core.ProfileCard
 import com.cinelocal.android.player.PlayerActivity
+import com.cinelocal.android.ui.components.UserAvatar
+import com.cinelocal.android.ui.screens.EditGoalScreen
+import com.cinelocal.android.ui.screens.EditProfileScreen
+import com.cinelocal.android.ui.screens.GoalScreen
+import com.cinelocal.android.ui.screens.ProfileScreen
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -172,7 +183,7 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun notifications() = nav.navigate("notifications") { launchSingleTop = true }
     fun requests() = nav.navigate("requests") { launchSingleTop = true }
     fun myRequests() = nav.navigate("myrequests") { launchSingleTop = true }
-    /** Otra pestaña de Administración: sustituye a la actual (volver lleva a «Más») */
+    /** Otra pestaña de Administración: sustituye a la actual (volver lleva al menú) */
     fun swap(route: String) = nav.navigate(route) {
         nav.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }
         launchSingleTop = true
@@ -197,6 +208,16 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
         launchSingleTop = true
         restoreState = true
     }
+    /** El menú con la biblioteca, la cuenta, los ajustes y la administración */
+    fun more() = nav.navigate("more") { launchSingleTop = true }
+    /** El perfil de otro usuario */
+    fun profile(user: String) = nav.navigate("profile/" + android.net.Uri.encode(user))
+    fun editProfile() = nav.navigate("editprofile") { launchSingleTop = true }
+    fun goal(user: String, id: String) = nav.navigate("goal/" + android.net.Uri.encode(user) + "/" + android.net.Uri.encode(id))
+    /** Editar un objetivo o, sin [id], uno nuevo */
+    fun editGoal(id: String? = null) = nav.navigate("goaledit" + (id?.let { "?id=" + android.net.Uri.encode(it) } ?: "")) { launchSingleTop = true }
+    /** Una de tus listas, encima de lo que había: volver lleva de nuevo ahí (al perfil) */
+    fun openList(id: String) { com.cinelocal.android.ui.screens.ListsTab.pending = id; nav.navigate("list") }
     fun back() = nav.popBackStack()
     /** Toque en la barra de abajo: vuelve a la sección si está debajo en la pila; si no, cambia de pestaña */
     fun section(route: String) { if (nav.currentDestination?.route == route || !nav.popBackStack(route, false)) tab(route) }
@@ -205,30 +226,38 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
         ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit, version))
 }
 
-private fun tabsFor(more: Int) = listOf(
+/** [me]: con el servidor, la última es el perfil con su foto; con la carpeta compartida no hay y es «Más» */
+private fun tabsFor(more: Int, me: ProfileCard?) = listOf(
     NavTab("home", "Inicio", Icons.Outlined.Home, Icons.Filled.Home),
     NavTab("movies", "Películas", Icons.Outlined.Movie, Icons.Filled.Movie),
     NavTab("series", "Series", Icons.Outlined.Tv, Icons.Filled.Tv),
     NavTab("list", "Listas", Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark),
-    NavTab("more", "Más", Icons.Outlined.Menu, Icons.Filled.Menu, badge = more)
+    if (me == null) NavTab("more", "Más", Icons.Outlined.Menu, Icons.Filled.Menu)
+    else NavTab("profile", "Perfil", Icons.Outlined.PersonOutline, Icons.Filled.Person, badge = more) { on ->
+        if (me.user.isEmpty()) androidx.compose.material3.Icon(Icons.Outlined.PersonOutline, null, Modifier.size(22.dp), tint = if (on) CL.text else CL.text2)
+        else UserAvatar(me.name.ifEmpty { me.user }, me.photo, 24.dp, if (on) Modifier.border(1.5.dp, CL.text, CircleShape) else Modifier)
+    }
 )
 // Las secciones de la barra de abajo y las pestañas que cuelgan de ellas (con la barra y la sección marcada)
 private val tabOf = mapOf(
     "home" to "home", "movies" to "movies", "directors" to "movies", "series" to "series",
-    "list" to "list", "collections" to "list", "sagas" to "movies", "more" to "more"
+    "list" to "list", "collections" to "list", "sagas" to "movies", "more" to "more", "profile" to "profile"
 )
 private val tabRoutes = tabOf.keys
 /** Pantallas que cuelgan de una sección y la llevan marcada en la barra de abajo (como los mockups) */
-private fun sectionOf(route: String?): String? = route?.let { r ->
-    tabOf[r] ?: when (r.substringBefore('/').substringBefore('?')) {
+private fun sectionOf(route: String?, server: Boolean): String? = route?.let { r ->
+    val more = if (server) "profile" else "more"
+    (if (r == "more" || r == "profile") more else tabOf[r]) ?: when (r.substringBefore('/').substringBefore('?')) {
         "collection", "editcoll", "watchlist" -> "list"
         "saga", "person", "director" -> "movies"
         "search" -> "home"
-        "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "wrappedadmin", "settings", "downloads" -> "more"
+        "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "wrappedadmin", "settings", "downloads" -> more
+        "profile", "goal" -> "profile"
         else -> null
     }
 }
-private fun isTab(e: NavBackStackEntry) = e.destination.route in tabRoutes
+// «Más» con el servidor se abre desde el perfil: entra de lado, como las demás pantallas
+private fun isTab(e: NavBackStackEntry) = e.destination.route in tabRoutes && e.destination.route != "more"
 
 @Composable
 private fun App() {
@@ -250,8 +279,13 @@ private fun App() {
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) { prefs.edit().putBoolean("permisoPedido", true).apply(); notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
-    // número en "Más": peticiones pendientes (sólo los administradores las tienen)
+    // número en el perfil: peticiones pendientes (sólo los administradores las tienen)
     val pendingReqs by repo.pendingRequests.collectAsStateWithLifecycle()
+
+    // la foto de la barra: la guardada, para que esté desde el principio
+    val myProfile by repo.profile.flow.collectAsStateWithLifecycle()
+    val me by repo.me.collectAsStateWithLifecycle()
+    val myCard = me?.let { it.profile ?: ProfileCard(it.user, it.user) } ?: myProfile.card
 
     // abrir una pantalla pedida desde fuera (notificación de descargas)
     val pending by MainActivity.pendingRoute.collectAsStateWithLifecycle()
@@ -296,7 +330,7 @@ private fun App() {
         bottomBar = {
             // sin biblioteca (Entrar) no hay barra de abajo
             val configured = repo.settings.flow.collectAsStateWithLifecycle().value.configured
-            if (configured || route != "home") sectionOf(route)?.let { sec -> BottomNav(tabsFor(pendingReqs), sec) { nav.section(it.route) } }
+            if (configured || route != "home") sectionOf(route, settingsNow.server)?.let { sec -> BottomNav(tabsFor(pendingReqs, if (settingsNow.server) myCard else null), sec) { nav.section(it.route) } }
         }
     ) { pad ->
         // mantener pulsada una carátula, en cualquier pantalla: su menú
@@ -323,6 +357,15 @@ private fun App() {
         ) {
             composable("home") { HomeScreen(nav) }
             composable("more") { MoreScreen(nav) }
+            // al apagar el servidor en Ajustes, el perfil que quedaba debajo pasa a ser el menú
+            composable("profile") { if (settingsNow.server) ProfileScreen(null, nav) else MoreScreen(nav) }
+            composable("profile/{user}") { entry -> ProfileScreen(entry.arguments?.getString("user").orEmpty(), nav) }
+            composable("editprofile") { EditProfileScreen(nav) }
+            composable("goal/{user}/{id}") { entry -> GoalScreen(entry.arguments?.getString("user").orEmpty(), entry.arguments?.getString("id").orEmpty(), nav) }
+            composable(
+                "goaledit?id={id}",
+                arguments = listOf(androidx.navigation.navArgument("id") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry -> EditGoalScreen(entry.arguments?.getString("id"), nav) }
             composable("movies") { BrowseScreen(BrowseKind.MOVIES, nav) }
             composable("directors") { DirectorsScreen(nav) }
             composable("director/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = true, nav) }

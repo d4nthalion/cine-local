@@ -13,6 +13,8 @@ import com.cinelocal.android.core.LibraryData
 import com.cinelocal.android.core.LibraryItem
 import com.cinelocal.android.core.LibraryScanner
 import com.cinelocal.android.core.MetaEntry
+import com.cinelocal.android.core.Profile
+import com.cinelocal.android.core.ProfileCard
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.SegRequest
 import com.cinelocal.android.core.Settings
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -212,7 +215,7 @@ class Repository(private val context: Context) {
         CineServer(url).login(user, password, otp)
     }
 
-    suspend fun serverLogout() = withContext(Dispatchers.IO) { Push.unregister(context, server()); server().logout() }
+    suspend fun serverLogout() = withContext(Dispatchers.IO) { Push.unregister(context, server()); server().logout(); profile.set(Profile()); people.value = emptyList(); others.value = emptyMap(); me.value = null }
 
     // La biblioteca, los metadatos, el progreso y las listas de la carpeta de red se guardan aparte mientras se usa
     // el servidor (y al revés), para que cambiar de origen no mezcle ni pierda nada
@@ -597,6 +600,11 @@ class Repository(private val context: Context) {
     suspend fun requestDownload(e: LbEntry) = withContext(Dispatchers.IO) {
         val s = settings.value
         val f = e.film
+        if (e.series) {
+            if (!s.server || e.tmdbId == null) throw IOException("Las series sólo se pueden pedir con CineLocal Server")
+            requestSeries(e.tmdbId, e.localTitle ?: f.title, f.year, e.poster, null)
+            return@withContext
+        }
         val name = e.localTitle ?: f.title
         if (s.server) {
             val id = e.tmdbId ?: throw IOException("No se ha encontrado esta película en TMDB y el servidor la necesita para pedirla")
@@ -668,12 +676,70 @@ class Repository(private val context: Context) {
         if (!settings.value.server) return
         val sv = server()
         runCatching { me.value = sv.me() }
+        // el propio perfil, guardado: la foto de la barra, el plan del mes en Inicio y verlo sin conexión
+        me.value?.user?.lowercase()?.ifEmpty { null }?.let { u ->
+            if (profile.value.user.let { it.isNotEmpty() && it != u }) profile.set(Profile())
+            runCatching { gotProfile(sv.profile(u)) }
+            people.value = if (me.value?.profiles == true) runCatching { sv.people() }.getOrDefault(people.value) else emptyList()
+        }
         runCatching { serverLang.value = sv.userSettings() }
         runCatching { notifs.value = sv.notifications() }
         val reqs = runCatching { sv.requestsView() }.getOrNull()
         pendingRequests.value = if (me.value?.admin == true) reqs?.pending ?: 0 else 0
         myPendingRequests.value = reqs?.items?.count { it.mine && it.status == "pending" } ?: 0
     }
+
+    // ---------------------------------------------------------------- perfil
+
+    /** El propio, tal como estaba la última vez que se cargó (user vacío: aún no) */
+    val profile = store("profile.json", Profile.serializer(), Profile())
+    /** Los de otros que se han abierto */
+    val others = MutableStateFlow<Map<String, Profile>>(emptyMap())
+    /** Los de los demás que puede ver */
+    val people = MutableStateFlow<List<ProfileCard>>(emptyList())
+    /** Los cambios, de uno en uno; mientras quede alguno, lo que se ve es lo último que se ha tocado */
+    private val profileLock = kotlinx.coroutines.sync.Mutex()
+    private val profileSeq = AtomicInteger()
+    private val profilePending = AtomicInteger()
+
+    private fun gotProfile(p: Profile) { if (profilePending.get() == 0) profile.set(p) }
+
+    /** El perfil de [user] (null, el propio: además se guarda) */
+    suspend fun loadProfile(user: String? = null): Profile = withContext(Dispatchers.IO) {
+        val own = me.value?.user?.ifEmpty { null } ?: profile.value.user.ifEmpty { null } ?: server().me().also { me.value = it }.user
+        val before = profileSeq.get()
+        val p = server().profile(user ?: own)
+        // si se ha cambiado algo mientras llegaba, lo que trae ya es viejo
+        if (!p.mine) others.update { it + (p.user to p) }
+        else if (before == profileSeq.get()) gotProfile(p)
+        p
+    }
+
+    /** Lo último que ha confirmado el servidor: a lo que se vuelve si un cambio falla */
+    @Volatile private var profileSaved = Profile()
+
+    /**
+     * Cambia el perfil en el servidor. [now]: cómo queda, para verlo ya; si falla, vuelve a como estaba y lanza el
+     * motivo. Sigue aunque se salga de la pantalla
+     */
+    suspend fun editProfile(now: ((Profile) -> Profile)? = null, block: CineServer.() -> Profile) {
+        profileSeq.incrementAndGet()
+        if (profilePending.getAndIncrement() == 0) profileSaved = profile.value
+        if (now != null) profile.update(now)
+        val r = scope.async {
+            profileLock.withLock {
+                val r = runCatching { withContext(Dispatchers.IO) { server().block() } }.onSuccess { profileSaved = it }
+                profileSeq.incrementAndGet()
+                if (profilePending.decrementAndGet() == 0) profile.set(profileSaved)
+                me.update { m -> m?.copy(profile = profile.value.card) }
+                r
+            }
+        }.await()
+        r.getOrThrow()
+    }
+
+    /** La dirección de una imagen del perfil (las subidas vienen sin el dominio) */
+    fun profileImage(url: String?): String? = url?.let { if (it.startsWith("/")) server().absUrl(it) else it }
 
     suspend fun refreshServerExtras() = withContext(Dispatchers.IO) { loadServerExtras() }
 
@@ -722,6 +788,6 @@ class Repository(private val context: Context) {
     }
 
     fun flushAll() {
-        for (s in listOf(settings, library, metadata, progress, userState, letterboxd.store, updater.memory, downloads.index, introDb.store)) s.flush()
+        for (s in listOf(settings, library, metadata, progress, userState, letterboxd.store, updater.memory, downloads.index, introDb.store, profile)) s.flush()
     }
 }

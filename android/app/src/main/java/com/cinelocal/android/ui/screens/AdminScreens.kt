@@ -1162,7 +1162,7 @@ fun TvLinkDialog(onClose: () -> Unit) {
 // ------------------------------------------------------------------------------------------------ Wrapped
 
 /** Elegir un día con el calendario de Android; day: 'AAAA-MM-DD' de partida */
-private fun pickDay(ctx: android.content.Context, day: String?, onPick: (String) -> Unit) {
+internal fun pickDay(ctx: android.content.Context, day: String?, onPick: (String) -> Unit) {
     val d = runCatching { java.time.LocalDate.parse(day) }.getOrNull() ?: java.time.LocalDate.now()
     android.app.DatePickerDialog(ctx, { _, y, m, dd -> onPick(java.time.LocalDate.of(y, m + 1, dd).toString()) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
 }
