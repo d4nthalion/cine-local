@@ -879,7 +879,7 @@ code.path, .set-row code { background: var(--bg-3); padding: 2px 7px; border-rad
 .coll-pick .btn svg { width: 16px; height: 16px; fill: currentColor; }
 .coll-pick-btns { display: flex; gap: 4px; }
 .coll-pick-btns .icon-btn:disabled { opacity: .3; pointer-events: none; }
-.coll-save { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 18px 0; margin-top: 24px;
+.coll-save { z-index: 4; position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 18px 0; margin-top: 24px;
   background: linear-gradient(to top, var(--bg) 60%, transparent); }
 
 /* aviso de colección nueva, al estilo de las novedades de Steam */
@@ -1248,6 +1248,16 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .grid.ranked .cap .rank-num { position: static; grid-row: 1 / span 2; font-size: 38px; -webkit-text-stroke-width: 1.5px; text-shadow: none; }
 .grid.ranked .cap .t, .grid.ranked .cap .s { grid-column: 2; }
 .rank-num.podium { -webkit-text-stroke: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 8px rgba(0,0,0,.7)); }
+/* listas con notas: cada título con su texto al lado */
+.grid.noted { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 26px 28px; }
+.note-cell { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; align-items: start; }
+.li-note { margin: 2px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.coll-note { box-sizing: border-box; width: 100%; min-width: 0; height: auto; min-height: 64px; padding: 8px 10px; font-family: inherit; font-size: 13px; line-height: 1.45; resize: vertical; }
+.coll-note-add { align-self: flex-start; font-size: 12.5px; padding: 4px 0; }
+.rank-row { flex-wrap: wrap; }
+.rank-row .coll-note, .rank-row .coll-note-add { margin-left: 30px; }
+.rank-row .coll-note { flex: 1 1 100%; cursor: text; }
+@media (max-width: 720px) { .coll-head + .req-intro { margin-top: 4px; } .note-cell { grid-template-columns: 112px minmax(0, 1fr); gap: 14px; } }
 
 /* página de un año › «Descubrir» lo mejor de ese año que no tienes */
 .disc-cta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 34px 0 10px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(135deg, rgba(139,92,246,.12), rgba(236,72,153,.08)); }

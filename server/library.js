@@ -1987,12 +1987,13 @@ class Library extends EventEmitter {
         // lo que él no ve sigue en la lista, en su sitio (no lo puede quitar sin saberlo)
         const ids = this.tmdbIds(userName);
         const hidden = l.items.filter(e => { const id = this.entryId(e, ids); return id && !this.canSee(userName, id); });
-        const mine = cleanItems(Array.isArray(q.items) ? q.items : []).filter(e => !hidden.some(h => h.key === e.key));
+        const mine = cleanItems(Array.isArray(q.items) ? q.items : [], l.items).filter(e => !hidden.some(h => h.key === e.key));
         const items = [];
         let k = 0;
         l.items.forEach(e => { if (hidden.includes(e)) items.push(e); else if (k < mine.length) items.push(mine[k++]); });
         items.push(...mine.slice(k));
-        ou.data.lists = applyListOp(ou.data.lists, { op: 'update', id: l.id, name: l.name, description: l.description, ranked: l.ranked, items });
+        ou.data.lists = applyListOp(ou.data.lists, { op: 'update', id: l.id, name: l.name, description: l.description, ranked: l.ranked,
+          items: items.map(e => ({ ...e, note: e.note || '' })) });   // las notas ya van resueltas: la vacía es que la ha quitado
         ou.save();
         return done([owner, ...l.share.to.filter(n => n !== me)]);
       }

@@ -184,8 +184,9 @@ const inAnyList = (key) => (S.lib.lists || []).some(l => l.items.some(x => x.key
 function listEntryCard(e) {
   const it = ownedOf(e);
   if (it) return card(it);
+  const { note, ...entry } = e;   // la nota es de esta lista: no se va con el título si se guarda en otra
   return missingCard({ id: e.type === 'movie' ? e.tmdb : null, title: e.title, year: e.year, poster: e.poster },
-    { sub: [e.year, 'No la tienes'].filter(Boolean).join(' · '), entry: e });
+    { sub: [e.year, 'No la tienes'].filter(Boolean).join(' · '), entry });
 }
 /** Ocultado por el usuario de Inicio, Películas y Series (sigue en el buscador, en sus listas y en las colecciones) */
 const isHidden = (it) => !!S.lib.hidden && itemKeys(it).some(k => S.lib.hidden[k]);
@@ -1241,6 +1242,10 @@ function viewCollectionEdit() {
   const pPoster = it => it.missing ? it.poster : posterOf(it);
   const pArt = it => pPoster(it) ? `<img loading="lazy" src="${esc(pPoster(it))}" alt="">` : placeholder(it.missing ? { title: it.title, type: it.type } : it);
   const pNote = it => it.missing ? ' <em class="coll-missing">No la tienes</em>' : '';
+  // en una lista, un texto breve de cada título (por qué está): se abre con el botón y, si ya lo tiene, sale abierto
+  const noteBox = it => !e.list ? '' : e.notes[it.id] || e.noteOpen === it.id
+    ? `<textarea class="input coll-note" id="note-${esc(it.id)}" data-coll-note="${esc(it.id)}" maxlength="300" rows="3" placeholder="Por qué está en la lista…" aria-label="Nota de ${esc(pT(it))}">${esc(e.notes[it.id] || '')}</textarea>`
+    : `<button class="link-btn coll-note-add" data-coll-note-add="${esc(it.id)}">Añadir nota</button>`;
   // en un Top, lo elegido es una lista numerada que se ordena arrastrando (o con las flechas)
   const row = (it, i) => `<div class="rank-row" draggable="true" data-rank-idx="${i}">
       <span class="rank-grip" title="Arrastra para cambiar el puesto">${I.grip}</span>
@@ -1250,6 +1255,7 @@ function viewCollectionEdit() {
       <div class="coll-pick-btns"><button class="icon-btn sm" title="Subir" data-coll-move="${i}:-1" ${i === 0 ? 'disabled' : ''}>${I.up}</button>
         <button class="icon-btn sm" title="Bajar" data-coll-move="${i}:1" ${i === e.items.length - 1 ? 'disabled' : ''}>${I.down}</button>
         <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>
+      ${noteBox(it)}
     </div>`;
   const mini = (it, i) => `<div class="coll-pick">
       <div class="art">${pArt(it)}</div>
@@ -1257,7 +1263,7 @@ function viewCollectionEdit() {
       ${i === undefined ? `<button class="btn btn-ghost btn-sm" ${it.missing ? `data-coll-add-tmdb="${esc(it.id)}"` : `data-coll-add="${esc(it.id)}"`}>${I.plus}Añadir</button>`
         : `<div class="coll-pick-btns"><button class="icon-btn sm" title="Antes" data-coll-move="${i}:-1" ${i === 0 ? 'disabled' : ''}>${I.left}</button>
           <button class="icon-btn sm" title="Después" data-coll-move="${i}:1" ${i === e.items.length - 1 ? 'disabled' : ''}>${I.right}</button>
-          <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>`}
+          <button class="icon-btn sm" title="Quitar" data-coll-remove="${esc(it.id)}">${I.close}</button></div>${noteBox(it)}`}
     </div>`;
   const L = e.list, what = L ? 'lista' : 'colección';
   // de una lista compartida sólo se cambian los títulos; de la Watchlist, todo menos el nombre
@@ -1473,6 +1479,11 @@ document.addEventListener('drop', ev => {
   if (to !== rankDrag) { const [x] = items.splice(rankDrag, 1); items.splice(to, 0, x); }
   rankDrag = null;
   paintCollectionEdit();
+});
+// al escribir la nota de un puesto, la fila no se arrastra (si no, no se podría seleccionar el texto)
+for (const [ev, on] of [['focusin', false], ['focusout', true]]) document.addEventListener(ev, e => {
+  const r = e.target.matches?.('.coll-note') && e.target.closest('.rank-row');
+  if (r) r.draggable = on;
 });
 document.addEventListener('dragend', () => { rankDrag = null; $$('.rank-row.dragging, .rank-row.over').forEach(x => x.classList.remove('dragging', 'over')); });
 
@@ -1799,14 +1810,15 @@ function viewList() {
     : `${edit}${!isWl && socialOn() ? `<button class="btn btn-ghost btn-sm" data-action="list-share" data-list="${esc(l.id)}">${I.share}Compartir</button>` : ''}${isWl ? ''
       : `<button class="btn btn-ghost btn-sm danger" data-action="list-delete" data-list="${esc(l.id)}">Borrar</button>`}`;
   const bg = listBackdrop(l);
-  const cells = l.items.map(listEntryCard);
+  const noted = l.items.some(e => e.note);
+  const cells = l.items.map(e => noted ? `<div class="note-cell">${listEntryCard(e)}${e.note ? `<p class="li-note">${esc(e.note)}</p>` : ''}</div>` : listEntryCard(e));
   return `<div class="page saga-page">
     ${bg ? `<div class="saga-bg" style="background-image:url('${esc(imgSrc(bg))}')"></div>` : ''}
     ${backBtn}
     <div class="coll-head"><h1 class="page-title">${esc(l.name)}<span class="count">${n}</span></h1><div class="coll-admin">${actions}</div></div>
     ${l.description ? `<p class="coll-desc">${esc(l.description)}</p>` : ''}
     <p class="req-intro">${esc(info)}</p>
-    ${n ? `<div class="grid ${l.ranked ? 'ranked' : ''}">${l.ranked
+    ${n ? `<div class="grid ${l.ranked ? 'ranked' : ''} ${noted ? 'noted' : ''}">${l.ranked
         ? cells.map((c, i) => c.replace('<div class="cap">', `<div class="cap"><span class="rank-num ${i < 3 ? 'podium' : ''}">${i + 1}</span>`)).join('')
         : cells.join('')}</div>`
       : `<div class="empty"><div class="big-ico">${isWl ? I.bookmark : l.shared ? I.share : I.plus}</div><h2>${isWl ? 'Tu Watchlist está vacía' : 'Lista vacía'}</h2>
@@ -1830,16 +1842,17 @@ function listBackdrop(l) {
 function listEditState(id) {
   const l = id ? allLists().find(x => x.id === id) : null;
   if (id && (!l || (l.shared && !l.shared.edit))) return null;
-  const items = [], extra = {};
+  const items = [], extra = {}, notes = {};
   for (const en of l?.items || []) {
     const it = ownedOf(en);
     const k = it ? it.id : en.key;
     if (items.includes(k)) continue;
     items.push(k);
     if (!it) extra[k] = en;
+    if (en.note) notes[k] = en.note;
   }
   return { list: { id: l?.id || null, wl: l?.id === WL, shared: l?.shared || null }, id: l?.id || null, name: l?.name || '', description: l?.description || '',
-    ranked: !!l?.ranked, items, extra, poster: l?.poster || '', backdrop: l?.backdrop || '', posterSaved: l?.poster || '', backdropSaved: l?.backdrop || '', q: '' };
+    ranked: !!l?.ranked, items, extra, notes, noteOpen: null, poster: l?.poster || '', backdrop: l?.backdrop || '', posterSaved: l?.poster || '', backdropSaved: l?.backdrop || '', q: '' };
 }
 function openListEditor(id) {
   const e = listEditState(id);
@@ -1854,9 +1867,10 @@ async function saveListEdit() {
   // lo de la biblioteca, por su ficha (vale aunque cambie el archivo); lo que no tienes, con lo que se sabe de TMDB
   const entries = e.items.map(x => {
     const it = byId(x);
-    if (it) return entryOf(it);
+    const note = (e.notes[x] || '').trim();
+    if (it) return { ...entryOf(it), note };
     const m = e.extra?.[x];
-    return m ? { tmdb: m.tmdb, id: m.id, type: m.type, title: m.title, year: m.year || null, poster: m.poster || null, backdrop: m.backdrop || null } : null;
+    return m ? { note, tmdb: m.tmdb, id: m.id, type: m.type, title: m.title, year: m.year || null, poster: m.poster || null, backdrop: m.backdrop || null } : null;
   }).filter(Boolean);
   try {
     let tab;
@@ -5155,6 +5169,13 @@ document.addEventListener('click', async (e) => {
   }
   const cr = t.closest('[data-coll-ranked]');
   if (cr && S.collEdit) { S.collEdit.ranked = cr.dataset.collRanked === '1'; paintCollectionEdit(); return; }
+  const na = t.closest('[data-coll-note-add]');
+  if (na && S.collEdit) {
+    const id = S.collEdit.noteOpen = na.dataset.collNoteAdd;
+    paintCollectionEdit();
+    document.getElementById('note-' + id)?.focus();
+    return;
+  }
   const ca = t.closest('[data-coll-add], [data-coll-add-tmdb], [data-coll-remove], [data-coll-move]');
   if (ca && S.collEdit) {
     const e = S.collEdit;
@@ -5285,6 +5306,7 @@ document.addEventListener('change', (e) => {
 });
 let collTimer = null;
 document.addEventListener('input', (e) => {
+  if (S.collEdit?.notes && e.target.dataset.collNote) { S.collEdit.notes[e.target.dataset.collNote] = e.target.value; return; }
   if (S.collEdit && ['collName', 'collDesc', 'collSearch'].includes(e.target.id)) {
     const k = { collName: 'name', collDesc: 'description', collSearch: 'q' }[e.target.id];
     S.collEdit[k] = e.target.value;

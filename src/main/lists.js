@@ -2,7 +2,8 @@
 // «Mi lista», state.favorites, que se pasa a ella la primera vez) y las propias.
 // Lo usan CineLocal Server (data/users/<usuario>.json) y la biblioteca local de la app de escritorio.
 //
-// Cada entrada describe la película o serie, no el archivo: { key, tmdb, type, title, year, poster }.
+// Cada entrada describe la película o serie, no el archivo: { key, tmdb, type, title, year, poster } y, si se ha
+// escrito, note: un texto breve de por qué está en la lista (lo ve también con quien se comparte).
 // Así una lista puede tener títulos que aún no están en la biblioteca (aparecen como disponibles al conseguirlos),
 // sobrevive a mover o renombrar archivos y vale igual en el PC, el servidor y el móvil.
 // Sin ficha de TMDB se guarda el id de la biblioteca: { key: 'id:<id>', id, type, title, year }.
@@ -12,6 +13,7 @@ const MAX_LISTS = 50;
 const MAX_ITEMS = 5000;
 const MAX_NAME = 60;
 const MAX_DESC = 600;
+const MAX_NOTE = 300;
 
 const WATCHLIST = 'watchlist';
 const cleanName = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
@@ -19,6 +21,8 @@ const cleanName = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, MAX_
 const reserved = n => ['watchlist', 'mi lista'].includes(n.toLowerCase());
 /** Imagen de TMDB o una subida al servidor (/api/collection-image/…); cualquier otra cosa, ninguna */
 const cleanImage = u => typeof u === 'string' && (/^https:\/\/image\.tmdb\.org\//.test(u) || /^\/api\/collection-image\/[a-f0-9]{24}\.(jpg|png|webp)$/.test(u)) ? u.slice(0, 300) : null;
+
+const cleanNote = n => String(n || '').replace(/\r/g, '').trim().slice(0, MAX_NOTE);
 
 /** Sólo los campos conocidos y con valores razonables (lo que llega de la ventana o de otro dispositivo) */
 function cleanEntry(e) {
@@ -28,7 +32,7 @@ function cleanEntry(e) {
   const id = typeof e.id === 'string' && /^[\w-]{1,64}$/.test(e.id) ? e.id : null;
   if (!tmdb && !id) throw new Error('Falta el título');
   const tmdbImg = u => typeof u === 'string' && /^https:\/\/image\.tmdb\.org\//.test(u) ? u.slice(0, 300) : null;
-  const poster = tmdbImg(e.poster), backdrop = tmdbImg(e.backdrop);
+  const poster = tmdbImg(e.poster), backdrop = tmdbImg(e.backdrop), note = cleanNote(e.note);
   return {
     key: tmdb ? `${type}:${tmdb}` : `id:${id}`,
     ...(tmdb ? { tmdb } : { id }),
@@ -37,7 +41,8 @@ function cleanEntry(e) {
     year: Number.isInteger(+e.year) && +e.year > 1800 ? +e.year : null,
     poster,
     // el fondo, para la página de la lista (sólo si se sabe: lo de TMDB al añadirlo desde el editor)
-    ...(backdrop && { backdrop })
+    ...(backdrop && { backdrop }),
+    ...(note && { note })
   };
 }
 
@@ -91,18 +96,27 @@ function applyListOp(lists = [], { op, id, name, entry, ...q } = {}) {
       const v = cleanImage(q[k]);
       if (v) l[k] = v; else delete l[k];
     }
-    if (Array.isArray(q.items)) l.items = cleanItems(q.items);
+    if (Array.isArray(q.items)) l.items = cleanItems(q.items, l.items);
   } else {
     throw new Error('Operación de listas no válida');
   }
   return out;
 }
 
-/** Los títulos de una lista, en su orden, sin repetidos ni los que no valen */
-function cleanItems(items) {
-  const out = [], keys = new Set();
+/**
+ * Los títulos de una lista, en su orden, sin repetidos ni los que no valen. Un título que llega sin note (una app de
+ * antes de las notas) se queda con la que tenía en [before]; con note vacía, se le quita.
+ */
+function cleanItems(items, before = []) {
+  const out = [], keys = new Set(), notes = new Map(before.filter(e => e.note).map(e => [e.key, e.note]));
   for (const e of items.slice(0, MAX_ITEMS)) {
-    try { const c = cleanEntry(e); if (!keys.has(c.key)) { keys.add(c.key); out.push(c); } } catch {}
+    try {
+      const c = cleanEntry(e);
+      if (keys.has(c.key)) continue;
+      keys.add(c.key);
+      if (e.note === undefined && notes.has(c.key)) c.note = notes.get(c.key);
+      out.push(c);
+    } catch {}
   }
   return out;
 }

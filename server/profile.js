@@ -259,7 +259,9 @@ class Profiles {
     let lists = [];
     try { lists = this.library.user(userName).data.lists || []; } catch {}
     return ids.map(id => lists.find(l => l.id === id)).filter(Boolean).map(l => ({
-      id: l.id, name: l.name, count: l.items.length, ranked: !!l.ranked, items: l.items.slice(0, 12)
+      id: l.id, name: l.name, count: l.items.length, ranked: !!l.ranked,
+      // sin las notas: son para con quien se comparte la lista
+      items: l.items.slice(0, 12).map(({ note, ...e }) => e)
     }));
   }
 
