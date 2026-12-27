@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -41,10 +42,14 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, scale: Float = 0.
     graphicsLayer { scaleX = s; scaleY = s }
 }
 
-/** Pulsable sin ripple, con escala al pulsar */
-fun Modifier.tapScale(scale: Float = 0.96f, role: Role = Role.Button, onClick: () -> Unit): Modifier = composed {
+/** Pulsable sin ripple, con escala al pulsar; [onLong]: mantener pulsado (el menú de una carátula) */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.tapScale(scale: Float = 0.96f, role: Role = Role.Button, onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
-    pressScale(interaction, scale).clickable(interaction, indication = null, role = role, onClick = onClick)
+    pressScale(interaction, scale).then(
+        if (onLong == null) Modifier.clickable(interaction, indication = null, role = role, onClick = onClick)
+        else Modifier.combinedClickable(interaction, indication = null, role = role, onLongClickLabel = "Opciones", onLongClick = onLong, onClick = onClick)
+    )
 }
 
 /** Pulsable sin ripple que baja el alfa mientras se pulsa (iconos, pestañas) */

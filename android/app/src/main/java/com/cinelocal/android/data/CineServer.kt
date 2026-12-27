@@ -5,6 +5,7 @@ import com.cinelocal.android.core.LibraryItem
 import com.cinelocal.android.core.Meta
 import com.cinelocal.android.core.MovieVersion
 import com.cinelocal.android.core.Progress
+import com.cinelocal.android.core.Rating
 import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.UserList
@@ -14,7 +15,10 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -68,6 +72,10 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val lists: List<UserList> = emptyList(),
         /** quitados a mano de «Continuar viendo» (servidor 1.23.10) */
         val contHidden: Map<String, Long> = emptyMap(),
+        /** ocultados de Inicio, Películas y Series (servidor 1.25) */
+        val hidden: Map<String, Long> = emptyMap(),
+        /** sus notas y en qué escala puntúa (stars · score · detail) */
+        val ratings: JsonObject? = null, val ratingScale: String = "stars",
         val collections: List<Coll> = emptyList(), val collectionsSeenAt: Long = 0,
         /** avisos de los administradores que salen al abrir la app (con el mismo «visto» que las colecciones) */
         val news: List<Notif> = emptyList(),
@@ -139,7 +147,16 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val news: List<Notif> = emptyList(),
         val wrapped: WrappedInfo? = null,
         val upcoming: List<Upcoming> = emptyList(),
-        val contHidden: Map<String, Long> = emptyMap()
+        val contHidden: Map<String, Long> = emptyMap(),
+        val hidden: Map<String, Long> = emptyMap(),
+        val ratings: Ratings = Ratings()
+    )
+
+    /** Sus notas (clave «movie:603») y la escala en la que puntúa */
+    data class Ratings(val all: Map<String, Rating> = emptyMap(), val scale: String = "stars")
+    /** Nota por nota: una rara no deja sin las demás (ni sin biblioteca) */
+    private fun ratingsOf(all: JsonObject?, scale: String?) = Ratings(
+        all.orEmpty().mapNotNull { (k, v) -> runCatching { k to json.decodeFromJsonElement(Rating.serializer(), v) }.getOrNull() }.toMap(), scale ?: "stars"
     )
 
     // ---------------------------------------------------------------- peticiones
@@ -186,7 +203,7 @@ class CineServer(url: String, private val token: String = "", private val http: 
         }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
-        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) }, v.contHidden)
+        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) }, v.contHidden, v.hidden, ratingsOf(v.ratings, v.ratingScale))
     }
 
     fun reportProgress(id: String, pos: Double, dur: Double) {
@@ -207,6 +224,27 @@ class CineServer(url: String, private val token: String = "", private val http: 
     fun hideContinue(itemId: String, undo: Boolean = false): Map<String, Long> {
         val body = "{\"itemId\":${json.encodeToString(itemId)},\"undo\":$undo}"
         return json.decodeFromString(MapSerializer(String.serializer(), Long.serializer()), request(post("/api/continue/hide", body)))
+    }
+
+    /** Ocultar títulos de Inicio, Películas y Series por sus claves (undo: volver a enseñarlos). Devuelve todos los ocultos */
+    fun hideTitles(keys: List<String>, undo: Boolean = false): Map<String, Long> {
+        val body = "{\"keys\":${json.encodeToString(keys)},\"undo\":$undo}"
+        return json.decodeFromString(MapSerializer(String.serializer(), Long.serializer()), request(post("/api/hidden", body)))
+    }
+
+    /** Poner la nota de un título ([r] null: quitarla). Devuelve todas */
+    fun rate(entry: ListEntry, r: Rating?): Ratings {
+        val body = buildJsonObject {
+            put("key", entry.key); put("title", entry.title)
+            put("rating", if (r == null) JsonNull else buildJsonObject {
+                put("mode", r.mode)
+                r.stars?.let { put("stars", it) }; r.score?.let { put("score", it) }; r.personal?.let { put("personal", it) }
+                if (r.aspects.isNotEmpty()) put("aspects", buildJsonObject { r.aspects.forEach { (k, n) -> put(k, n) } })
+            })
+            put("info", buildJsonObject { put("title", entry.title); entry.year?.let { put("year", it) }; entry.poster?.let { put("poster", it) } })
+        }
+        val o = json.parseToJsonElement(request(post("/api/ratings", body.toString()))) as JsonObject
+        return ratingsOf(o["ratings"] as? JsonObject, o["ratingScale"]?.jsonPrimitive?.contentOrNull)
     }
 
     /** Listas propias: create · rename · delete · toggle (src/main/lists.js en el servidor). Devuelve todas */

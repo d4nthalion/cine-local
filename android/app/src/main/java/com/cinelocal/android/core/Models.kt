@@ -95,8 +95,13 @@ data class Meta(
     /** saga de TMDB a la que pertenece la película (Sagas) */
     val collection: MetaCollection? = null,
     /** directores con su foto (Directores) */
-    val directors: List<Person> = emptyList()
+    val directors: List<Person> = emptyList(),
+    /** series en emisión: la temporada que viene, con las fechas de sus episodios (lo pone el servidor) */
+    val coming: ComingSeason? = null
 )
+
+@Serializable
+data class ComingSeason(val season: Int, val name: String? = null, val airDate: String? = null, val episodes: Map<Int, EpisodeMeta> = emptyMap())
 
 @Serializable
 data class MetaCollection(val id: Int, val name: String, val poster: String? = null, val backdrop: String? = null)
@@ -144,7 +149,9 @@ data class UserState(
     val lists: List<UserList> = emptyList(),      // la Watchlist (la primera) y las listas propias
     val requested: Map<String, Long> = emptyMap(),   // películas pedidas por ntfy: clave de Letterboxd (o "tmdb:<id>" si se buscó en TMDB) → cuándo
     /** quitados a mano de «Continuar viendo»: id del título → cuándo (vuelven al ver algo suyo después) */
-    val contHidden: Map<String, Long> = emptyMap()
+    val contHidden: Map<String, Long> = emptyMap(),
+    /** ocultados de Inicio, Películas y Series: clave de lista del título → cuándo (Lists.isHidden) */
+    val hidden: Map<String, Long> = emptyMap()
 )
 
 @Serializable

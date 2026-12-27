@@ -402,7 +402,8 @@ private fun CollDetail(c: Coll, kind: String, nav: Nav, onEdit: (() -> Unit)? = 
                 com.cinelocal.android.ui.components.MissingCard(
                     com.cinelocal.android.core.LbEntry("tmdb:${x.tmdb}", com.cinelocal.android.core.LbFilm(x.title, x.year), x.tmdb, x.poster, x.title), null,
                     tags = x.tags, sub = listOfNotNull(if (c.ranked) "#${i + 1}" else null, x.year?.toString(), if (x.type == "series") "Serie" else null).joinToString(" · "),
-                    onLongClick = if (me?.admin == true) ({ tagging = x.key }) else null
+                    entry = com.cinelocal.android.core.ListEntry(x.key, x.tmdb, null, x.type, x.title, x.year, x.poster),
+                    onTags = if (me?.admin == true) ({ tagging = x.key }) else null
                 ) { opened = x.key }
                 return@itemsIndexed
             }

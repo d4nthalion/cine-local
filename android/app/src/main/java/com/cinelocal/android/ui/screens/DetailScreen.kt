@@ -106,7 +106,11 @@ import com.cinelocal.android.repo
 import com.cinelocal.android.ui.SeriesMode
 import com.cinelocal.android.core.DlState
 import com.cinelocal.android.ui.SeriesState
+import com.cinelocal.android.ui.airDay
+import com.cinelocal.android.ui.comingEpisodes
 import com.cinelocal.android.ui.epMeta
+import com.cinelocal.android.ui.inDays
+import com.cinelocal.android.ui.nextAir
 import com.cinelocal.android.ui.fmtDateShort
 import com.cinelocal.android.ui.fmtLeft
 import com.cinelocal.android.ui.fmtRuntime
@@ -183,6 +187,9 @@ fun DetailScreen(id: String, nav: Nav) {
     val watched = isWatched(t, progress)
     var identifying by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
+    val ratings by repo.ratings.collectAsStateWithLifecycle()
+    var rating by remember { mutableStateOf(false) }
+    val coming = remember(t) { if (t.isMovie) emptyList() else comingEpisodes(t.meta, t.item.episodes) }
     var collecting by remember { mutableStateOf(false) }
     // con CineLocal Server, corregir es de los administradores y de los moderadores del NAS en el que está
     val me by repo.me.collectAsStateWithLifecycle()
@@ -234,6 +241,7 @@ fun DetailScreen(id: String, nav: Nav) {
                     }
                     MetaLine(t)
                     lbOf(t, lbById)?.let { LbLine(it, nav) }
+                    ratings.all[Lists.entryOf(t).key]?.takeIf { server }?.let { r -> MyRating(r.show(ratings.scale)) { rating = true } }
 
                     if (t.isMovie) {
                         if (t.item.versions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -255,6 +263,7 @@ fun DetailScreen(id: String, nav: Nav) {
                             RoundIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Guardar en lista", inLists) { showLists = true }
                         }
                         if (st?.mode == SeriesMode.RESUME && st.p != null) ProgressLine(fraction(st.p))
+                        nextAir(coming)?.let { NextAirLine(it) }
                     }
 
                     if (t.isMovie) About(t, nav)
@@ -295,6 +304,12 @@ fun DetailScreen(id: String, nav: Nav) {
                         val target = remember(t, e) { DlTarget(t, listOf(e), "${e.label} de «${t.name}»") }
                         EpisodeDownloadIcon(target, DlSummary.of(target.paths, dlIndex), dla)
                     }
+                }
+                // los que faltan por salir, con su fecha
+                val soon = coming.filter { it.episode != null }
+                if (soon.isNotEmpty()) {
+                    item(key = "soonH") { BlockTitle("Próximos episodios") }
+                    itemsIndexed(soon, key = { _, c -> "soon-${c.season}-${c.episode}" }) { i, c -> ComingRow(c, i > 0) }
                 }
                 item(key = "about") { About(t, nav, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) }
                 if (m?.cast?.isNotEmpty() == true) {
@@ -352,6 +367,7 @@ fun DetailScreen(id: String, nav: Nav) {
 
     // con versiones, se corrige la elegida (la otra se queda como está)
     if (identifying) IdentifyDialog(version?.let { tv.copy(item = tv.item.copy(id = it.id)) } ?: t) { identifying = false }
+    if (rating) RatingDialog(t) { rating = false }
     if (collecting) CollectionPickSheet(t) { collecting = false }
     if (tagging) TagsDialog(t.id, t.item.tags) { tagging = false }
 }
@@ -641,6 +657,42 @@ private fun BlockTitle(text: String) = Text(
     style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text
 )
 
+/** «Tu nota ★★★★ · Cambiar» (se pone desde el menú de la carátula) */
+@Composable
+private fun MyRating(text: String, onChange: () -> Unit) {
+    Row(Modifier.tapFade(onClick = onChange), verticalAlignment = Alignment.CenterVertically) {
+        val st = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp)
+        Text("Tu nota  ", style = st, color = CL.text2)
+        Text(text, style = st.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFFBBF24))
+        Text("  Cambiar", style = st, color = Color(0xFFC084FC))
+    }
+}
+
+/** «Próximo episodio T1:E3 · domingo, 3 de enero · en 9 días» */
+@Composable
+private fun NextAirLine(n: com.cinelocal.android.ui.NextAir) = Text(
+    buildAnnotatedString {
+        withStyle(SpanStyle(color = CL.text, fontWeight = FontWeight.SemiBold)) { append(n.title) }
+        append("  ${n.what} · ${n.day} · ")
+        withStyle(SpanStyle(color = Color(0xFFC084FC), fontWeight = FontWeight.SemiBold)) { append(n.left.replace(' ', '\u00a0')) }
+    },
+    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = CL.text2
+)
+
+/** Un episodio que aún no ha salido: número, título y cuándo */
+@Composable
+private fun ComingRow(c: com.cinelocal.android.ui.ComingEpisode, line: Boolean) {
+    if (line) Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(Color(0x12FFFFFF)))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(c.label, Modifier.width(64.dp), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = CL.text3)
+        Column(Modifier.weight(1f)) {
+            Text(c.meta.title ?: "Episodio ${c.episode}", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(airDay(c.date), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = CL.text2)
+        }
+        Text(inDays(c.date), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Color(0xFFC084FC))
+    }
+}
+
 /** Reparto: foto redonda (o las iniciales), nombre y personaje; al tocarlo, su página con lo que ha hecho */
 @Composable
 private fun CastCard(name: String, character: String?, photo: String?, onClick: () -> Unit) {
@@ -725,7 +777,7 @@ private fun EpisodeRow(
 
 /** Corregir coincidencia: buscar en TMDB y elegir el resultado correcto (se recuerda al reescanear) */
 @Composable
-private fun IdentifyDialog(t: Title, onClose: () -> Unit) {
+internal fun IdentifyDialog(t: Title, onClose: () -> Unit) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(t.item.title) }

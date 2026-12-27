@@ -68,4 +68,46 @@ class CineServerTest {
             assertTrue(e.message!!.contains("50 peticiones"))
         }
     }
+
+    @Test fun bibliotecaConOcultasNotasYProximosEpisodios() {
+        val body = """{"items":[{"id":"s1","type":"series","path":"S","title":"Magos","seasons":[1],"meta":{"tmdbId":7,"title":"Magos","status":"Returning Series",
+            "seasons":{"1":{"episodes":{"2":{"name":"Dos","airDate":"2027-01-03"}}}},"coming":{"season":2,"name":"T2","airDate":"2027-05-01","episodes":{"1":{"name":"Uno","airDate":"2027-05-01"}}}}}],
+            "hidden":{"movie:603":1766700000000},"ratingScale":"detail",
+            "ratings":{"movie:603":{"mode":"detail","personal":8,"aspects":{"guion":6},"mean":6,"v":70,"at":1,"t":{"title":"Matrix"}},"movie:1":"rara"}}"""
+        val r = CineServer("https://cine.example.com", "tok", fake(body = body, sent = mutableListOf())).library()
+        assertEquals(setOf("movie:603"), r.hidden.keys)
+        assertEquals("detail", r.ratings.scale)
+        assertEquals(setOf("movie:603"), r.ratings.all.keys)   // la que no se entiende no estropea lo demás
+        assertEquals(6.0, r.ratings.all["movie:603"]!!.aspects["guion"]!!, 0.0)
+        val m = r.meta["s1"]!!
+        assertEquals(2, m.coming!!.season)
+        assertEquals("2027-05-01", m.coming!!.episodes[1]!!.airDate)
+        // un servidor de antes: sin nada de eso
+        val old = CineServer("https://cine.example.com", "tok", fake(body = """{"items":[]}""", sent = mutableListOf())).library()
+        assertTrue(old.hidden.isEmpty() && old.ratings.all.isEmpty())
+        assertEquals("stars", old.ratings.scale)
+    }
+
+    @Test fun ocultarPuntuarYVersiones() {
+        val sent = mutableListOf<Request>()
+        val sv = CineServer("https://cine.example.com", "tok", fake(body = """{"movie:603":5}""", sent = sent))
+        assertEquals(mapOf("movie:603" to 5L), sv.hideTitles(listOf("movie:603"), undo = true))
+        assertEquals("/api/hidden", sent[0].url.encodedPath)
+        assertEquals("""{"keys":["movie:603"],"undo":true}""", bodyOf(sent[0]).toString())
+
+        val e = com.cinelocal.android.core.ListEntry("movie:603", 603, null, "movie", "Matrix", 1999, null)
+        sv.rate(e, com.cinelocal.android.core.Rating.of("detail", 8.5, mapOf("guion" to 6.0)))
+        val b = bodyOf(sent[1])
+        assertEquals("movie:603", b["key"]!!.jsonPrimitive.content)
+        assertEquals("""{"mode":"detail","personal":8.5,"aspects":{"guion":6.0}}""", b["rating"].toString())
+        sv.rate(e, null)
+        assertEquals("null", bodyOf(sent[2])["rating"].toString())
+
+        AdminApi(sv).download("h", AdminApi.Target(1585, "movie", "Qué bello es vivir", 1946), "", "En color")
+        assertEquals("En color", bodyOf(sent[3])["version"]!!.jsonPrimitive.content)
+        AdminApi(sv).download("h", null, "")
+        assertFalse("version" in bodyOf(sent[4]))
+        AdminApi(sv).place("h", AdminApi.Target(1585, "movie", "X", null), null, null, null, "4K")
+        assertEquals("4K", bodyOf(sent[5])["version"]!!.jsonPrimitive.content)
+    }
 }

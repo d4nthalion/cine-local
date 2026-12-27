@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.components.MainTopBar
+import com.cinelocal.android.ui.components.UserInitial
 import com.cinelocal.android.ui.components.rememberDlIndex
 import com.cinelocal.android.ui.components.tapRow
 import com.cinelocal.android.ui.theme.BrandGradient
@@ -90,7 +91,7 @@ fun MoreScreen(nav: Nav) {
             Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val name = if (server) me?.user.orEmpty().ifEmpty { "…" } else "Este móvil"
                 Box(Modifier.size(52.dp).background(BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
-                    if (server) Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                    if (server) UserInitial(name, 52.dp)
                     else Icon(Icons.Outlined.PersonOutline, null, Modifier.size(26.dp), tint = Color.White)
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {

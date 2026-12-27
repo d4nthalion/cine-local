@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,8 @@ import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.cinelocal.android.core.LbEntry
 import com.cinelocal.android.core.Letterboxd
+import com.cinelocal.android.core.ListEntry
+import com.cinelocal.android.core.Lists
 import com.cinelocal.android.core.Title
 import com.cinelocal.android.ui.theme.BrandGradient
 import com.cinelocal.android.ui.theme.BrandGradientH
@@ -169,12 +172,22 @@ fun PosterTags(new: Boolean, tags: List<String>, modifier: Modifier = Modifier) 
 
 fun isNew(t: Title) = System.currentTimeMillis() - t.item.added < 86_400_000L
 
+/** De qué tarjeta se pide el menú al mantenerla pulsada (ui/screens/CardMenu.kt) */
+sealed interface CardTarget {
+    /** image: la que enseña la tarjeta, si no es la carátula */
+    data class Owned(val title: Title, val image: String? = null, val fromContinue: Boolean = false) : CardTarget
+    /** entry: para guardarla en listas (sin ella no se puede) · onTags: sus etiquetas en una colección (administradores) */
+    data class Missing(val lb: LbEntry, val entry: ListEntry?, val onOpen: () -> Unit, val onTags: (() -> Unit)? = null) : CardTarget
+}
+val LocalCardMenu = staticCompositionLocalOf<(CardTarget) -> Unit> { {} }
+
 /** Tarjeta vertical (póster) con el título y el año debajo ([caption]), como las del mockup */
 @Composable
-fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, caption: Boolean = true, sub: String? = null, onClick: () -> Unit) {
+fun PosterCard(t: Title, watched: Boolean, progress: Float, width: Dp?, lb: LbEntry? = null, caption: Boolean = true, sub: String? = null, menu: Boolean = true, onClick: () -> Unit) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
+    val openMenu = LocalCardMenu.current
     val desc = listOfNotNull(t.name, t.year?.toString(), if (watched) "vista" else null).joinToString(", ")
-    Column(w.tapScale(0.96f, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = desc }) {
+    Column(w.tapScale(0.96f, onLong = if (menu) ({ openMenu(CardTarget.Owned(t)) }) else null, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = desc }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
             Artwork(t.meta?.poster, t.name, listOfNotNull(t.year?.toString(), if (t.isMovie) "Película" else "Serie").joinToString(" · "), Modifier.fillMaxSize())
             if (hasLb(lb)) Box(Modifier.fillMaxSize().background(lbVeil))
@@ -211,17 +224,18 @@ private val desaturate = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatu
 @Composable
 fun MissingCard(
     e: LbEntry, width: Dp?, requested: Boolean = false, caption: Boolean = true,
-    /** en una colección: «NO LA TIENES», sus etiquetas, lo de debajo («#2 · 2003») y mantener pulsado (etiquetas) */
-    tags: List<String>? = null, sub: String? = null, onLongClick: (() -> Unit)? = null,
+    /** cómo se guarda en una lista: por defecto, como película (de una serie hay que darla) */
+    entry: ListEntry? = Lists.entryOf(e),
+    /** en una colección: «NO LA TIENES», sus etiquetas, lo de debajo («#2 · 2003») y cambiar las etiquetas (en el menú) */
+    tags: List<String>? = null, sub: String? = null, onTags: (() -> Unit)? = null,
     /** «Próximamente»: la fecha en una etiqueta y la carátula en color (llegará) */
     soon: String? = null, soonCinema: Boolean = false,
     onClick: () -> Unit
 ) {
     val w = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     val title = e.localTitle ?: e.film.title
-    val tap = if (onLongClick == null) Modifier.tapScale(0.96f, onClick = onClick)
-        else @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
-    Column(w.then(tap).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
+    val openMenu = LocalCardMenu.current
+    Column(w.tapScale(0.96f, onLong = { openMenu(CardTarget.Missing(e, entry, onClick, onTags)) }, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "$title, " + if (requested) "pedida" else "no la tienes" }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(cardShape).posterHairline()) {
             if (soon != null) Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize())
             else Artwork(e.poster, title, e.film.year?.toString(), Modifier.fillMaxSize(), colorFilter = desaturate, alpha = 0.45f)
@@ -280,20 +294,11 @@ fun RankedPosterCard(rank: Int, t: Title, watched: Boolean, progress: Float, lb:
 
 /**
  * Tarjeta horizontal de "Continuar viendo": 230 × 130, el título sobre la imagen y, debajo, el episodio y lo que queda.
- * onHide: manteniéndola pulsada sale el menú con «Quitar de Continuar viendo»
+ * onLong: manteniéndola pulsada sale el menú, con «Quitar de Continuar viendo»
  */
 @Composable
-fun WideCard(image: String?, title: String, caption: String, sub: String?, progress: Float, onHide: (() -> Unit)? = null, onClick: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val tap = if (onHide == null) Modifier.tapScale(0.96f, onClick = onClick)
-        else @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) Modifier.combinedClickable(
-            onLongClickLabel = "Quitar de Continuar viendo", onLongClick = { menu = true }, onClick = onClick)
-    Column(Modifier.width(230.dp).then(tap).semantics(mergeDescendants = true) {}) {
-        if (onHide != null) Box {
-            AppMenu(menu, { menu = false }) {
-                AppMenuItem("Quitar de Continuar viendo") { menu = false; onHide() }
-            }
-        }
+fun WideCard(image: String?, title: String, caption: String, sub: String?, progress: Float, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Column(Modifier.width(230.dp).tapScale(0.96f, onLong = onLong, onClick = onClick).semantics(mergeDescendants = true) {}) {
         Box(Modifier.fillMaxWidth().height(130.dp).clip(cardShape).posterHairline()) {
             Artwork(image, title, null, Modifier.fillMaxSize(), placeholderSize = 18)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to CL.veil(0.85f))))

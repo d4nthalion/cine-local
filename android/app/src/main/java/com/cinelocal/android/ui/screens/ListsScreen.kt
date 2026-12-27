@@ -228,7 +228,7 @@ private fun ListBody(
         }
         items(shown, key = { it.first.key }) { (e, t) ->
             if (t != null) PosterCard(t, isWatched(t, progress), if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f, null, lbOf(t, lbById)) { nav.detail(t.id) }
-            else Lists.asLbEntry(e).let { lb -> MissingCard(lb, null, lb.key in user.requested) { sheet = lb } }
+            else Lists.asLbEntry(e).let { lb -> MissingCard(lb, null, lb.key in user.requested, entry = e) { sheet = lb } }
         }
         if (footer != null) {
             item(key = "mineH", span = { GridItemSpan(maxLineSpan) }) { MyListsHeader(Modifier.padding(top = 8.dp), onCreate) }

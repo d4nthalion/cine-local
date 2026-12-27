@@ -102,6 +102,8 @@ import com.cinelocal.android.ui.components.PosterCard
 import com.cinelocal.android.ui.components.PrimaryButton
 import com.cinelocal.android.ui.components.RankedPosterCard
 import com.cinelocal.android.ui.components.ScanRefreshBox
+import com.cinelocal.android.ui.components.CardTarget
+import com.cinelocal.android.ui.components.LocalCardMenu
 import com.cinelocal.android.ui.components.WideCard
 import com.cinelocal.android.ui.components.section
 import com.cinelocal.android.ui.theme.BrandGradientV
@@ -171,22 +173,26 @@ fun HomeScreen(nav: Nav) {
     }
 
     // como la web: unas cuantas de lo último añadido con fondo, en carrusel
-    val heroes = remember(titles.size, titles.count { it.meta?.backdrop != null }) {
-        sortTitles(titles.filter { it.meta?.backdrop != null }, Sort.ADDED).take(12).shuffled().take(5)
+    // las filas generales, sin lo que ha ocultado (en sus listas y en las colecciones sigue saliendo)
+    val vis = remember(titles, user.hidden) { if (user.hidden.isEmpty()) titles else titles.filter { !Lists.isHidden(it, user.hidden) } }
+    val picked = remember(titles.size, titles.count { it.meta?.backdrop != null }) {
+        sortTitles(vis.filter { it.meta?.backdrop != null }, Sort.ADDED).take(12).shuffled().take(5)
     }
+    val heroes = picked.filter { !Lists.isHidden(it, user.hidden) }
     val hero = heroes.firstOrNull()
     // con miles de títulos, recalcular las filas en cada recomposición (cada cambio de progreso o de listas) se nota
-    val cont = remember(titles, progress, user.contHidden) { continueList(titles, progress, user.contHidden) }
-    val recent = remember(titles) { sortTitles(titles, Sort.ADDED).take(24) }
-    val series = remember(titles) { sortTitles(titles.filter { !it.isMovie }, Sort.ADDED).take(30) }
-    val movies = remember(titles) { sortTitles(titles.filter { it.isMovie }, Sort.ADDED).take(30) }
-    val topRated = remember(titles) { titles.filter { (it.meta?.rating ?: 0.0) >= 7.5 }.sortedByDescending { it.meta?.rating }.take(24) }
-    val genres = remember(titles) { allGenres(titles).filter { it.second >= 4 }.take(8) }
+    val cont = remember(vis, progress, user.contHidden) { continueList(vis, progress, user.contHidden) }
+    val recent = remember(vis) { sortTitles(vis, Sort.ADDED).take(24) }
+    val series = remember(vis) { sortTitles(vis.filter { !it.isMovie }, Sort.ADDED).take(30) }
+    val movies = remember(vis) { sortTitles(vis.filter { it.isMovie }, Sort.ADDED).take(30) }
+    val topRated = remember(vis) { vis.filter { (it.meta?.rating ?: 0.0) >= 7.5 }.sortedByDescending { it.meta?.rating }.take(24) }
+    val genres = remember(vis) { allGenres(vis).filter { it.second >= 4 }.take(8) }
     // colecciones: las de los administradores y, aparte, las que encajan con lo que ves (si ninguna encaja, no sale)
     val rawColls by repo.collections.collectAsStateWithLifecycle()
     val customColls = remember(rawColls, titles) { customCollectionsOf(rawColls, titles) }
     val forYou = remember(customColls, titles, progress) { recommendedCollections(customColls + sagasOf(titles).map { s -> Coll(s.id.toString(), s.name, "", s.poster, null, s.films, custom = false) }, titles, progress) }
 
+    val cardMenu = LocalCardMenu.current
     fun movieProgress(t: Title) = if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f
 
     @Composable
@@ -230,14 +236,14 @@ fun HomeScreen(nav: Nav) {
                             (if (st.mode == SeriesMode.NEXT) "Siguiente: " else "") + c.ep.label + (em?.title?.let { " · $it" } ?: ""),
                             c.p?.let { fmtLeft(it.dur - it.pos) },
                             fraction(c.p),
-                            onHide = { repo.hideContinue(t) }
+                            onLong = { cardMenu(CardTarget.Owned(t, em?.still ?: t.meta?.backdrop, fromContinue = true)) }
                         ) { nav.play(t.id, c.ep.id) }
                     } else {
                         WideCard(
                             t.meta?.backdrop, t.name, t.name,
                             c.p?.let { fmtLeft(it.dur - it.pos) } ?: listOfNotNull(t.year?.toString(), fmtRuntime(t.meta?.runtime).ifEmpty { null }).joinToString(" · "),
                             fraction(c.p),
-                            onHide = { repo.hideContinue(t) }
+                            onLong = { cardMenu(CardTarget.Owned(t, t.meta?.backdrop, fromContinue = true)) }
                         ) { nav.play(t.id) }
                     }
                 }
@@ -250,7 +256,8 @@ fun HomeScreen(nav: Nav) {
                     // la fecha va en la etiqueta; debajo, el año (no cabe más)
                     // en cines (aún sin fecha digital) se distingue de lo que llega a CineLocal
                     val cine = u.dateKind == "cinema" && u.date != null
-                    MissingCard(lb, CARD_W, lb.key in user.requested, soon = u.date?.let { (if (cine) "Cines · " else "") + upDay(it, short = true) } ?: "Pronto", soonCinema = cine) { sheet = lb }
+                    MissingCard(lb, CARD_W, lb.key in user.requested, soon = u.date?.let { (if (cine) "Cines · " else "") + upDay(it, short = true) } ?: "Pronto", soonCinema = cine,
+                        entry = com.cinelocal.android.core.ListEntry("${u.type}:${u.tmdb}", u.tmdb, null, u.type, u.title, u.year, u.poster)) { sheet = lb }
                 }
             }
             // la Watchlist (la primera) y las listas propias: lo que tienes, y lo que no, apagado (como la de Letterboxd)
@@ -258,7 +265,7 @@ fun HomeScreen(nav: Nav) {
                 val shown = l.items.take(30).map { it to Lists.owned(it, titles) }.filter { (e, t) -> t != null || e.tmdb != null }
                 if (shown.isNotEmpty()) section(l.name, { nav.tab("list") }) {
                     items(shown, key = { "l-" + l.id + "-" + it.first.key }) { (e, t) ->
-                        if (t != null) poster(t) else Lists.asLbEntry(e).let { lb -> MissingCard(lb, CARD_W, lb.key in user.requested) { sheet = lb } }
+                        if (t != null) poster(t) else Lists.asLbEntry(e).let { lb -> MissingCard(lb, CARD_W, lb.key in user.requested, entry = e) { sheet = lb } }
                     }
                 }
             }
@@ -282,7 +289,7 @@ fun HomeScreen(nav: Nav) {
                 }
             }
             for ((g, _) in genres) {
-                val list = sortTitles(titles.filter { g in it.meta?.genres.orEmpty() }, Sort.RATING)
+                val list = sortTitles(vis.filter { g in it.meta?.genres.orEmpty() }, Sort.RATING)
                 section(g) { items(list, key = { "g-$g-" + it.id }) { poster(it) } }
             }
         }

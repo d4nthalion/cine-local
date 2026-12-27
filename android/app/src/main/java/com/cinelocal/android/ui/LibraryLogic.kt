@@ -3,10 +3,13 @@ package com.cinelocal.android.ui
 import com.cinelocal.android.core.Episode
 import com.cinelocal.android.core.EpisodeMeta
 import com.cinelocal.android.core.LbEntry
+import com.cinelocal.android.core.Meta
 import com.cinelocal.android.core.NameParser
 import com.cinelocal.android.core.PlayQueue
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.Title
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 // Misma lógica que las funciones equivalentes de src/renderer/app.js
 
@@ -113,6 +116,55 @@ private val MONTHS_SHORT = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul
 fun fmtDateShort(iso: String): String {
     val p = iso.take(10).split('-').mapNotNull { it.toIntOrNull() }
     return if (p.size == 3 && p[1] in 1..12) "${p[2]} ${MONTHS_SHORT[p[1] - 1]} ${p[0]}" else iso
+}
+
+/** Un episodio con fecha de hoy en adelante que no está en la biblioteca; episode null: temporada anunciada sin episodios aún */
+data class ComingEpisode(val season: Int, val episode: Int?, val date: String, val meta: EpisodeMeta? = null) {
+    val label get() = if (episode == null) "Temporada $season" else "T$season:E$episode"
+}
+
+/** Los que faltan por salir, por fecha: los de las temporadas que hay y los de la que viene (como comingEpisodes de app.js) */
+fun comingEpisodes(m: Meta?, episodes: List<Episode>, today: String = LocalDate.now().toString()): List<ComingEpisode> {
+    if (m == null) return emptyList()
+    val have = episodes.flatMapTo(HashSet()) { e -> (e.episode..(e.episodeEnd ?: e.episode)).map { e.season to it } }
+    val out = mutableListOf<ComingEpisode>()
+    fun add(season: Int, eps: Map<Int, EpisodeMeta>) = eps.forEach { (n, em) ->
+        val d = em.airDate?.take(10).orEmpty()
+        if (d >= today && (season to n) !in have) out += ComingEpisode(season, n, d, em)
+    }
+    m.seasons.forEach { (s, x) -> if (s > 0) add(s, x.episodes) }
+    m.coming?.takeIf { it.season !in m.seasons }?.let { c ->
+        add(c.season, c.episodes)
+        val d = c.airDate?.take(10).orEmpty()
+        if (c.episodes.isEmpty() && d >= today) out += ComingEpisode(c.season, null, d)
+    }
+    return out.sortedWith(compareBy({ it.date }, { it.season }, { it.episode ?: 0 }))
+}
+
+/** «hoy», «mañana» o «en 9 días» */
+fun inDays(iso: String, today: LocalDate = LocalDate.now()): String {
+    val n = runCatching { ChronoUnit.DAYS.between(today, LocalDate.parse(iso)) }.getOrNull() ?: return ""
+    return if (n <= 0) "hoy" else if (n == 1L) "mañana" else "en $n días"
+}
+
+private val WEEKDAYS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+/** «domingo, 3 de enero» (con el año si no es dentro de unos meses) */
+fun airDay(iso: String, today: LocalDate = LocalDate.now()): String {
+    val d = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return iso
+    return "${WEEKDAYS[d.dayOfWeek.value - 1]}, ${d.dayOfMonth} de ${MONTHS[d.monthValue - 1]}" + if (ChronoUnit.DAYS.between(today, d) > 300) " de ${d.year}" else ""
+}
+
+/** Lo de la cabecera de la ficha: qué sale, qué día y cuánto falta (o los que salgan ese mismo día); null si nada */
+data class NextAir(val title: String, val what: String, val day: String, val left: String)
+fun nextAir(all: List<ComingEpisode>, today: LocalDate = LocalDate.now()): NextAir? {
+    val a = all.firstOrNull() ?: return null
+    val same = all.filter { it.date == a.date && it.season == a.season }
+    val z = same.last()
+    return NextAir(
+        if (a.episode == null) "Próxima temporada" else if (same.size > 1) "Próximos episodios" else "Próximo episodio",
+        a.label + if (z.episode != a.episode) "-${z.episode}" else "", airDay(a.date, today), inDays(a.date, today)
+    )
 }
 
 fun allGenres(list: List<Title>): List<Pair<String, Int>> =

@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -49,7 +50,9 @@ data class Status(
     val scanning: Boolean = false,
     val metaDone: Int = 0,
     val metaTotal: Int = 0,
-    val message: String? = null
+    val message: String? = null,
+    /** «Deshacer» en el aviso */
+    val undo: (() -> Unit)? = null
 )
 
 /** Estado de la app: biblioteca, metadatos, progreso y ajustes (equivalente a main.js en escritorio) */
@@ -178,7 +181,9 @@ class Repository(private val context: Context) {
         letterboxd.sync(user, full)
     }
 
-    fun clearMessage() = _status.update { it.copy(message = null) }
+    /** Un aviso abajo, con «Deshacer» si se da cómo */
+    fun say(message: String?, undo: (() -> Unit)? = null) = _status.update { it.copy(message = message, undo = undo) }
+    fun clearMessage() = say(null)
 
     // ---------------------------------------------------------------- ajustes
 
@@ -286,7 +291,8 @@ class Repository(private val context: Context) {
         progress.set(r.items.fold(remote + newer) { all, it -> Versions.refresh(it, all) })
         // lo visto sin conexión (descargado) sube ahora
         for ((k, v) in newer) syncProgress(k, v, force = true)
-        userState.update { it.copy(favorites = r.favorites, lists = r.lists, contHidden = r.contHidden) }
+        userState.update { it.copy(favorites = r.favorites, lists = r.lists, contHidden = r.contHidden, hidden = r.hidden) }
+        ratings.value = r.ratings
         loadServerExtras()
     }
 
@@ -358,7 +364,7 @@ class Repository(private val context: Context) {
                 // errores de red en español ("failed to connect … ENETUNREACH" no le dice nada a nadie)
                 val msg = DownloadManager.friendly(e)
                 library.update { it.copy(error = msg) }
-                _status.update { it.copy(message = msg) }
+                say(msg)
             } finally {
                 _status.update { it.copy(scanning = false) }
             }
@@ -390,7 +396,7 @@ class Repository(private val context: Context) {
             for ((i, it) in todo.withIndex()) {
                 try { fetchItem(api, it, s.metaLang) } catch (e: IOException) {
                     if (e.message?.contains(Regex("no válida|conectar")) == true) {
-                        _status.update { st -> st.copy(message = e.message) }
+                        say(e.message)
                         break
                     }
                 }
@@ -527,10 +533,41 @@ class Repository(private val context: Context) {
                 userState.update { it.copy(contHidden = h) }
             } catch (e: Exception) {
                 userState.update { it.copy(contHidden = before) }
-                _status.update { it.copy(message = "No se ha podido quitar de Continuar viendo: ${e.message}") }
+                say("No se ha podido quitar de Continuar viendo: ${e.message}")
             }
         }
     }
+
+    /** Los cambios de ocultos, de uno en uno: «Deshacer» enseguida no puede llegar antes que lo que deshace */
+    private val hideLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Ocultar un título de Inicio, Películas y Series (o volver a enseñarlo). Se ve al momento; con servidor se guarda
+     * en el usuario (vale también en la web y el escritorio) y, si falla, se deshace con el motivo
+     */
+    fun hideTitle(t: Title, undo: Boolean = false) {
+        val before = userState.value.hidden
+        val keys = if (undo) Lists.keysOf(t).filter { it in before } else listOf(Lists.entryOf(t).key)
+        if (keys.isEmpty()) return
+        fun apply(h: Map<String, Long>, hide: Boolean) = if (hide) h + keys.associateWith { before[it] ?: System.currentTimeMillis() } else h - keys.toSet()
+        userState.update { it.copy(hidden = apply(it.hidden, !undo)) }
+        if (undo) say("«${t.name}» vuelve a salir") else say("«${t.name}» oculta") { hideTitle(t, undo = true) }
+        if (!settings.value.server) return
+        scope.launch {
+            hideLock.withLock {
+                try { withContext(Dispatchers.IO) { server().hideTitles(keys, undo) } }
+                catch (e: Exception) {
+                    userState.update { it.copy(hidden = apply(it.hidden, undo)) }
+                    say("No se ha podido ${if (undo) "volver a mostrar" else "ocultar"}: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /** Tus notas (sólo con CineLocal Server) */
+    val ratings = MutableStateFlow(CineServer.Ratings())
+    /** Puntuar un título ([r] null: quitar la nota) */
+    suspend fun rate(t: Title, r: com.cinelocal.android.core.Rating?) { ratings.value = withContext(Dispatchers.IO) { server().rate(Lists.entryOf(t), r) } }
 
     /** Añadir o quitar de la Watchlist (botón de la ficha y del destacado); si falla, se deshace solo */
     fun toggleWatchlist(t: Title) {

@@ -258,7 +258,7 @@ fun RequestSheet(
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         same.forEach { t ->
-                            PosterCard(t, isWatched(t, progress), fraction(progress[t.item.path]?.takeIf { !it.watched }), 110.dp, lbOf(t, lbById)) { close(); nav.detail(t.id) }
+                            PosterCard(t, isWatched(t, progress), fraction(progress[t.item.path]?.takeIf { !it.watched }), 110.dp, lbOf(t, lbById), menu = false) { close(); nav.detail(t.id) }
                         }
                     }
                 }

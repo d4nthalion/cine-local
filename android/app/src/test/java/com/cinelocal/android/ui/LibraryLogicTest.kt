@@ -50,4 +50,31 @@ class LibraryLogicTest {
         assertEquals(listOf("Serie/S1E2.mkv", "Serie/S1E2-dual.mkv"), episodePaths(serie, serie.item.episodes[1]))
         assertFalse(isWatched(serie, seen("Serie/S1E2.mkv")))
     }
+
+    private val hoy = java.time.LocalDate.of(2026, 12, 27)
+    private fun em(d: String) = com.cinelocal.android.core.EpisodeMeta("Episodio", airDate = d)
+
+    @Test fun proximosEpisodios() {
+        val m = com.cinelocal.android.core.Meta(1, "Magos", seasons = mapOf(1 to com.cinelocal.android.core.SeasonMeta(episodes = mapOf(
+            1 to em("2026-12-20"), 2 to em("2026-12-27"), 3 to em("2027-01-05"), 4 to em("2027-01-05")
+        ))), coming = com.cinelocal.android.core.ComingSeason(2, airDate = "2027-11-20"))
+        val all = comingEpisodes(m, listOf(ep(1, 1)), hoy.toString())
+        assertEquals(listOf("T1:E2", "T1:E3", "T1:E4", "Temporada 2"), all.map { it.label })
+        // el de hoy ya está en la biblioteca: lo siguiente, los dos del mismo día
+        val rest = comingEpisodes(m, listOf(ep(1, 1), ep(1, 2)), hoy.toString())
+        assertEquals(NextAir("Próximos episodios", "T1:E3-4", "martes, 5 de enero", "en 9 días"), nextAir(rest, hoy))
+        assertEquals(NextAir("Próxima temporada", "Temporada 2", "sábado, 20 de noviembre de 2027", "en 328 días"), nextAir(rest.drop(2), hoy))
+        assertEquals("hoy", inDays("2026-12-27", hoy))
+        assertEquals("mañana", inDays("2026-12-28", hoy))
+        assertTrue(comingEpisodes(null, emptyList()).isEmpty())
+    }
+
+    @Test fun ocultas() {
+        val peli = Title(LibraryItem("abc123", "movie", "x.mkv", "X"), com.cinelocal.android.core.Meta(603, "Matrix"))
+        val l = com.cinelocal.android.core.Lists
+        assertFalse(l.isHidden(peli, emptyMap()))
+        assertTrue(l.isHidden(peli, mapOf("movie:603" to 1L)))
+        assertTrue(l.isHidden(peli, mapOf("id:abc123" to 1L)))   // ocultada antes de tener ficha
+        assertFalse(l.isHidden(peli, mapOf("series:603" to 1L)))
+    }
 }

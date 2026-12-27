@@ -37,6 +37,7 @@ import com.cinelocal.android.Nav
 import com.cinelocal.android.core.DlSummary
 import com.cinelocal.android.core.Progress
 import com.cinelocal.android.core.videoPaths
+import com.cinelocal.android.core.Lists
 import com.cinelocal.android.core.Title
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.Sort
@@ -83,6 +84,7 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
     val titles by repo.titles.collectAsStateWithLifecycle()
     val progress by repo.progress.flow.collectAsStateWithLifecycle()
     val lbById by repo.lbById.collectAsStateWithLifecycle()
+    val user by repo.userState.flow.collectAsStateWithLifecycle()
     val onlyDownloaded by repo.onlyDownloaded.collectAsStateWithLifecycle()
     val dlIndex by rememberDlIndex()
     fun downloaded(t: Title) = DlSummary.of(videoPaths(t.item), dlIndex).done > 0
@@ -90,10 +92,16 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
 
     var view by rememberSaveable { mutableIntStateOf(0) }        // Todas · Estrenos · Por año · (Animación)
     var sort by rememberSaveable { mutableStateOf(Sort.ADDED) }
-    var status by rememberSaveable { mutableIntStateOf(0) }      // 0 todo · 1 no vistas / viéndolas · 2 sin empezar · 3 descargadas
+    var picked by rememberSaveable { mutableIntStateOf(0) }      // 0 todo · 1 no vistas / viéndolas · 2 sin empezar · 3 descargadas
+    // 4: las ocultadas de aquí y de Inicio (para volver a mostrarlas)
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val base = titles.filter { it.isMovie == movies }.let { l -> if (onlyDownloaded) l.filter(::downloaded) else l }
+    val all = titles.filter { it.isMovie == movies }.let { l -> if (onlyDownloaded) l.filter(::downloaded) else l }
+    val hidden = all.filter { Lists.isHidden(it, user.hidden) }
+    // al recuperar la última, vuelve a todas
+    val status = if (picked == 4 && hidden.isEmpty()) 0 else picked
+    androidx.compose.runtime.LaunchedEffect(status) { picked = status }
+    val base = if (status == 4) hidden else if (hidden.isEmpty()) all else all - hidden.toSet()
     val genres = allGenres(base).map { it.first }
     val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
     fun started(t: Title) = t.item.episodes.any { progress[it.path] != null }
@@ -130,7 +138,7 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
                 }
             }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))
         }
-        if (base.isEmpty()) {
+        if (all.isEmpty()) {
             if (onlyDownloaded) EmptyState("Nada descargado", "No tienes ${kind.title.lowercase()} descargadas para ver sin conexión.", "Ver todo") {
                 repo.onlyDownloaded.value = false
             } else EmptyState("Nada por aquí", "No hay ${kind.title.lowercase()} en la biblioteca.")
@@ -146,9 +154,14 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
                 sorts.forEach { so -> PillChip(so.chip, sort == so) { sort = so } }
             }
             val st = if (movies) listOf(1 to "No vistas") else listOf(1 to "Viéndolas", 2 to "Sin empezar")
-            st.forEach { (k, l) -> PillChip(l, status == k) { status = if (status == k) 0 else k } }
-            if (status == 3 || base.any(::downloaded)) PillChip("Descargadas", status == 3) { status = if (status == 3) 0 else 3 }
+            st.forEach { (k, l) -> PillChip(l, status == k) { picked = if (status == k) 0 else k } }
+            if (status == 3 || base.any(::downloaded)) PillChip("Descargadas", status == 3) { picked = if (status == 3) 0 else 3 }
+            if (hidden.isNotEmpty()) PillChip("Ocultas · ${hidden.size}", status == 4) { picked = if (status == 4) 0 else 4 }
         }
+        if (shown.isEmpty()) Text(
+            "No hay ninguna con estos filtros.", Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyMedium, color = CL.text3
+        )
         ScanRefreshBox { androidx.compose.runtime.key(view) { TitleGrid(shown, progress, nav, byYear = view == 2) } }
     }
 }

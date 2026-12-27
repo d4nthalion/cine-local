@@ -42,6 +42,9 @@ object Lists {
     /** Cómo puede estar un título de la biblioteca en una lista: por su ficha o, si se guardó antes de tenerla, por su id */
     fun keysOf(t: Title) = listOf(entryOf(t).key, "id:${t.id}")
 
+    /** Ocultado de Inicio, Películas y Series (sigue en el buscador, en las listas y en las colecciones) */
+    fun isHidden(t: Title, hidden: Map<String, Long>) = hidden.isNotEmpty() && keysOf(t).any { it in hidden }
+
     /** La entrada con la que está [t] en [l], o la nueva si no está (para quitar la que se guardó sin ficha) */
     fun entryIn(l: UserList?, t: Title): ListEntry {
         val keys = keysOf(t)

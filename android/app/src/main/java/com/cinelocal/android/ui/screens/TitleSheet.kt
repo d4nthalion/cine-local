@@ -94,7 +94,7 @@ fun TitleSheet(t: Title, canTag: Boolean, actions: List<SheetAction>, onAddTag: 
                     )
                 }
             }
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x12FFFFFF)))
+            SheetDivider()
             if (canTag) {
                 Text(
                     "ETIQUETAS", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
@@ -129,20 +129,30 @@ fun TitleSheet(t: Title, canTag: Boolean, actions: List<SheetAction>, onAddTag: 
             }
             actions.forEachIndexed { i, a ->
                 if (i > 0) Box(Modifier.padding(start = 20.dp).fillMaxWidth().height(1.dp).background(Color(0x0DFFFFFF)))
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).tapRow { a.onClick() }.padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.danger) Color(0xFFF87171) else CL.text2)
-                    Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                        Text(a.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = if (a.danger) Color(0xFFF87171) else CL.text)
-                        a.sub?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = CL.text3) }
-                    }
-                }
+                SheetActionRow(a)
             }
         }
     }
 }
+
+/** Una acción de una hoja */
+@Composable
+internal fun SheetActionRow(a: SheetAction) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).tapRow { a.onClick() }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.danger) Color(0xFFF87171) else CL.text2)
+        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+            Text(a.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = if (a.danger) Color(0xFFF87171) else CL.text)
+            a.sub?.let { Text(it, Modifier.padding(top = 1.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = CL.text3) }
+        }
+    }
+}
+
+/** Raya entre grupos de una hoja */
+@Composable
+internal fun SheetDivider() = Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x12FFFFFF)))
 
 /** La carpeta del título, corta: las dos últimas partes de la ruta (/Series/Twin Peaks) */
 private fun folderOf(t: Title): String? {

@@ -30,7 +30,7 @@ class AdminApi(private val sv: CineServer) {
     @Serializable data class Suggestion(val type: String = "movie", val tmdb: Int = 0, val title: String = "", val year: Int? = null)
     @Serializable data class Pending(
         val hash: String, val name: String = "", val size: Long = 0, val reason: String? = null,
-        val suggestion: Suggestion? = null, val dest: String = "", val by: String? = null, val at: Long = 0
+        val suggestion: Suggestion? = null, val dest: String = "", val version: String = "", val by: String? = null, val at: Long = 0
     )
     @Serializable data class Placed(val hash: String = "", val name: String = "", val dest: String? = null, val by: String? = null, val at: Long = 0)
     @Serializable data class Downloads(
@@ -52,18 +52,21 @@ class AdminApi(private val sv: CineServer) {
     fun search(query: String): SearchPage = json.decodeFromString(dl(buildJsonObject { put("action", "search"); put("query", query); put("method", "global") }))
     fun searchResults(): SearchPage = json.decodeFromString(dl(buildJsonObject { put("action", "results") }))
 
-    fun download(hash: String, target: Target?, dest: String?) {
+    /** version: la película ya se tiene y se añade como otra versión suya, con ese nombre */
+    fun download(hash: String, target: Target?, dest: String?, version: String? = null) {
         dl(buildJsonObject {
             put("action", "download"); put("hash", hash)
             if (!dest.isNullOrEmpty()) put("dest", dest)
             if (target != null) put("entry", entryJson(target))
+            if (!version.isNullOrBlank()) put("version", version)
         })
     }
     /** pause | resume | cancel | priohigh… */
     fun fileOp(hash: String, op: String) { dl(buildJsonObject { put("action", "op"); put("hash", hash); put("op", op) }) }
-    fun place(hash: String, target: Target, season: Int?, episode: Int?, dest: String?) {
+    fun place(hash: String, target: Target, season: Int?, episode: Int?, dest: String?, version: String? = null) {
         dl(buildJsonObject {
             put("action", "place"); put("hash", hash)
+            if (!version.isNullOrBlank()) put("version", version)
             if (!dest.isNullOrEmpty()) put("dest", dest)
             put("entry", buildJsonObject {
                 put("tmdb", target.tmdb); put("type", target.type); put("title", target.title)

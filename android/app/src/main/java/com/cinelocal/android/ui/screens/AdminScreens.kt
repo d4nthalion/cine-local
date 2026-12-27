@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
+import com.cinelocal.android.ui.components.UserInitial
+import com.cinelocal.android.core.Title
+import com.cinelocal.android.core.Editions
 import com.cinelocal.android.data.AdminApi
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.components.SmallButton
@@ -392,6 +395,14 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
     }
     LaunchedEffect(Unit) { if (initial.isNotBlank()) run() }
 
+    // una película que ya está en la biblioteca: se ofrece añadir la descarga como otra versión suya
+    val titles by repo.titles.collectAsStateWithLifecycle()
+    var asking by remember { mutableStateOf<Pair<AdminApi.SearchHit, Title>?>(null) }
+    fun start(r: AdminApi.SearchHit, t: AdminApi.Target?, version: String? = null) = scope.launch {
+        error = attempt { repo.admin { download(r.hash, t, dest, version) } }
+        if (error == null) started = started + r.hash
+    }
+
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Buscar en aMule", onBack = { nav.back() })
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -434,10 +445,8 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
                         Modifier.size(40.dp).clip(CircleShape)
                             .background(if (done) SolidColor(okC.copy(alpha = .2f)) else BrandGradient)
                             .tapFade(enabled = !done) {
-                                scope.launch {
-                                    error = attempt { repo.admin { download(r.hash, target, dest) } }
-                                    if (error == null) started = started + r.hash
-                                }
+                                val same = if (target != null) ownedOf(target, titles) else Editions.sameMovie(r.name, titles)
+                                if (same != null) asking = r to same else start(r, target)
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -452,9 +461,55 @@ fun AmuleSearchScreen(initial: String, target: AdminApi.Target?, nav: Nav) {
             }
         }
     }
+    asking?.let { (r, same) ->
+        VersionDialog(r.name, same, onDismiss = { asking = null }, onPlain = { asking = null; start(r, target) }) { name ->
+            asking = null
+            start(r, AdminApi.Target(same.meta!!.tmdbId, "movie", same.name, same.year), name)
+        }
+    }
     if (picking) FolderPicker(onDismiss = { picking = false }) { path, label ->
         dest = path; destLabel = label.ifEmpty { "Automática" }; picking = false
     }
+}
+
+/** La película de la biblioteca de una ficha, si ya se tiene (las series no tienen versiones) */
+private fun ownedOf(t: AdminApi.Target?, titles: List<Title>): Title? =
+    if (t == null || t.type != "movie") null else titles.firstOrNull { it.isMovie && it.meta?.tmdbId == t.tmdb }
+
+private val VERSION_NAMES = listOf("En color", "Blanco y negro", "Extendida", "Montaje del director", "4K")
+
+/** «Ya tienes esta película…»: el nombre de la versión, escrito o de los habituales */
+@Composable
+private fun VersionFields(same: Title, name: String, onName: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val have = same.item.versions.joinToString(", ") { it.label }
+        Text(
+            "Ya tienes «${same.name}»" + (if (have.isEmpty()) "" else " ($have)") + ": se añadirá como otra versión, en la misma ficha.",
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = CL.text2
+        )
+        FormField(name, { onName(it.take(40)) }, "Nombre: En color, Extendida…")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VERSION_NAMES.forEach { v -> PillChip(v, name == v) { onName(v) } }
+        }
+    }
+}
+
+/** Al descargar algo que parece una película que ya se tiene: como otra versión suya, o sin más */
+@Composable
+private fun VersionDialog(file: String, same: Title, onDismiss: () -> Unit, onPlain: () -> Unit, onVersion: (String) -> Unit) {
+    var name by remember { mutableStateOf(Editions.of(file, listOfNotNull(same.name, same.meta?.originalTitle))) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = CL.bg3, shape = RoundedCornerShape(12.dp),
+        title = { Text("¿Es otra versión?", style = MaterialTheme.typography.headlineSmall, color = CL.text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(file, style = MaterialTheme.typography.bodySmall, color = CL.text3)
+                VersionFields(same, name) { name = it }
+            }
+        },
+        confirmButton = { TextAction("Añadir como versión", if (name.isBlank()) CL.text4 else CL.accentText) { if (name.isNotBlank()) onVersion(name.trim()) } },
+        dismissButton = { TextAction("Descargar sin más", onClick = onPlain) }
+    )
 }
 
 /** Elegir una carpeta de la biblioteca (las que el servidor deja escribir), entrando en las subcarpetas */
@@ -523,6 +578,11 @@ fun PlaceScreen(hash: String, nav: Nav) {
     var browsing by rememberSaveable { mutableStateOf(false) }
     var chosenPoster by remember { mutableStateOf<String?>(null) }
     var chosenSub by remember { mutableStateOf<String?>(null) }
+    // si la película elegida ya se tiene, se añade como otra versión: hasta que se escriba otro nombre, el que dice el archivo
+    val titles by repo.titles.collectAsStateWithLifecycle()
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    val same = ownedOf(chosen, titles)
+    val version = typed ?: same?.let { Editions.of(pending?.name.orEmpty(), listOfNotNull(it.name, it.meta?.originalTitle, chosen?.title)) }.orEmpty()
 
     fun search() = scope.launch {
         if (query.isBlank()) return@launch
@@ -544,6 +604,7 @@ fun PlaceScreen(hash: String, nav: Nav) {
         error = attempt {
             val p = repo.admin { downloads() }.pending.firstOrNull { it.hash == hash }
             pending = p
+            if (typed == null) typed = p?.version?.ifEmpty { null }
             p?.suggestion?.let { s ->
                 series = s.type == "series" || s.type == "tv"
                 chosen = AdminApi.Target(s.tmdb, if (series) "series" else "movie", s.title, s.year)
@@ -624,6 +685,10 @@ fun PlaceScreen(hash: String, nav: Nav) {
                 Column(Modifier.weight(1f)) { FieldLabel("Temporada"); FormField(season, { season = it.filter(Char::isDigit) }, "1", number = true) }
                 Column(Modifier.weight(1f)) { FieldLabel("Episodio"); FormField(episode, { episode = it.filter(Char::isDigit) }, "1", number = true) }
             }
+            if (same != null) Column {
+                FieldLabel("Versión")
+                VersionFields(same, version) { typed = it }
+            }
             Column {
                 FieldLabel("Carpeta")
                 AdminCard {
@@ -640,9 +705,10 @@ fun PlaceScreen(hash: String, nav: Nav) {
             Box(
                 Modifier.padding(top = 4.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).tapFade(enabled = !busy) {
                     val c = chosen ?: run { error = "Elige la ficha del título"; return@tapFade }
+                    if (same != null && version.isBlank()) { error = "Ponle un nombre a la versión"; return@tapFade }
                     scope.launch {
                         busy = true
-                        error = attempt { repo.admin { place(hash, c, season.toIntOrNull()?.takeIf { series }, episode.toIntOrNull()?.takeIf { series }, dest) } }
+                        error = attempt { repo.admin { place(hash, c, season.toIntOrNull()?.takeIf { series }, episode.toIntOrNull()?.takeIf { series }, dest, version.trim().takeIf { same != null }) } }
                         busy = false
                         if (error == null) { repo.scan(); nav.back() }
                     }
@@ -688,7 +754,7 @@ fun UsersScreen(nav: Nav) {
             items(d.users, key = { it.name }) { u ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tapRow { nav.user(u.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(avatarBrush(u.name)), contentAlignment = Alignment.Center) {
-                        Text(u.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        UserInitial(u.name, 42.dp)
                         if (u.online) Box(Modifier.align(Alignment.BottomEnd).size(12.dp).background(CL.bg, CircleShape).padding(2.dp).background(okC, CircleShape))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -756,7 +822,7 @@ fun UserScreen(name: String, nav: Nav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(avatarBrush(user.name)), contentAlignment = Alignment.Center) {
-                    Text(user.name.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                    UserInitial(user.name, 64.dp)
                 }
                 Column(Modifier.padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -23,8 +23,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,7 @@ import com.cinelocal.android.ui.theme.Dur
 import com.cinelocal.android.ui.theme.EaseEmphasized
 import com.cinelocal.android.ui.theme.EaseExit
 import com.cinelocal.android.ui.screens.BrowseKind
+import com.cinelocal.android.ui.screens.CardMenuHost
 import com.cinelocal.android.ui.screens.WrappedAdminScreen
 import com.cinelocal.android.ui.screens.WrappedNews
 import com.cinelocal.android.ui.screens.WrappedScreen
@@ -259,8 +262,10 @@ private fun App() {
 
     LaunchedEffect(status.message) {
         status.message?.let {
-            snackbar.showSnackbar(it)
+            val undo = status.undo
+            val r = snackbar.showSnackbar(it, if (undo != null) "Deshacer" else null, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
             repo.clearMessage()
+            if (r == SnackbarResult.ActionPerformed) undo?.invoke()
         }
     }
 
@@ -294,7 +299,8 @@ private fun App() {
             if (configured || route != "home") sectionOf(route)?.let { sec -> BottomNav(tabsFor(pendingReqs), sec) { nav.section(it.route) } }
         }
     ) { pad ->
-        NavHost(
+        // mantener pulsada una carátula, en cualquier pantalla: su menú
+        CardMenuHost(nav) { NavHost(
             navController, startDestination = "home",
             modifier = Modifier.padding(bottom = pad.calculateBottomPadding()),
             // entre pestañas sólo fundido; hacia ficha, buscar, ajustes y watchlist, entrada lateral corta
@@ -361,7 +367,7 @@ private fun App() {
             composable("watchlist") { WatchlistScreen(nav) }
             composable("downloads") { DownloadsScreen(nav) }
             composable("detail/{id}") { entry -> DetailScreen(entry.arguments?.getString("id").orEmpty(), nav) }
-        }
+        } }
         // colecciones nuevas desde la última vez: el aviso, encima de lo que haya
         // el Wrapped recién publicado va antes que nada (una vez); después, las novedades
         if (!WrappedNews(nav)) CollectionNews(nav)

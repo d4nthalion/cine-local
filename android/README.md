@@ -14,6 +14,9 @@ Versión para móvil de [CineLocal](../README.md): tus películas y series de la
 * **Descargas para ver sin conexión** con el PC: películas, temporadas, series o episodios sueltos (ver abajo).
 * El progreso, las listas y las vistas son de cada móvil (con CineLocal Server, los de tu usuario). La **Watchlist** (marcador en la ficha y en el destacado) sustituye a «Mi lista»; en *Listas* está primero y, con Letterboxd, su watchlist va en otra pestaña. Añadir y quitar de una lista se ve al momento.
 * En la ficha de una serie, *Marcar temporada como vista*. Un episodio con dos archivos cuenta como visto si se ha visto cualquiera.
+* **Menú de una carátula:** manteniéndola pulsada (en cualquier pantalla): reproducir, marcar como vista, puntuar, Watchlist, listas, copiar, compartir o abrir la imagen a tamaño completo y **ocultarla de Inicio, Películas y Series**, sólo para ese usuario (sigue en Buscar, en las listas y en las colecciones; el filtro *Ocultas* las recupera). Quien corrige tiene ahí también carátula, emparejamiento y etiquetas (`ui/screens/CardMenu.kt`).
+* **Series en emisión** (con CineLocal Server): en la ficha, cuándo sale el siguiente episodio y la lista de los que faltan con su fecha.
+* **Varias versiones de una película** en la misma ficha y, para los administradores, al descargar o colocar con aMule una que ya se tiene, la opción de añadirla como otra versión (`core/Editions.kt`, la misma lógica que `src/renderer/versions.js`).
 * **Letterboxd**, igual que en escritorio (ver abajo).
 * **Se actualiza sola** desde las releases de GitHub (ver abajo).
 
