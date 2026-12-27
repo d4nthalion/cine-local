@@ -12,6 +12,7 @@ const { AccessLog, clientOf } = require('./accesslog');
 const media = require('./media');
 const { store } = require('./store');
 const { TvLink } = require('./tvlink');
+const { listPage, missingPage } = require('./listpage');
 const { Wrapped } = require('./wrapped');
 const { Profiles } = require('./profile');
 const { Push } = require('./push');
@@ -642,6 +643,7 @@ route('POST', '/api/social', async (req, res, { user }) => {
   try { json(res, 200, library.socialOp(user, b)); }
   catch (e) { throw e.status ? httpError(e.status, e.message) : httpError(400, e.message); }
   const SOCIAL = { recommend: 'rec-send', share: 'list-share', 'shared-toggle': 'shared-edit', 'shared-update': 'shared-edit', 'shared-leave': 'shared-leave' };
+  if (b.op === 'link') act(req, user, 'list-share', library.user(user).data.lists.find(l => l.id === b.id)?.name, b.on ? 'Enlace público creado' : 'Enlace público quitado');
   if (SOCIAL[b.op]) act(req, user, SOCIAL[b.op], b.entry?.title || b.name || null, b.to?.length ? 'Con ' + library.socialTo(user, b.to).join(', ') : b.owner ? 'Lista de ' + b.owner : null);
 });
 // notas: poner o quitar la de un título y la escala en la que puntúa (server/ratings.js)
@@ -1009,6 +1011,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'Método no permitido');
     if (pathname === '/login') return user ? redirect(res, '/') : sendStatic(res, WEB, 'login.html');
+    if (pathname.startsWith('/l/')) return sendPublicList(req, res, pathname.slice(3));
     if (pathname.startsWith('/web/')) return sendStatic(res, WEB, pathname.slice(5));
     // sin sesión: a entrar, y después de vuelta a donde iba (/peliculas/…)
     if (!user) return redirect(res, pathname === '/' ? '/login' : '/login?next=' + encodeURIComponent(pathname + url.search));
@@ -1030,6 +1033,18 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
+
+/** Una lista compartida con un enlace: la ve cualquiera que lo tenga, sin sesión (ver listpage.js) */
+function sendPublicList(req, res, token) {
+  const found = library.publicList(token);
+  const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host || '') ? req.headers.host : '';
+  // el usuario del NAS no se enseña: sólo el nombre que se haya puesto en su perfil
+  const name = found && profiles.raw(found.owner).name;
+  const by = name && name.toLowerCase() !== found.owner ? name : '';
+  const html = found ? listPage(found.list, { by, base: host && `${isHttps(req) ? 'https' : 'http'}://${host}` }) : missingPage();
+  res.writeHead(found ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  res.end(req.method === 'HEAD' ? undefined : html);
+}
 
 function redirect(res, to) { res.writeHead(302, { Location: to }); res.end(); }
 

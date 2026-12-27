@@ -1927,6 +1927,7 @@ class Library extends EventEmitter {
   }
 
   /**
+   * link { id, on }: crea (o quita) el enlace público de una lista propia, de sólo lectura (ver publicList) ·
    * recommend { to, entry, text } · rec-hide { id } · share { id, to, edit } (to vacío: deja de compartirla) ·
    * shared-toggle { owner, id, entry } · shared-update { owner, id, items } (en una lista compartida que se puede editar:
    * un título o todos, desde el editor) · shared-leave { owner, id }
@@ -1972,6 +1973,15 @@ class Library extends EventEmitter {
       if (fresh.length) this.emit('share', { from: me, to: fresh, name: l.name });
       return done([...new Set([...before, ...to])]);
     }
+    if (q.op === 'link') {
+      const l = u.data.lists.find(x => x.id === q.id);
+      if (!l) throw new Error('Esa lista ya no existe');
+      if (l.id === WATCHLIST) throw new Error('La Watchlist no se puede compartir');
+      // quitarlo lo anula: si se vuelve a crear, es otro
+      if (!q.on) delete l.link; else if (!l.link) l.link = crypto.randomBytes(16).toString('base64url');
+      u.save();
+      return { ...done(), link: l.link || null };
+    }
     if (q.op === 'shared-toggle' || q.op === 'shared-update' || q.op === 'shared-leave') {
       const owner = String(q.owner || '').toLowerCase();
       const ou = this.socialPeople(userName).includes(owner) ? this.user(owner) : null;
@@ -2005,6 +2015,23 @@ class Library extends EventEmitter {
       return done([owner, ...l.share.to.filter(n => n !== me)]);
     }
     throw new Error('Operación no válida');
+  }
+
+  /**
+   * La lista de un enlace público, con lo justo para enseñarla ({ owner, list }), o null. Sólo mientras su dueño pueda
+   * compartir: si se le quita el permiso o se le bloquea, sus enlaces dejan de valer
+   */
+  publicList(token) {
+    if (!/^[\w-]{22}$/.test(token || '')) return null;
+    for (const owner of new Set(this.knownUsers().map(n => n.toLowerCase()))) {
+      if (!this.canSocial(owner)) continue;
+      const l = (this.user(owner).data.lists || []).find(x => x.link === token);
+      if (!l) continue;
+      const [{ name, description, ranked, poster, backdrop, items }] = this.localLists(owner, [l]);
+      return { owner, list: { name, description, ranked, poster, backdrop,
+        items: items.map(({ tmdb, type, title, year, poster, backdrop, note }) => ({ tmdb, type, title, year, poster, backdrop, note })) } };
+    }
+    return null;
   }
 
   /** «Mi lista» de las apps de antes de la Watchlist: añade o quita el título de la Watchlist */

@@ -1774,7 +1774,7 @@ function listCollage(entries) {
 function listTile(l) {
   const badge = l.id === WL ? `<span class="lc-badge">${I.bookmark}Watchlist</span>`
     : l.shared ? `<span class="lc-badge">${I.share}de ${esc(whoName(l.shared.owner))}${l.shared.edit ? ' · editable' : ''}</span>`
-    : socialOn() && l.share?.to?.length ? `<span class="lc-badge">${I.share}Compartida</span>` : '';
+    : socialOn() && (l.share?.to?.length || l.link) ? `<span class="lc-badge">${I.share}Compartida</span>` : '';
   const art = l.poster ? `<div class="lc-art n1"><img loading="lazy" src="${esc(imgSrc(l.poster))}" alt=""></div>` : listCollage(l.items);
   return `<button class="list-card" data-nav="list:${esc(l.id)}">${art}${badge}${l.ranked ? '<span class="lc-top">Top</span>' : ''}
     <div class="lc-cap"><div class="t">${esc(l.name)}</div><div class="s">${l.items.length} ${l.items.length === 1 ? 'título' : 'títulos'}</div></div></button>`;
@@ -1804,6 +1804,7 @@ function viewList() {
   const info = [l.ranked ? `Top ${n}` : '', `${n} ${n === 1 ? 'título' : 'títulos'}`, n ? `${owned.length} en tu biblioteca` : '',
     owned.length ? `${seen} de ${owned.length} vistos` : '',
     l.shared ? `lista de ${whoName(l.shared.owner)} · ${l.shared.edit ? 'puedes añadir y quitar títulos' : 'sólo para ver'}`
+      : socialOn() && l.link && !l.share?.to?.length ? 'compartida con un enlace'
       : socialOn() && l.share?.to?.length ? `compartida con ${l.share.to.map(whoName).join(', ')}${l.share.edit ? `, que ${l.share.to.length === 1 ? 'puede' : 'pueden'} añadir y quitar` : ''}` : ''].filter(Boolean).join(' · ');
   const edit = canEdit ? `<button class="btn btn-ghost btn-sm" data-action="list-edit" data-list="${esc(l.id)}">${l.shared ? 'Añadir o quitar títulos' : 'Editar'}</button>` : '';
   const actions = l.shared ? `${edit}<button class="btn btn-ghost btn-sm" data-action="shared-leave" data-tab="${esc(l.id)}">Quitar de mis listas</button>`
@@ -1921,16 +1922,17 @@ async function socialOp(q) {
 }
 
 /** Ventana para elegir personas (las que tienen lo social), con lo que añada «extra» debajo */
-async function pickPeople({ title, sub, chosen = [], extra = '', button }) {
+async function pickPeople({ title, sub, chosen = [], extra = '', button, setup }) {
   let people;
   try { people = (await window.api.social.people()).people; }
   catch (e) { toast(errText(e), 'error'); return null; }
-  if (!people.length) { toast('Nadie más tiene esto activado todavía', 'error'); return null; }
+  if (!people.length && !setup) { toast('Nadie más tiene esto activado todavía', 'error'); return null; }
   return new Promise(resolve => {
     const m = modal(`<div class="modal-head"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
       <div class="modal-list social-people">${people.map(n => `<label class="lp-row"><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? 'checked' : ''}><span class="user-av">${esc(whoName(n)[0].toUpperCase())}</span><span class="lp-name">${esc(whoName(n))}${whoName(n) !== n ? ` <small>@${esc(n)}</small>` : ''}</span></label>`).join('')}</div>
       ${extra}
-      <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pp="cancel">Cancelar</button><button class="btn btn-accent btn-sm" data-pp="ok">${esc(button)}</button></div>`);
+      <div class="modal-foot"><button class="btn btn-ghost btn-sm" data-pp="cancel">${people.length ? 'Cancelar' : 'Cerrar'}</button>${people.length ? `<button class="btn btn-accent btn-sm" data-pp="ok">${esc(button)}</button>` : ''}</div>`);
+    setup?.(m, people);
     let settled = false;
     const done = v => { if (settled) return; settled = true; const to = v ? [...m.querySelectorAll('.social-people input:checked')].map(i => i.value) : null; const vals = v ? Object.fromEntries([...m.querySelectorAll('[data-pp-val]')].map(i => [i.id, i.type === 'checkbox' ? i.checked : i.value])) : null; closeModal(); resolve(v ? { to, vals } : null); };
     m.addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b) done(b.dataset.pp === 'ok'); });
@@ -1946,9 +1948,42 @@ async function recommend(entry) {
   if (await socialOp({ op: 'recommend', to: r.to, entry, text: r.vals.recText || '' })) toast(`Recomendada a ${r.to.join(', ')}`, 'ok');
 }
 
+/** La dirección completa del enlace público de una lista */
+const listLink = l => (WEB ? location.origin : (S.settings.remoteUrl || '').replace(/\/+$/, '')) + '/l/' + l.link;
+
 async function shareList(l) {
-  const r = await pickPeople({ title: 'Compartir lista', sub: l.name, chosen: l.share?.to || [], button: 'Guardar',
-    extra: `<div class="set-row social-edit"><div class="lbl"><div class="t">Pueden añadir y quitar títulos</div><div class="d">Si no, sólo la ven.</div></div>
+  // el enlace se crea, se copia y se quita al momento, sin esperar a «Guardar» (que es para las personas)
+  const linkBox = () => l.link ? `<div class="t">Enlace para compartir</div><div class="d">Quien lo tenga ve la lista con sus notas, sin entrar en CineLocal. Sólo para ver.</div>
+      <div class="link-row"><input class="input" readonly value="${esc(listLink(l))}" aria-label="Enlace de la lista"><button class="btn btn-accent btn-sm" data-ll="copy">Copiar</button></div>
+      <button class="link-btn" data-ll="off">Quitar el enlace</button>`
+    : `<div class="t">Enlace para compartir</div><div class="d">Para pasárselo a cualquiera, aunque no use CineLocal: verá la lista con sus notas. Sólo para ver.</div>
+      <div class="link-row"><button class="btn btn-ghost btn-sm" data-ll="on">${I.link}Crear enlace</button></div>`;
+  const copyLink = async box => {
+    try { await window.api.copy(listLink(l)); toast('Enlace copiado', 'ok'); }
+    catch { box.querySelector('input')?.select(); toast('Copia el enlace seleccionado', 'info'); }
+  };
+  const setup = (m, people) => {
+    if (!people.length) { m.querySelector('.social-people').remove(); m.querySelector('.social-edit').remove(); }
+    const box = m.querySelector('.list-link');
+    box.innerHTML = linkBox();
+    box.addEventListener('click', async e => {
+      const a = e.target.closest('[data-ll]');
+      if (!a) return;
+      if (a.dataset.ll === 'copy') return copyLink(box);
+      a.disabled = true;
+      let r;
+      try { r = await window.api.social.op({ op: 'link', id: l.id, on: a.dataset.ll === 'on' }); }
+      catch (err) { a.disabled = false; return toast(errText(err), 'error'); }
+      l = { ...l, link: r.link };
+      const mine = (S.lib.lists || []).find(x => x.id === l.id);
+      if (mine) { if (r.link) mine.link = r.link; else delete mine.link; }
+      box.innerHTML = linkBox();
+      render(true);
+      if (r.link) copyLink(box); else toast('El enlace ya no funciona', 'ok');
+    });
+  };
+  const r = await pickPeople({ title: 'Compartir lista', sub: l.name, chosen: l.share?.to || [], button: 'Guardar', setup,
+    extra: `<div class="list-link"></div><div class="set-row social-edit"><div class="lbl"><div class="t">Pueden añadir y quitar títulos</div><div class="d">Si no, sólo la ven.</div></div>
       <div class="ctl"><label class="switch"><input type="checkbox" id="shareEdit" data-pp-val ${l.share?.edit ? 'checked' : ''}><span></span></label></div></div>` });
   if (!r) return;
   if (await socialOp({ op: 'share', id: l.id, to: r.to, edit: !!r.vals.shareEdit })) toast(r.to.length ? `Compartida con ${r.to.join(', ')}` : 'Ya no está compartida', 'ok');

@@ -1277,6 +1277,13 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .social-note { padding: 6px 24px 18px; }
 .social-note textarea { display: block; width: 100%; height: auto; min-width: 0; min-height: 64px; font: inherit; padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .social-edit { margin: 8px 20px 0; padding: 12px 0 4px; }
+.list-link { order: 1; margin: 12px 20px 0; padding: 14px 0; border-top: 1px solid var(--line); }
+.list-link .t { font-weight: 600; font-size: 14.5px; }
+.list-link .d { color: var(--text-3); font-size: 13px; margin-top: 2px; }
+.list-link .link-row { display: flex; gap: 8px; margin: 10px 0 8px; }
+.list-link .input { flex: 1; min-width: 0; font-size: 13px; }
+.list-link .btn svg { width: 16px; height: 16px; fill: currentColor; }
+.modal:has(.list-link) .modal-foot { order: 2; }
 .list-tabs .gchip .by { color: var(--text-3); font-weight: 400; }
 .list-tabs .gchip svg { width: 14px; height: 14px; fill: currentColor; }
 .list-actions .btn svg { width: 15px; height: 15px; fill: currentColor; margin-right: 6px; vertical-align: -2px; }
