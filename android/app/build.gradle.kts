@@ -13,8 +13,8 @@ android {
         applicationId = "com.cinelocal.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.17.7"
+        versionCode = 32
+        versionName = "0.18.0"
 
         // LibVLC trae librerías nativas por arquitectura: móviles actuales (arm64) y el emulador (x86_64)
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
