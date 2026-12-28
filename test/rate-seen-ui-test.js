@@ -22,12 +22,13 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 50; i++) { try { await fetch(base); break; } catch { await wait(100); } }
     const win = new BrowserWindow({ x: 2570, y: 10, width: 1200, height: 690 });
     const js = s => win.webContents.executeJavaScript(s, true);
-    const snap = async n => { await wait(500); fs.writeFileSync(path.join(out, n + '.png'), (await win.webContents.capturePage()).toPNG()); };
+    const snap = async n => { win.moveTop(); win.focus(); await wait(700); fs.writeFileSync(path.join(out, n + '.png'), (await win.webContents.capturePage()).toPNG()); };
     await win.loadURL(base);
     for (let i = 0; i < 40 && !(await js("typeof S !== 'undefined' && S.lib?.items?.length === 3 && !!S.me").catch(() => false)); i++) await wait(300);
     const open = async t => { await js(`go('detail', { id: S.lib.items.find(i => i.title === '${t}').id })`); await wait(500); };
     const line = () => js("document.querySelector('.rt-line')?.textContent.replace(/\\s+/g, ' ').trim() || ''");
-    const popup = () => js("!!document.querySelector('.rt-modal')");
+    // abierto y a la vista: lo que hay en el centro de la ventana es el cuadro
+    const popup = () => js("!!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.rt-modal')");
     const mark = async () => { await js("document.querySelector('[data-action=menu]').click()"); await js("document.querySelector('#detailMenu [data-action=mark-all]').click()"); await wait(600); };
     await open('Heat');
     check(await line() === '' && await js("!!document.querySelector('#detailMenu')"), 'sin ver: no sale lo de puntuar');
