@@ -2986,7 +2986,7 @@ function viewDetail(id) {
         ${m.overview ? `<p class="overview">${esc(m.overview)}</p>` : ''}
         ${credit ? `<div class="credits-line">${credit}</div>` : ''}
         ${it.type === 'series' ? comingLine(m, it.episodes) : ''}
-        ${ratingLine(it)}
+        ${it.type === 'movie' && !watchedAll && !myRating(it) ? '' : ratingLine(it)}
         ${lbLine(lbOf(it))}
         ${recLine(entryOf(it).key)}
         ${versionsHTML(it)}
@@ -5032,7 +5032,10 @@ document.addEventListener('click', async (e) => {
       markPaths(it.episodes.filter(x => x.season === +action.dataset.season).map(x => x.path), action.dataset.watched === '1');
     } else if (a === 'mark-all') {
       const it = byId(action.dataset.id);
-      markPaths(it.type === 'movie' ? [it.path] : it.episodes.map(x => x.path), action.dataset.watched === '1');
+      const watched = action.dataset.watched === '1';
+      markPaths(it.type === 'movie' ? [it.path] : it.episodes.map(x => x.path), watched);
+      // al marcar una película como vista en su ficha, a puntuarla (si no tiene ya nota)
+      if (watched && it.type === 'movie' && action.closest('#detailMenu') && ratingOn() && !myRating(it)) openRating(rateInfo(it));
     } else if (a === 'fullscreen') window.api.toggleFullscreen();
     else if (a === 'logout') logout();
     else if (a === 'tv-link') {

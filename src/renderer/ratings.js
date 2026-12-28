@@ -44,10 +44,13 @@ function rateBadge(it, lb) {
   return `<span class="lb-badge rt-badge" title="Tu nota"><b class="${ratingCls()}">${fmtRating(r.v)}</b>${lb?.liked ? '<i>♥</i>' : ''}</span>`;
 }
 
+/** Lo que necesita el cuadro de puntuar de un título */
+const rateInfo = x => ({ key: ratingKey(x), type: x.type, title: x.meta?.title || x.title, year: x.meta?.year || x.year || null, poster: posterOf(x) || x.poster || null });
+
 /** «Tu nota» en la ficha, con el botón para puntuar o cambiarla */
 function ratingLine(x) {
   if (!ratingOn()) return '';
-  const r = myRating(x), info = { key: ratingKey(x), type: x.type, title: x.meta?.title || x.title, year: x.meta?.year || x.year || null, poster: posterOf(x) || x.poster || null };
+  const r = myRating(x), info = rateInfo(x);
   const detail = r?.mode === 'detail' && !r.lb ? ` <span class="rt-sub">· personal ${String(r.personal).replace('.', ',')}${r.mean != null ? ` · aspectos ${String(r.mean).replace('.', ',')}` : ''}</span>` : '';
   return `<div class="rt-line">
     ${r ? `<span>Tu nota <b class="${ratingCls()}">${fmtRating(r.v)}</b>${r.lb ? ' <span class="rt-sub">· de Letterboxd</span>' : detail}</span>` : '<span class="rt-sub">Aún no la has puntuado</span>'}
