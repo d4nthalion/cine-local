@@ -154,10 +154,10 @@ const pfAgo = at => {
   return `${d.getDate()} ${PF_MONTHS[d.getMonth()].slice(0, 3)}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
 };
 
-/** Visionados recientes: CineLocal y Letterboxd juntos, lo último primero */
+/** Actividad reciente: CineLocal y Letterboxd juntos, lo último primero */
 function recentSection(p) {
   const r = p.recent || [];
-  if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Visionados recientes</h2><p class="req-intro">Lo que veas en CineLocal saldrá aquí.</p></section>` : '';
+  if (!r.length) return p.mine ? `<section class="pf-sec"><h2 class="section-title">Actividad reciente</h2><p class="req-intro">Lo que veas en CineLocal saldrá aquí.</p></section>` : '';
   const cell = (o, i) => {
     const tmdb = o.tmdb || (/^(movie|series):(\d+)$/.exec(o.key) || [])[2];
     const it = (o.item && byId(o.item)) || (tmdb && ownedOf({ type: o.type, tmdb: +tmdb })) || null;
@@ -172,7 +172,7 @@ function recentSection(p) {
     </div>`;
   };
   const more = r.length > 4 ? `<button class="link-btn" data-pf="recent-more">Ver más</button>` : '';
-  return `<section class="pf-sec pf-recent-sec"><div class="pf-sec-h"><h2 class="section-title">Visionados recientes</h2>${more}</div><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
+  return `<section class="pf-sec pf-recent-sec"><div class="pf-sec-h"><h2 class="section-title">Actividad reciente</h2>${more}</div><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
 }
 
 /** Los demás perfiles que se pueden ver (con el permiso social) */

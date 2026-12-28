@@ -514,9 +514,9 @@ internal fun ProfileSheet(onDismiss: () -> Unit, content: @Composable () -> Unit
 @Composable
 private fun Recent(p: Profile, owned: OwnedIndex, open: (ProfileEntry) -> Unit) {
     val scale = LocalContext.current.repo.ratings.collectAsStateWithLifecycle().value.scale
-    if (p.recent.isEmpty()) { if (p.mine) Column { Head2("Visionados recientes"); Note("Lo que veas en CineLocal saldrá aquí.") }; return }
+    if (p.recent.isEmpty()) { if (p.mine) Column { Head2("Actividad reciente"); Note("Lo que veas en CineLocal saldrá aquí.") }; return }
     Column {
-        Head2("Visionados recientes")
+        Head2("Actividad reciente")
         LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(p.recent) { r ->
                 val e = r.entry()
