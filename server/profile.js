@@ -120,10 +120,17 @@ class Profiles {
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }
 
+  /** Sus favoritas de Letterboxd: las que salen mientras no elija otras aquí */
+  lbFavs(userName) {
+    let l = [];
+    try { l = this.lb.snapshot(userName).favs || []; } catch {}
+    return l.filter(f => f.tmdbId).map(f => cleanEntry({ tmdb: f.tmdbId, title: f.localTitle || f.title, year: f.year, poster: f.poster }, 'movie'));
+  }
+
   /** Los mismos, con lo que está viendo cada uno, para la ventanita de la barra */
   peopleNow(viewer) {
     return this.people(viewer).map(p => {
-      const w = this.watching(this.library.history.read(p.user));
+      const w = this.watching(p.user);
       return w ? { ...p, watching: { key: w.key, type: w.type, item: w.item, title: w.title } } : p;
     });
   }
@@ -132,12 +139,12 @@ class Profiles {
   view(viewer, userName, now = Date.now()) {
     const name = String(userName).toLowerCase();
     if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
-    const p = this.raw(name), lb = this.lbFilms(name);
+    const p = this.raw(name), lb = this.lbFilms(name), lbFavs = this.lbFavs(name);
     return {
       user: name, mine: name === String(viewer).toLowerCase(),
       name: p.name || name, bio: p.bio || '', photo: p.photo || null, backdrop: p.backdrop || null,
       letterboxd: p.letterboxd || this.lbUser(name) || '',
-      movies: p.movies || [], series: p.series || [], movies5: !!p.movies5, series5: !!p.series5,
+      movies: p.movies || lbFavs, moviesFrom: !p.movies && lbFavs.length ? 'letterboxd' : null, lbFavs: name === String(viewer).toLowerCase() ? lbFavs.length : 0, series: p.series || [], movies5: !!p.movies5, series5: !!p.series5,
       since: this.since(name),
       stats: this.stats(name, lb, now),
       recent: this.recent(name, lb),
@@ -171,7 +178,7 @@ class Profiles {
       yearStats: c.empty ? null : { genres: c.genres, decades: c.decades, directors: c.directors.slice(0, 5), actors: c.actors.slice(0, 5), topHour: c.topHour, topWeekday: c.topWeekday },
       days: { year, from: `${year}-01-01`, to: parts(now).day, minutes: days },
       achievements: this.achievements(userName, lb, now),
-      watching: this.watching(all, now)
+      watching: this.watching(userName, now)
     };
     if (String(viewer).toLowerCase() === String(userName).toLowerCase()) {
       try { out.wrapped = (this.library.wrapped?.mine(userName) || []).map(w => ({ id: w.id, name: w.name, start: w.start, end: w.end })); } catch { out.wrapped = []; }
@@ -179,22 +186,12 @@ class Profiles {
     return out;
   }
 
-  /** Lo que está viendo: lo último empezado hace menos de 4 días y sin terminar (con el siguiente episodio, si es serie) */
-  watching(all, now = Date.now()) {
-    const fin = this.finishes(all);
-    for (let i = all.length - 1; i >= 0; i--) {
-      const w = all[i];
-      if (w.kind !== 'watch') continue;
-      if (now - w.end > 4 * DAY) return null;
-      // terminada en ese rato, después, o justo antes: lo que el reproductor sigue contando en los créditos tras el
-      // «terminada» se apunta como un rato nuevo (Sin perdón: terminada a las 16:15:35 y otro rato a las 16:15:46)
-      // de una serie, lo que está viendo es la serie, aunque ese episodio esté terminado
-      if (w.type === 'movie' && fin.some(f => f.file === w.file && f.at >= w.at - 30 * 60e3)) continue;
-      const card = { key: w.key, type: w.type, item: w.item || null, title: w.title, year: w.year || null, poster: w.poster || null, backdrop: w.backdrop || null, at: w.end };
-      if (w.type === 'series') return { ...card, label: `T${w.season} · E${w.episode}${w.epTitle ? ' · ' + w.epTitle : ''}` };
-      return card;
-    }
-    return null;
+  /** Lo que está reproduciendo en este momento (con el episodio, si es serie); si no, null */
+  watching(userName, now = Date.now()) {
+    const w = this.library.history.nowPlaying(userName, now);
+    if (!w) return null;
+    const card = { key: w.key, type: w.type, item: w.item || null, title: w.title, year: w.year || null, poster: w.poster || null, backdrop: w.backdrop || null, at: w.end };
+    return w.type === 'series' ? { ...card, label: `T${w.season} · E${w.episode}${w.epTitle ? ' · ' + w.epTitle : ''}` } : card;
   }
 
   /** Logros: cuántas películas, rachas, maratones, objetivos cumplidos… (los conseguidos y lo que falta para los demás) */
@@ -528,10 +525,12 @@ class Profiles {
           return c;
         });
         while (list.length && !list[list.length - 1]) list.pop();
-        if (list.length) p[k] = list; else delete p[k];
+        // vacías a propósito: se quedan vacías (si no, volverían las de Letterboxd)
+        if (list.length || (type === 'movie' && this.lbFavs(name).length)) p[k] = list; else delete p[k];
       }
       if (q[k + '5'] !== undefined) { if (q[k + '5']) p[k + '5'] = true; else { delete p[k + '5']; if (p[k]?.length > 4) p[k] = p[k].slice(0, 4); } }
     }
+    if (q.moviesFrom === 'letterboxd') delete p.movies;
     if (q.showcase !== undefined) {
       if (!Array.isArray(q.showcase)) throw new Error('Listas no válidas');
       let mine = [];

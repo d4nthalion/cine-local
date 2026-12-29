@@ -50,17 +50,21 @@ class LetterboxdUsers extends EventEmitter {
 
   /** Lo guardado tal cual, para que la app de escritorio se ponga al día */
   raw(userName) {
-    const { user, films, ids, syncedAt, fullAt, source } = this.service(userName).store.data;
-    return { user, films, ids, syncedAt, fullAt, source };
+    const { user, favs, films, ids, syncedAt, fullAt, source } = this.service(userName).store.data;
+    return { user, favs, films, ids, syncedAt, fullAt, source };
   }
 
   /** La app de escritorio ha sincronizado (o importado) y sube el resultado */
   upload(userName, d) {
     const svc = this.service(userName);
     const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const user = String(d?.user || '').slice(0, 60);
+    // las apps de antes no mandan las favoritas: se quedan las que hubiera (si es el mismo usuario)
+    const favs = Array.isArray(d?.favs) ? d.favs.filter(f => f && typeof f.title === 'string').slice(0, 5).map(f => ({ slug: null, title: f.title.slice(0, 200), year: +f.year || null }))
+      : svc.store.data.user === user ? svc.store.data.favs : undefined;
     svc.store.data = {
       ...svc.store.data,
-      user: String(d?.user || '').slice(0, 60), films: obj(d?.films), ids: obj(d?.ids),
+      user, favs, films: obj(d?.films), ids: obj(d?.ids),
       syncedAt: +d?.syncedAt || Date.now(), fullAt: +d?.fullAt || 0, source: d?.source === 'export' ? 'export' : 'profile'
     };
     svc.emit('updated');

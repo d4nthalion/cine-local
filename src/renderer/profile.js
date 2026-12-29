@@ -76,6 +76,19 @@ document.querySelector('#peoplePanel').addEventListener('click', e => {
 document.addEventListener('click', e => { if (peopleOpen && !e.target.closest('#peopleWrap')) { peopleOpen = false; paintPeople(); } }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && peopleOpen) { peopleOpen = false; paintPeople(); $('#btnPeople').focus(); } });
 
+// con un «Viendo…» a la vista, se comprueba cada 30 s que sigue (o que ha cambiado de episodio)
+setInterval(async () => {
+  const name = S.route?.name === 'profile' && !document.hidden && profileOn() ? profileName() : null;
+  const old = name && PF.cache[name]?.data;
+  if (!old?.watching) return;
+  const data = await window.api.profile.get(name).catch(() => null);
+  if (!data || PF.cache[name]?.data !== old) return;
+  const id = w => w ? w.key + (w.label || '') : '';
+  if (id(data.watching) === id(old.watching)) return;
+  PF.cache[name] = { data, at: Date.now() };
+  if (S.route.name === 'profile' && profileName() === name) render(true);
+}, 30e3);
+
 async function loadProfile(name, force = false) {
   const c = PF.cache[name];
   if (c && !force && (c.loading || Date.now() - c.at < 30e3)) return;
@@ -164,8 +177,10 @@ function favSection(p, type) {
   const toggle = !p.mine ? '' : five
     ? `<button class="link-btn" data-pf="five" data-type="${type}" data-on="0">Volver a 4</button>`
     : `<button class="link-btn" data-pf="five" data-type="${type}" data-on="1">${I.plus}Añadir una 5.ª casilla</button>`;
+  const fromLb = type === 'movie' && p.moviesFrom === 'letterboxd';
+  const useLb = p.mine && type === 'movie' && !fromLb && p.lbFavs ? '<button class="link-btn" data-pf="lb-favs">Usar las de Letterboxd</button>' : '';
   return `<section class="pf-sec">
-    <div class="pf-sec-h"><h2 class="section-title">${type === 'movie' ? 'Películas favoritas' : 'Series favoritas'}</h2>${toggle}</div>
+    <div class="pf-sec-h"><h2 class="section-title">${type === 'movie' ? 'Películas favoritas' : 'Series favoritas'}${fromLb ? ' <span class="count">de Letterboxd</span>' : ''}</h2>${toggle}${useLb}</div>
     <div class="pf-favs ${five ? 'five' : ''}">${slots.join('')}</div>
   </section>`;
 }
@@ -367,6 +382,8 @@ document.addEventListener('click', async e => {
     const key = chosen.tmdb ? `${type}:${chosen.tmdb}` : 'id:' + chosen.id;
     if ((p[k] || []).some(x => x?.key === key)) return toast('Ya está entre tus favoritas', 'info');
     profileSet(favsWith(p, type, +b.dataset.i, chosen));
+  } else if (act === 'lb-favs') {
+    profileSet({ moviesFrom: 'letterboxd' });
   } else if (act === 'unfav') {
     e.stopPropagation();
     profileSet(favsWith(p, b.dataset.type, +b.dataset.i, null));

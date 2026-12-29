@@ -10,12 +10,13 @@ const fs = require('fs');
 const path = require('path');
 
 const IDLE_MS = 10 * 60 * 1000;      // un rato de ver se cierra tras 10 min sin avisos de progreso
+const LIVE_MS = 30 * 1000;           // reproduciendo ahora: los reproductores avisan cada 10-15 s, y en pausa o cerrados no avanzan
 const MIN_SEC = 60;                  // menos de un minuto no se guarda (abrir y cerrar)
 
 class WatchHistory {
   constructor(dataDir) {
     this.dir = path.join(dataDir, 'history');
-    this.open = new Map();   // usuario|archivo → rato en curso { entry, pos, last }
+    this.open = new Map();   // usuario|archivo → rato en curso { entry, pos, last, moved }
     this.timer = setInterval(() => this.closeIdle(), 60 * 1000);
     this.timer.unref?.();
   }
@@ -45,7 +46,7 @@ class WatchHistory {
       return o;
     }
     const d = pos - o.pos, elapsed = (now - o.last) / 1000;
-    if (d > 0 && d <= elapsed * 1.5 + 15) { o.entry.sec += d; o.entry.end = now; }
+    if (d > 0 && d <= elapsed * 1.5 + 15) { o.entry.sec += d; o.entry.end = now; o.moved = now; }
     o.pos = pos;
     o.last = now;
     if (client) o.entry.client = client;
@@ -56,6 +57,14 @@ class WatchHistory {
   playing(userName, file, now = Date.now()) {
     const o = this.open.get(String(userName).toLowerCase() + '|' + file);
     return !!o && now - o.last < IDLE_MS;
+  }
+
+  /** Lo que está reproduciendo en este momento (la ficha del vídeo), o null: en pausa o cerrado, nada */
+  nowPlaying(userName, now = Date.now()) {
+    const u = String(userName).toLowerCase();
+    let best = null;
+    for (const o of this.open.values()) if (o.user.toLowerCase() === u && o.moved && now - o.moved < LIVE_MS && (!best || o.moved > best.moved)) best = o;
+    return best?.entry || null;
   }
 
   close(key) {

@@ -40,6 +40,21 @@ function parseGrid(html) {
   return out;
 }
 
+/** Las favoritas del perfil (hasta 4), en su orden; null si la página no se entiende (no es lo mismo que no tener) */
+function parseFavorites(html) {
+  html = String(html);
+  const sec = html.match(/<section[^>]*\bid="favou?rites"[\s\S]*?<\/section>/)?.[0];
+  if (!sec) return /<body[^>]*\bprofile\b|class="[^"]*\bprofile-/.test(html) ? [] : null;
+  const out = [];
+  for (const chunk of sec.split(/<li\b/).slice(1)) {
+    const slug = chunk.match(/data-(?:item|film)-slug="([^"]+)"/)?.[1];
+    if (!slug || out.some(f => f.slug === slug)) continue;
+    const name = chunk.match(/data-item-full-display-name="([^"]+)"/)?.[1] || chunk.match(/data-item-name="([^"]+)"/)?.[1];
+    out.push({ slug, ...(name ? splitName(name) : { title: decodeHtml(chunk.match(/alt="(?:Poster for )?([^"]*)"/)?.[1] || slug), year: null }) });
+  }
+  return out.slice(0, 5);
+}
+
 function lastPage(html) {
   let n = 1;
   for (const m of String(html).matchAll(/\/page\/(\d+)\/"/g)) n = Math.max(n, +m[1]);
@@ -146,6 +161,14 @@ function parseExport(buf) {
   for (const r of find(/(^|\/)ratings\.csv$/)) { const f = get(r); f.watched = true; f.rating = +r.Rating || null; }
   for (const r of find(/(^|\/)likes\/films\.csv$/)) get(r).liked = true;
   find(/(^|\/)watchlist\.csv$/).forEach((r, i) => { const f = get(r); f.watchlist = true; f.wlOrder = i; });
+  // las favoritas vienen como enlaces cortos: la película es la que lleve ese enlace en los otros archivos
+  const profile = find(/(^|\/)profile\.csv$/)[0];
+  if (profile && 'Favorite Films' in profile) {
+    const link = u => String(u || '').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const byUri = new Map();
+    for (const re of [/(^|\/)watched\.csv$/, /(^|\/)ratings\.csv$/, /(^|\/)likes\/films\.csv$/, /(^|\/)watchlist\.csv$/]) for (const r of find(re)) byUri.set(link(r['Letterboxd URI']), r);
+    films.favs = profile['Favorite Films'].split(',').map(u => byUri.get(link(u))).filter(Boolean).map(r => ({ slug: null, title: r.Name, year: +r.Year || null })).slice(0, 5);
+  }
   return films;
 }
 
@@ -204,9 +227,17 @@ class PageFetcher {
   close() { if (this.win && !this.win.isDestroyed()) this.win.destroy(); this.win = null; this.ready = false; }
 }
 
+/** Lo que hay que emparejar con TMDB: las películas y las favoritas, éstas con carátula (como las de la watchlist) */
+function withFavs(films, favs) {
+  const m = new Map(films);
+  for (const f of favs || []) { const k = keyOf(f.title, f.year); m.set(k, { ...(m.get(k) || f), watchlist: true }); }
+  return m;
+}
+
 // ---------- servicio ----------
 /**
  * store: { films: { [key]: {title, year, slug, rating, liked, watched, watchlist, date, wlOrder} },
+ *          favs: [{ slug, title, year }] (favoritas del perfil; sin ella, aún no se han leído),
  *          ids: { [key]: { id, poster, title } }, user, syncedAt, fullAt, source }
  */
 class LetterboxdService extends EventEmitter {
@@ -229,7 +260,8 @@ class LetterboxdService extends EventEmitter {
       const m = d.ids?.[k] || {};
       return { k, ...f, tmdbId: m.id || null, ...(m.tv && { tmdbTv: m.tv }), poster: m.poster || null, localTitle: m.title || null };
     });
-    return { user: d.user || '', syncedAt: d.syncedAt || 0, fullAt: d.fullAt || 0, source: d.source || null, films, status: this.status };
+    const favs = (d.favs || []).map(f => { const k = keyOf(f.title, f.year), m = d.ids?.[k] || {}; return { k, title: f.title, year: f.year, tmdbId: m.id || null, poster: m.poster || null, localTitle: m.title || null }; });
+    return { user: d.user || '', favs, syncedAt: d.syncedAt || 0, fullAt: d.fullAt || 0, source: d.source || null, films, status: this.status };
   }
 
   reset() {
@@ -256,6 +288,10 @@ class LetterboxdService extends EventEmitter {
       let rss = [];
       try { rss = parseRss(await this.fetcher.get(`/${user}/rss/`)); }
       catch (e) { if (e.code === 404) throw new Error(`No existe el usuario «${user}» en Letterboxd (o su perfil es privado)`); if (!full) throw e; }
+
+      // las favoritas de su perfil (una página más); si falla, se quedan las que hubiera
+      let favs = this.store.data.user === user ? this.store.data.favs : undefined;
+      try { favs = parseFavorites(await this.fetcher.get(`/${user}/`)) || favs; } catch (e) { console.warn('Letterboxd (favoritas):', e.message); }
 
       if (full) {
         films = new Map();
@@ -300,8 +336,8 @@ class LetterboxdService extends EventEmitter {
         else if (r.tmdbId) ids[k].ok = 1;
       }
 
-      await this.resolve(films);
-      this.store.data = { ...this.store.data, user, films: Object.fromEntries(films), syncedAt: Date.now(), source: 'profile', ...(full ? { fullAt: Date.now() } : {}) };
+      await this.resolve(withFavs(films, favs));
+      this.store.data = { ...this.store.data, user, favs, films: Object.fromEntries(films), syncedAt: Date.now(), source: 'profile', ...(full ? { fullAt: Date.now() } : {}) };
       this.setStatus({ running: false, text: '', error: null });
       this.emit('updated');
       return this.snapshot();
@@ -317,9 +353,10 @@ class LetterboxdService extends EventEmitter {
       this.setStatus({ running: true, error: null, text: 'Leyendo la exportación…' });
       try {
         const films = parseExport(buf);
-        await this.resolve(films);
+        const favs = films.favs || this.store.data.favs;
+        await this.resolve(withFavs(films, favs));
         // cuenta como sincronización completa: la próxima automática sólo añadirá lo último del RSS
-        this.store.data = { ...this.store.data, user, films: Object.fromEntries(films), syncedAt: Date.now(), fullAt: Date.now(), source: 'export' };
+        this.store.data = { ...this.store.data, user, favs, films: Object.fromEntries(films), syncedAt: Date.now(), fullAt: Date.now(), source: 'export' };
         this.setStatus({ running: false, text: '', error: null });
         this.emit('updated');
         return this.snapshot();
@@ -413,4 +450,4 @@ class LetterboxdService extends EventEmitter {
   }
 }
 
-module.exports = { LetterboxdService, parseGrid, parseRss, parseExport, parseCsv, readZip, lastPage, keyOf, norm };
+module.exports = { LetterboxdService, parseFavorites, parseGrid, parseRss, parseExport, parseCsv, readZip, lastPage, keyOf, norm };

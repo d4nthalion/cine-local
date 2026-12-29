@@ -96,7 +96,7 @@ assert.ok(ach['classic'].got === false);
 assert.ok(ach['night'].got === false);
 assert.ok(ach['year-52'].have >= 2 && !ach['year-52'].got && !ach['xmas'].got && !ach['silent'].got, 'logros nuevos');
 assert.strictEqual(new Set(v.achievements.map(a => a.id)).size, v.achievements.length, 'sin repetir');
-assert.strictEqual(v.watching.label, 'T1 · E4', 'la película de hoy está terminada: lo que está viendo es la serie');
+assert.strictEqual(v.watching, null, 'no está reproduciendo nada');
 assert.deepStrictEqual(v.wrapped, []);
 assert.strictEqual(v.affinity, undefined);
 played('ana', at('2026-12-01'), { ...movie(1) });
@@ -106,16 +106,22 @@ assert.strictEqual(va.affinity.common, 1);
 assert.strictEqual(va.affinity.pct, Math.round(100 / Math.sqrt(3 * 2)), 'Peli 1 en común: carlos 3 (1, 9, 10), ana 2 (1, 7)');
 assert.strictEqual(va.wrapped, undefined, 'los Wrapped de otro no se enseñan');
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 20), end: at('2026-12-23', 20, 30), sec: 1800, ...ep(1, 5) });
-assert.strictEqual(pf.view('carlos', 'carlos', now).watching.label, 'T1 · E5');
 // una película terminada y los créditos que siguen contando después: no la está viendo
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 20, 40), end: at('2026-12-23', 21, 50), sec: 4200, ...movie(3) });
 history.append('carlos', { kind: 'finish', at: at('2026-12-23', 21, 50), how: 'play', ...movie(3) });
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 50) + 11e3, end: at('2026-12-23', 21, 56), sec: 334, ...movie(3) });
-assert.strictEqual(pf.view('carlos', 'carlos', now).watching.label, 'T1 · E5', 'lo de antes de la película, no ella');
-// a medias, sí
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 58), end: at('2026-12-23', 21, 59), sec: 60, ...movie(4) });
 history.append('carlos', { kind: 'watch', at: at('2026-12-23', 21, 59), end: at('2026-12-23', 22), sec: 60, ...movie(4) });
-assert.strictEqual(pf.view('carlos', 'carlos', now).watching.title, 'Peli 4');
+// lo que está viendo: sólo lo que se reproduce en ese momento
+const w = (t = now) => pf.view('carlos', 'carlos', t).watching;
+assert.strictEqual(w(), null, 'lo que dejó a medias hace un minuto, no');
+const tick = (pos, t) => history.progress('carlos', { ...ep(1, 5) }, pos, { now: t });
+tick(100, now); assert.strictEqual(w(), null, 'recién abierto, todavía no');
+tick(110, now + 10e3); assert.strictEqual(w(now + 12e3).label, 'T1 · E5', 'reproduciendo');
+assert.ok(!pf.watching('ana', now + 12e3), 'cada uno, lo suyo');
+tick(110, now + 20e3); tick(110, now + 30e3); tick(110, now + 41e3); assert.strictEqual(w(now + 41e3), null, 'en pausa, no (aunque el reproductor siga avisando)');
+tick(118, now + 51e3); assert.ok(w(now + 52e3), 'al seguir, otra vez'); assert.strictEqual(w(now + 82e3), null, 'cerrado, no');
+history.open.clear();
 // abrir el archivo y que la app la dé por terminada sin verla (Ran, 14-12): ni en lo reciente ni en las cifras
 const before = pf.view('carlos', 'carlos', now);
 history.append('carlos', { kind: 'finish', at: at('2026-12-23', 21, 59), how: 'play', ...movie(11) });

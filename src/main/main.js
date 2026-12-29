@@ -559,14 +559,14 @@ letterboxd.on('updated', () => { send('letterboxd:update', letterboxd.snapshot()
  */
 function pushLetterboxd() {
   if (localOn() || !api().ready) return;
-  const { user, films, ids, syncedAt, fullAt, source } = lbStore.data;
-  api().post('/api/letterboxd/upload', { user, films, ids, syncedAt, fullAt, source }).catch(e => console.error('Letterboxd (subir):', e.message));
+  const { user, favs, films, ids, syncedAt, fullAt, source } = lbStore.data;
+  api().post('/api/letterboxd/upload', { user, favs, films, ids, syncedAt, fullAt, source }).catch(e => console.error('Letterboxd (subir):', e.message));
 }
 async function pullLetterboxd() {
   if (localOn() || !api().ready) return;
   const r = await api().get('/api/letterboxd?raw=1').catch(() => null);
   if (!r || !(r.syncedAt > (lbStore.data.syncedAt || 0))) return;
-  lbStore.data = { ...lbStore.data, user: r.user, films: r.films || {}, ids: { ...(lbStore.data.ids || {}), ...(r.ids || {}) }, syncedAt: r.syncedAt, fullAt: r.fullAt, source: r.source };
+  lbStore.data = { ...lbStore.data, user: r.user, favs: r.favs, films: r.films || {}, ids: { ...(lbStore.data.ids || {}), ...(r.ids || {}) }, syncedAt: r.syncedAt, fullAt: r.fullAt, source: r.source };
   send('letterboxd:update', letterboxd.snapshot());
 }
 
