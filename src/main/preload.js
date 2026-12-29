@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('api', {
   requests: { get: () => ipcRenderer.invoke('requests:get'), op: (q) => ipcRenderer.invoke('requests:op', q) },
   notifications: { get: () => ipcRenderer.invoke('notifications:get'), seen: () => ipcRenderer.invoke('notifications:seen'), dismiss: (q) => ipcRenderer.invoke('notifications:dismiss', q) },
   announcements: { list: () => ipcRenderer.invoke('announcements:list'), op: (q) => ipcRenderer.invoke('announcements:op', q), upcoming: (q) => ipcRenderer.invoke('announcements:upcoming', q) },
+  backups: { list: () => ipcRenderer.invoke('backups:list'), op: (q) => ipcRenderer.invoke('backups:op', q) },
   accessLog: (q) => ipcRenderer.invoke('access:list', q),
   wrapped: {
     list: () => ipcRenderer.invoke('wrapped:list'),

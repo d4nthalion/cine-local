@@ -33,6 +33,8 @@ services:
       AMULE_URL: "http://127.0.0.1:4711"
       AMULE_PASSWORD: "${AMULE_PASSWORD:-}"
       AMULE_INCOMING: "/media/@amule/incoming"
+      # copias de seguridad diarias, además de en data/copias (server/backup.js): mejor en otros discos, separadas por comas
+      CINELOCAL_BACKUP_DIRS: "${BACKUP_DIRS:-/media/@cinelocal-copias}"
     volumes:
       - "${MEDIA_DIR}:/media"         # la carpeta de vídeo (con escritura: ahí se colocan las descargas de aMule)
       - ./data:/data                  # ajustes, metadatos, sesiones y progreso

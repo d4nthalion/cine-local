@@ -71,6 +71,16 @@ Los administradores lo ven en **Registro**. `accesslog.js` apunta en `data/logs/
 
 Se guardan 12 meses (`CINELOCAL_LOG_MONTHS` para cambiarlo).
 
+## Copias de seguridad
+
+Cada día, a partir de las 5, el servidor guarda en un `.tar.gz` las listas, notas, perfiles e historial de todos, las peticiones y los ajustes. No van los vídeos, las sesiones abiertas, las claves de Firebase ni lo que se puede volver a descargar.
+
+- La primera carpeta es siempre `data/copias`. `BACKUP_DIRS` (en `.env`) añade otras, separadas por comas: mejor en otros discos u otro NAS. Si una no está montada, las demás se hacen igual y «Administración» avisa con un «!».
+- Se conservan las de los últimos 14 días, una por semana de las 8 últimas, una por mes de los 12 últimos y 5 de las hechas a mano.
+- En **Administración › Copias** se ven, se hacen a mano, se descargan (desde la web) y se restauran. Antes de restaurar se guarda otra de cómo está todo, y el servidor se reinicia solo.
+- Llevan lo de todos los usuarios y las claves de los ajustes: no las compartas.
+- A mano, con el contenedor parado: `tar xzf cinelocal-….tar.gz -C data`.
+
 ## Seguridad
 
 * **Usuarios de DSM.** La contraseña se comprueba contra `SYNO.API.Auth` (por POST, con verificación en dos pasos si la tienes) y no se guarda. La sesión de DSM se cierra al momento. CineLocal da su propia cookie de sesión (`HttpOnly`, `SameSite=Strict`, `Secure` tras HTTPS) de 30 días. En disco sólo queda el hash del token.

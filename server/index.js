@@ -16,6 +16,7 @@ const { listPage, missingPage } = require('./listpage');
 const { Wrapped } = require('./wrapped');
 const { Profiles } = require('./profile');
 const { Push } = require('./push');
+const { Backups } = require('./backup');
 const { IntroDB, flatten } = require('../src/main/introdb');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
@@ -65,6 +66,7 @@ const lbUsers = new LetterboxdUsers(DATA, library);
 const profiles = new Profiles(DATA, library, lbUsers);
 library.profiles = profiles;
 const access = new AccessLog(DATA, { months: +env.CINELOCAL_LOG_MONTHS || 12 });
+const backups = new Backups(DATA, { dirs: list(env.CINELOCAL_BACKUP_DIRS), version: VERSION });
 const introDb = new IntroDB({ fetch: globalThis.fetch, store: store(DATA, 'introdb.json', { entries: {} }), userAgent: `CineLocal-Server/${VERSION}` });
 // aMule en el NAS (otro contenedor): sólo con AMULE_URL y AMULE_PASSWORD; lo terminado se coloca en la biblioteca
 const amule = new AmuleService({
@@ -680,6 +682,37 @@ route('POST', '/api/push/register', async (req, res, { user }) => { const b = aw
 route('POST', '/api/push/unregister', async (req, res) => json(res, 200, push.unregister((await readBody(req)).token)));
 route('POST', '/api/notifications/dismiss', async (req, res, { user }) => json(res, 200, library.notificationsDismiss(user, await readBody(req))));
 // avisos de los administradores: una película o serie recomendada, una colección o un mensaje, con aviso emergente o sin él
+// ---------- copias de seguridad (server/backup.js) ----------
+route('GET', '/api/backups', (req, res) => json(res, 200, backups.status()), { admin: true });
+route('POST', '/api/backups', async (req, res, { user }) => {
+  const b = await readBody(req, 1024);
+  if (b.op === 'make') {
+    try { await backups.make('manual'); } catch (e) { throw httpError(500, e.message); }
+    act(req, user, 'backup');
+    return json(res, 200, backups.status());
+  }
+  if (b.op !== 'restore') throw httpError(400, 'Operación no válida');
+  let commit;
+  try { commit = await backups.restore(String(b.name || '')); } catch (e) { throw httpError(400, e.message); }
+  act(req, user, 'backup-restore', null, String(b.name));
+  // al enviarse la respuesta: se cambian los archivos y se sale sin guardar lo de memoria; Docker lo vuelve a arrancar
+  let done = false;
+  const swap = () => {
+    if (done) return; done = true;
+    try { console.log(`Restaurada la copia ${b.name}: ${commit()} archivos. Reiniciando…`); } catch (e) { console.error('Restaurar la copia:', e.message); }
+    process.exit(0);
+  };
+  res.on('finish', () => setTimeout(swap, 200));
+  res.on('close', () => setTimeout(swap, 200));
+  json(res, 200, { ok: true, restarting: true });
+}, { admin: true });
+route('GET', '/api/backups/:name', (req, res, { user, p }) => {
+  const f = backups.file(p.name);
+  if (!f) throw httpError(404, 'Esa copia ya no está');
+  act(req, user, 'backup-download', null, p.name);
+  res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${p.name}"`, 'Cache-Control': 'no-store' });
+  fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+}, { admin: true });
 route('GET', '/api/announcements', (req, res, { user }) => {
   const lang = library.langOf(user);
   const small = p => p ? p.replace(/\/w\d+\//, '/w185/') : null;
@@ -1059,6 +1092,7 @@ server.listen(PORT, HOST, () => {
   console.log(`CineLocal Server ${VERSION} en http://${HOST}:${PORT} · datos en ${DATA} · biblioteca: ${library.roots().join(', ') || '(sin configurar)'}`);
   library.start();
   amule.start();
+  backups.start();
 });
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {

@@ -1154,6 +1154,13 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .ann-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ann-row-text { color: var(--text-2); font-size: 13.5px; }
 .ann-row small { color: var(--text-3); font-size: 12px; }
+.bk-list { display: grid; gap: 8px; max-width: 900px; margin-bottom: 30px; }
+.bk-list .ann-row { flex-wrap: wrap; }
+.bk-list .ann-row-main { flex: 1 1 220px; }
+.bk-list .ann-row-main b { overflow-wrap: anywhere; }
+.bk-list a.btn { text-decoration: none; }
+.bk-warn { color: #f87171; }
+@media (max-width: 700px) { .backups .coll-head { margin-bottom: 0; } .backups .coll-head .btn { margin-bottom: 26px; } }
 .ann-to small { color: var(--text-3); font-size: 13px; }
 
 /* ---------- calendario de estrenos (Películas y Series › Estrenos) ---------- */

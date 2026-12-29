@@ -74,6 +74,7 @@ const S = {
   tmdbSearch: { q: '', busy: false, movies: [], series: [], error: null },   // películas y series de TMDB cuando la biblioteca no tiene nada
   requests: { items: [], pending: 0 },                             // peticiones (las mías; un administrador, todas)
   reqSearch: { q: '', type: 'movie', busy: false, results: [], error: null },
+  backups: { data: null, error: null },   // copias de seguridad (administradores)
   access: { days: 7, user: '', type: '', q: '', items: null, total: 0, users: [], busy: false, error: null },   // registro de actividad (administradores)
   users: { users: null, groups: null, error: null },               // usuarios y lo que puede ver cada uno (administradores)
   userEdit: null,                                                  // el usuario que se está cambiando
@@ -2233,6 +2234,7 @@ async function refreshMe() {
   paintProfileButton();
   loadNotifs();
   if (hasRequests()) await loadRequests(); else setRequests(null);
+  if (hasRequests() && isAdmin()) loadBackups();
 }
 const REQ_STATUS = { pending: 'Pendiente', done: 'Conseguida', rejected: 'Rechazada' };
 /** Mi petición de un título («movie:438631»), o null */
@@ -2246,8 +2248,12 @@ function setRequests(v) {
   S.requests = v || { items: [], pending: 0 };
   const b = $('#reqBadge');
   if (b) { b.textContent = S.requests.pending || ''; b.classList.toggle('hidden', !S.requests.pending); }
-  const ab = $('#adminBadge');
-  if (ab) { ab.textContent = S.requests.pending || ''; ab.classList.toggle('hidden', !S.requests.pending || !isAdmin()); }
+  paintAdminBadge();
+}
+/** En «Administración»: las peticiones pendientes o, si las copias de seguridad fallan, un «!» */
+function paintAdminBadge() {
+  const ab = $('#adminBadge'), n = S.requests.pending || (S.backups.data && !S.backups.data.ok ? '!' : '');
+  if (ab) { ab.textContent = n; ab.classList.toggle('hidden', !n || !isAdmin()); }
 }
 
 async function requestOp(q) {
@@ -2369,7 +2375,7 @@ const ACCESS_KIND = {
   settings: 'Ajustes', scan: 'Escaneo', 'meta-refresh': 'Buscar fichas', identify: 'Ficha corregida', versions: 'Versiones', poster: 'Carátula cambiada', tags: 'Etiquetas',
   'download-download': 'Descarga en aMule', 'download-cancel': 'Descarga cancelada', 'download-place': 'Descarga colocada', 'download-dismiss': 'Descarga quitada',
   'tv-link': 'Tele vinculada', 'tv-update': 'Actualización de la tele',
-  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', 'wrapped-adjust': 'Qué cuenta en el Wrapped', profile: 'Perfil', error: 'Error', 'client-error': 'Error en la app'
+  'user-access': 'Acceso de usuario', 'folder-access': 'Carpeta privada', 'announce-create': 'Aviso enviado', 'announce-delete': 'Aviso borrado', 'announce-clear': 'Avisos borrados', 'upcoming-arrived': 'Llega lo anunciado', 'upcoming-date': 'Fecha de lo anunciado', 'wrapped-adjust': 'Qué cuenta en el Wrapped', backup: 'Copia de seguridad', 'backup-restore': 'Copia restaurada', 'backup-download': 'Copia descargada', profile: 'Perfil', error: 'Error', 'client-error': 'Error en la app'
 };
 const ACCESS_TYPES = [['', 'Todo'], ['video', 'Vídeo'], ['action', 'Acciones'], ['session', 'Sesiones'], ['error', 'Errores']];
 
@@ -2443,7 +2449,7 @@ function accessListHTML() {
  * Administración (sólo administradores): Peticiones, Usuarios, Registro y Descargas son pestañas de una sola sección,
  * para no llenar la barra de arriba
  */
-const ADMIN_ROUTES = ['requests', 'users', 'user', 'announce', 'wrapped', 'access', 'downloads'];
+const ADMIN_ROUTES = ['requests', 'users', 'user', 'announce', 'wrapped', 'access', 'downloads', 'backups'];
 function adminTabList() {
   return [
     hasRequests() && ['requests', 'Peticiones', S.requests.pending],
@@ -2451,13 +2457,61 @@ function adminTabList() {
     hasRequests() && window.api.announcements && ['announce', 'Avisos'],
     hasRequests() && window.api.wrapped && ['wrapped', 'Wrapped'],
     hasRequests() && window.api.accessLog && ['access', 'Registro'],
-    isAdmin() && emuleOn() && ['downloads', 'Descargas', activeDownloads().length]
+    isAdmin() && emuleOn() && ['downloads', 'Descargas', activeDownloads().length],
+    hasRequests() && window.api.backups && ['backups', 'Copias', S.backups.data && !S.backups.data.ok ? '!' : '']
   ].filter(Boolean);
 }
 const adminOn = () => isAdmin() && adminTabList().length > 0;
 function adminHead(on, extra = '') {
   return `<div class="coll-head"><h1 class="page-title">Administración</h1>${extra}</div>
     <div class="list-tabs page-tabs">${adminTabList().map(([k, l, n]) => `<button class="gchip ${on === k ? 'on' : ''}" data-nav="${k}">${l}${n ? ` <span class="n">${n}</span>` : ''}</button>`).join('')}</div>`;
+}
+
+// ---------- copias de seguridad (server/backup.js)
+async function loadBackups() {
+  if (!window.api.backups) return;
+  try { S.backups = { data: await window.api.backups.list(), error: null }; }
+  catch (e) { S.backups = { data: null, error: errText(e) }; }
+  paintAdminBadge();
+  if (S.route.name === 'backups') render(true);
+}
+const BACKUP_KIND = { diaria: '', manual: 'Hecha a mano', antes: 'Antes de restaurar' };
+const backupDate = at => new Date(at).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+function viewBackups() {
+  const { data: d, error, busy } = S.backups;
+  const make = `<button class="btn btn-accent btn-sm" data-backup="make" ${busy ? 'disabled' : ''}>${busy ? 'Copiando…' : 'Hacer una copia ahora'}</button>`;
+  if (!d) return `<div class="page">${adminHead('backups')}<p class="req-intro">${error ? esc(error) : 'Cargando…'}</p></div>`;
+  return `<div class="page backups">${adminHead('backups', make)}
+    <p class="req-intro">Cada noche se guardan las listas, notas, historial y perfiles de todos, las colecciones, los permisos y los ajustes. Se conservan las de 14 días, una por semana de los últimos dos meses y una por mes del último año. Los vídeos no van en la copia.</p>
+    ${d.bad.length ? `<p class="bk-warn">Hay archivos dañados: ${esc(d.bad.join(', '))}. Mientras siga así no se borra ninguna copia antigua.</p>` : ''}
+    <h2 class="section-title">Dónde se guardan</h2>
+    <div class="bk-list">${d.places.map(p => `<div class="ann-row"><div class="ann-row-main"><b>${esc(p.path)}</b><small>${p.last ? `Última: ${esc(backupDate(p.last))} · ${p.count} ${p.count === 1 ? 'copia' : 'copias'}` : 'Todavía ninguna'}${p.error ? ` · ${esc(p.error)}` : ''}</small></div>
+      <span class="status-pill ${p.ok ? 'ok' : p.error || p.last ? 'bad' : 'warn'}">${p.ok ? 'Al día' : p.error ? 'Falla' : p.last ? 'Atrasada' : 'Pendiente'}</span></div>`).join('')}</div>
+    <h2 class="section-title">Copias<span class="count">${d.items.length}</span></h2>
+    <div class="bk-list">${d.items.map(x => `<div class="ann-row"><div class="ann-row-main"><b>${esc(backupDate(x.at))}</b><small>${[fmtSize(x.size), BACKUP_KIND[x.kind], d.places.length > 1 ? `en ${x.places.length} de ${d.places.length} sitios` : ''].filter(Boolean).join(' · ')}</small></div>
+      ${window.api.backups.url ? `<a class="btn btn-ghost btn-sm" href="${esc(window.api.backups.url(x.name))}" download>Descargar</a>` : ''}
+      <button class="btn btn-ghost btn-sm" data-backup="restore" data-name="${esc(x.name)}" data-at="${x.at}" ${busy ? 'disabled' : ''}>Restaurar</button></div>`).join('') || '<p class="req-intro">La primera se hace sola un minuto después de arrancar el servidor.</p>'}</div>
+  </div>`;
+}
+async function backupAction(b) {
+  if (S.backups.busy) return;
+  const restore = b.dataset.backup === 'restore';
+  if (restore && !await confirmModal('Restaurar la copia', `Las listas, notas, historial, perfiles, colecciones y ajustes de todos volverán a como estaban el ${backupDate(+b.dataset.at)}. Antes se guarda una copia de cómo está todo ahora. El servidor se reinicia y se corta lo que se esté viendo.`, 'Restaurar')) return;
+  S.backups.busy = true; render(true);
+  try {
+    if (!restore) { S.backups = { data: await window.api.backups.op({ op: 'make' }), error: null }; toast('Copia guardada', 'ok'); }
+    else {
+      await window.api.backups.op({ op: 'restore', name: b.dataset.name });
+      toast('Copia restaurada. El servidor se está reiniciando…', 'ok');
+      // cuando vuelva a contestar, se carga todo de nuevo
+      await new Promise(r => setTimeout(r, 5000));
+      for (let i = 0; i < 40; i++) { if (await window.api.backups.list().catch(() => null)) break; await new Promise(r => setTimeout(r, 1500)); }
+      location.reload();
+      return;
+    }
+  } catch (e) { toast(errText(e), 'error'); }
+  S.backups.busy = false;
+  render(true);
 }
 
 // ---------- usuarios: quién entra y qué puede ver cada uno
@@ -4342,6 +4396,7 @@ function render(keepScroll = false) {
     case 'access': html = viewAccess(); break;
     case 'users': html = viewUsers(); break;
     case 'announce': html = viewAnnounce(); break;
+    case 'backups': html = viewBackups(); break;
     case 'wrapped': html = viewWrappedAdmin(); break;
     case 'profile': html = viewProfile(); break;
     case 'profile-goals': html = viewProfileGoals(); break;
@@ -4378,6 +4433,7 @@ function render(keepScroll = false) {
   if (r.name === 'access' && !keepScroll) loadAccess();
   if (r.name === 'users' && !keepScroll) loadUsers();
   if (r.name === 'announce' && !keepScroll) loadAnnouncements();
+  if (r.name === 'backups' && !keepScroll) loadBackups();
   if (r.name === 'wrapped' && !keepScroll) loadWrappedAdmin();
   if (['profile', 'profile-goals', 'profile-achievements'].includes(r.name) && !keepScroll) loadProfile(profileName());
   if (r.name === 'profile-ranking' && !keepScroll) loadRanking(profileName());
@@ -4454,6 +4510,7 @@ function pathFor(r) {
     case 'users': return '/usuarios';
     case 'user': return `/usuarios/${e(r.id)}`;
     case 'announce': return '/anuncios';
+    case 'backups': return '/copias';
     case 'wrapped': return '/wrapped';
     case 'profile': return r.id ? '/perfil/' + e(r.id) : '/perfil';
     case 'profile-goals': return `/perfil/${r.id ? e(r.id) + '/' : ''}objetivos`;
@@ -4489,7 +4546,7 @@ function routeFromPath(pathname, search) {
   if (a === 'perfil' && sub[c]) return b.toLowerCase() !== String(S.me?.user || '').toLowerCase() ? { name: sub[c], id: b.toLowerCase() } : { name: sub[c] };
   if (a === 'perfil') return b && b.toLowerCase() !== String(S.me?.user || '').toLowerCase() ? { name: 'profile', id: b.toLowerCase() } : { name: 'profile' };
   if (a === 'listas') return b === 'nueva' ? { name: 'list-edit', id: '' } : c === 'editar' ? { name: 'list-edit', id: b } : b ? { name: 'list', id: b } : { name: 'list' };
-  const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
+  const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', copias: 'backups', wrapped: 'wrapped' }[a];
   return { name: simple || 'home' };
 }
 /** El título de la pestaña (y de cada paso en el historial del navegador) */
@@ -4499,7 +4556,7 @@ function pageTitle(r) {
   const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' || r.name === 'writer' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'profile-goals' ? 'Objetivos' : r.name === 'profile-ranking' ? 'Ranking' : r.name === 'profile-achievements' ? 'Logros' : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
-    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
+    : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', backups: 'Copias de seguridad', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';
 }
 /** La entrada del historial de esta pantalla: una nueva (al ir a otra) o la misma, cambiada (búsqueda que se escribe) */
@@ -5289,6 +5346,8 @@ document.addEventListener('click', async (e) => {
     render(true);
     return;
   }
+  const bk = t.closest('[data-backup]');
+  if (bk) { backupAction(bk); return; }
   const ad = t.closest('[data-ann-del]');
   if (ad) {
     window.api.announcements.op({ op: 'delete', id: ad.dataset.annDel }).then(() => { toast('Aviso borrado', 'ok'); loadAnnouncements(); }).catch(err => toast(errText(err), 'error'));

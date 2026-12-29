@@ -145,6 +145,7 @@
     notifications: { get: () => get('/api/notifications?v=2'), seen: () => post('/api/notifications/seen', {}), dismiss: q => post('/api/notifications/dismiss', q) },
     announcements: { list: () => get('/api/announcements'), op: q => post('/api/announcements', q),
       upcoming: q => get('/api/upcoming/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)) },
+    backups: { list: () => get('/api/backups'), op: q => post('/api/backups', q), url: name => '/api/backups/' + encodeURIComponent(name) },
     accessLog: q => get('/api/access?' + new URLSearchParams(q)),
     users: { list: () => get('/api/users'), get: name => get('/api/users/' + encodeURIComponent(name)), set: q => post('/api/users', q), folders: q => post('/api/users/folders', q) },
     logError: e => post('/api/log', e),
