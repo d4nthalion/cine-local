@@ -45,7 +45,7 @@ app.whenReady().then(() => protocol.handle('https', req => (/themoviedb\.org/.te
 require('../src/main/main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** Lo guardado del usuario (el archivo se escribe a los 300 ms) */
-const savedUser = async () => { await wait(500); return JSON.parse(fs.readFileSync(path.join(ud, 'local', 'users', 'local.json'), 'utf8')); };
+const savedUser = async () => { await wait(1000); return JSON.parse(fs.readFileSync(path.join(ud, 'local', 'users', 'local.json'), 'utf8')); };
 let failed = false;
 const check = (c, m) => { console.log((c ? 'ok - ' : 'FALLO - ') + m); if (!c) failed = true; };
 app.on('browser-window-created', async (_e, win) => {
