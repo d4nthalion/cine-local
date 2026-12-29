@@ -1100,7 +1100,10 @@ server.listen(PORT, HOST, () => {
   amule.start();
   backups.start();
   // los premios de la biblioteca: al poco de arrancar y, después, los nuevos y los que toque renovar
-  if (process.env.CINELOCAL_AWARDS !== 'off') { setTimeout(() => library.warmAwards(), 90e3).unref(); setInterval(() => library.warmAwards(), 6 * 3600e3).unref(); }
+  if (process.env.CINELOCAL_AWARDS !== 'off') {
+    const warm = async () => { const ok = await library.warmAwards(); setTimeout(warm, ok === false ? 15 * 60e3 : 6 * 3600e3).unref(); };
+    setTimeout(warm, 90e3).unref();
+  }
 });
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {

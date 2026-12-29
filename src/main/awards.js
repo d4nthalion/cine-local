@@ -2,7 +2,7 @@
 // gratis y sin clave. Se guardan en awards.json; el servidor pide los de toda la biblioteca de golpe (warm) y los demás
 // se piden al abrir su ficha. Lo usan el servidor y el modo local (a través de Library).
 const URL_ = 'https://query.wikidata.org/sparql';
-const DAY = 864e5, CHUNK = 250;
+const DAY = 864e5, CHUNK = 100;
 const ORDER = ['oscar', 'palma', 'leon', 'oso', 'goya', 'globo', 'bafta', 'emmy'];
 const FIXED = { Q179808: 'palma', Q209459: 'leon', Q154590: 'oso' };
 
@@ -125,17 +125,32 @@ class Awards {
     return have();
   }
 
-  /** Los que falten o estén pasados de una lista [{ type, id, year }], por tandas */
+  /** Los que falten o estén pasados de una lista [{ type, id, year }], por tandas. false si se ha quedado a medias */
   async warm(list) {
     if (this.warming) return;
     this.warming = true;
     try {
       for (const type of ['movie', 'series']) {
         const ids = [...new Set(list.filter(x => x.type === type && !this.fresh(`${type}:${x.id}`, x.year)).map(x => x.id))];
-        for (let i = 0; i < ids.length; i += CHUNK) { await this.load(type, ids.slice(i, i + CHUNK)); await new Promise(r => setTimeout(r, this.pause)); }
+        for (let i = 0; i < ids.length; i += CHUNK) { await this.loadSplit(type, ids.slice(i, i + CHUNK)); await this.wait(); }
       }
-    } catch (e) { this.failed = Date.now(); console.error('Premios:', e.message); }
+      return true;
+    } catch (e) { console.error('Premios:', e.message); return false; }
     finally { this.warming = false; }
+  }
+
+  wait(n = 1) { return new Promise(r => setTimeout(r, this.pause * n)); }
+
+  /** A veces Wikidata tarda demasiado con una tanda: se parte en dos, y si ni con pocos títulos contesta, se deja para luego */
+  async loadSplit(type, ids) {
+    try { await this.load(type, ids); }
+    catch (e) {
+      if (ids.length <= 25) throw e;
+      await this.wait(5);
+      const half = Math.ceil(ids.length / 2);
+      await this.loadSplit(type, ids.slice(0, half));
+      await this.loadSplit(type, ids.slice(half));
+    }
   }
 }
 

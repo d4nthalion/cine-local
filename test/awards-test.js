@@ -37,6 +37,12 @@ const store = () => ({ data: {}, save() {} });
   await b.warm([...Array.from({ length: 260 }, (_, i) => ({ type: 'movie', id: i + 1 })), { type: 'series', id: 7 }]);
   assert.strictEqual(Object.keys(b.store.data).length, 261); assert.strictEqual(b.store.data['movie:10'].d.length, 2);
   calls = 0; await b.warm([{ type: 'movie', id: 10 }]); assert.strictEqual(calls, 0);
+  // una tanda que no contesta se parte; si nada contesta, se queda a medias y lo dice
+  const slow = async (u, o) => { if ((decodeURIComponent(o.body).match(/"\d+"/g) || []).length > 60) throw new Error('timeout'); return fetch(u, o); };
+  const c = new Awards(store(), { fetch: slow, pause: 0 }), many = Array.from({ length: 150 }, (_, i) => ({ type: 'movie', id: i + 1 }));
+  assert.strictEqual(await c.warm(many), true); assert.strictEqual(Object.keys(c.store.data).length, 150);
+  console.error = () => {}; down = true; const d = new Awards(store(), { fetch, pause: 0 }); assert.strictEqual(await d.warm(many), false); console.error = err; down = false;
+  assert.deepStrictEqual(await d.get('movie', 99), [], 'y una ficha suelta se puede pedir');
   for (const [x, k] of [[{ en: 'Polish Academy Award for Best Film' }, null], [{ en: "BAFTA's Children & Young People Award - Feature Film" }, null], [{ en: 'Primetime Emmy Award' }, null], [{ es: 'Anexo:Primetime Emmy al mejor guion - Miniserie' }, 'emmy'], [{ es: 'Premio Goya al mejor sonido', en: 'Goya Award for Best Sound' }, 'goya']]) assert.strictEqual(familyOf('Q1', x), k, JSON.stringify(x));
   assert.strictEqual(categoryName({ es: 'Anexo:Globo de Oro al mejor actor de serie de televisión - Drama' }), 'Mejor actor de serie de televisión · drama');
   assert.strictEqual(categoryName({ es: 'Óscar honorífico' }), 'Honorífico');
