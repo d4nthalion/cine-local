@@ -50,7 +50,13 @@ app.whenReady().then(async () => {
     await show('.pf-heat'); await snap('perfil-3-meses');
     const ach = await js("[...document.querySelectorAll('.pf-ach.got .pf-ach-t')].map(x => x.textContent).join(' | ')");
     check(/Los orígenes/.test(ach) && /3 horas/.test(ach) && /Año Nuevo/.test(ach), 'logros nuevos: ' + ach);
+    check(await js("!document.querySelector('.pf-ach:not(.got)')"), 'en el perfil, sólo los conseguidos');
     await show('.pf-achs'); await snap('perfil-4-logros');
+    await js("document.querySelector('[data-sub=profile-achievements]').click()"); await wait(500);
+    const [nAll, nGot, nLeft] = await js("[PF.cache.dev.data.achievements.length, document.querySelectorAll('.pf-ach.got').length, document.querySelectorAll('.pf-ach:not(.got)').length]");
+    check(await js("location.pathname === '/perfil/logros'") && nGot > 0 && nLeft > 0 && nGot + nLeft === nAll, `logros: todos (${nGot} conseguidos y ${nLeft} por conseguir)`);
+    await snap('perfil-8-todos-los-logros');
+    await js("document.querySelector('[data-action=back]').click()"); await wait(500);
     await js("document.querySelector('[data-sub=profile-goals]').click()"); await wait(500);
     check(await js("location.pathname === '/perfil/objetivos' && document.querySelectorAll('.pf-goal').length === 2 && !!document.querySelector('.pf-plan')"), 'objetivos: todos y el plan del mes');
     await snap('perfil-5-objetivos');
@@ -83,6 +89,7 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-pf=rank-pick]').click()"); await wait(300); await set([2]); await js("document.querySelector('[data-rkp=save]').click()"); await wait(900);
     check((await names()).length === 7 && (await names()).startsWith('15'), 'y se vuelve a añadir: ' + await names());
     await load('/perfil', '.pf-rk'); check((await names()).startsWith('15') && (await names()).length === 5, 'y el top 5 lo respeta: ' + await names());
+    await load('/perfil/logros', '.pf-ach'); check(await js("document.title.startsWith('Logros')"), 'logros, también desde su dirección');
     await load('/perfil/objetivos', '.pf-goal'); check(await js("document.title.startsWith('Objetivos')"), 'la dirección se puede abrir directamente');
   } catch (e) { console.error(e); failed = true; }
   srv.kill(); app.exit(failed ? 1 : 0);

@@ -15,7 +15,7 @@ const myName = () => String(S.me?.user || '').toLowerCase();
 /** El perfil que se ve: el de la dirección o el propio */
 const profileName = () => String((onProfile() && S.route.id) || myName()).toLowerCase();
 /** El perfil o una de sus páginas (objetivos, ranking) */
-const onProfile = () => ['profile', 'profile-goals', 'profile-ranking'].includes(S.route.name);
+const onProfile = () => ['profile', 'profile-goals', 'profile-ranking', 'profile-achievements'].includes(S.route.name);
 
 /** Las iniciales, en un SVG: el texto normal se redondea a píxeles enteros y, según el tamaño, queda alto o bajo */
 function pfInitials(t) {
@@ -751,21 +751,35 @@ const ACH_SVG = {
 };
 const ACH_ICON = { film: 'film', tv: 'play', binge: 'restart', mask: 'tag', star: 'star' };
 /** Logros: uno por tipo, con el nivel al que ha llegado y lo que falta para el siguiente (todos los niveles, al pasar el ratón) */
+/** Un logro: el dibujo, el nombre y, si le falta, cuánto lleva */
+const achCard = (x, got, foot = '', title = '') => `<div class="pf-ach ${got ? 'got' : ''}" title="${esc(title || x.name)}">
+      <span class="pf-ach-i t${x.tier || 0}">${ACH_SVG[x.icon] || I[ACH_ICON[x.icon]] || I.star}</span>
+      <span class="pf-ach-b"><span class="pf-ach-t">${esc(x.name)}</span>${foot}</span>
+    </div>`;
+const achBar = (x, pre = '') => x.need ? `<span class="pf-bar"><i style="width:${Math.round(x.have / x.need * 100)}%"></i></span><span class="pf-ach-n">${pre}${x.have} / ${x.need}</span>` : '';
+/** En el perfil, de cada tipo el más alto que ha conseguido (hasta 8); todos, en /perfil/logros */
 function achievementsSection(p) {
   const a = p.achievements || [];
   if (!a.length) return '';
   const fams = new Map();
   for (const x of a) { const k = x.id.replace(/-\d+$/, ''); if (!fams.has(k)) fams.set(k, []); fams.get(k).push(x); }
-  const cards = [...fams.values()].map(l => {
-    const got = l.filter(x => x.got), next = l.find(x => !x.got), x = got[got.length - 1] || next;
-    return { x, n: got.length, next: next?.need ? next : null, l };
-  }).sort((c, d) => (d.n > 0) - (c.n > 0));
-  return `<section class="pf-sec"><h2 class="section-title">Logros <span class="count">${a.filter(x => x.got).length} de ${a.length}</span></h2>
-    <div class="pf-achs">${cards.map(({ x, n, next, l }) => `<div class="pf-ach ${n ? 'got' : ''}" title="${esc(l.map(y => `${y.got ? '✓' : '·'} ${y.name}`).join('\n'))}">
-      <span class="pf-ach-i t${x.tier || 0}">${ACH_SVG[x.icon] || I[ACH_ICON[x.icon]] || I.star}</span>
-      <span class="pf-ach-b"><span class="pf-ach-t">${esc(x.name)}</span>
-      ${next ? `<span class="pf-bar"><i style="width:${Math.round(next.have / next.need * 100)}%"></i></span><span class="pf-ach-n">${n ? 'Siguiente: ' : ''}${next.have} / ${next.need}</span>` : l.length > 1 ? '<span class="pf-ach-n">Todos los niveles</span>' : ''}</span>
-    </div>`).join('')}</div></section>`;
+  const cards = [...fams.values()].filter(l => l.some(x => x.got)).map(l => {
+    const x = l.filter(y => y.got).pop(), next = l.find(y => !y.got);
+    return { x, html: achCard(x, true, next ? achBar(next, 'Siguiente: ') : l.length > 1 ? '<span class="pf-ach-n">Todos los niveles</span>' : '') };
+  }).sort((c, d) => (d.x.tier || 0) - (c.x.tier || 0)).slice(0, 8);
+  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Logros <span class="count">${a.filter(x => x.got).length} de ${a.length}</span></h2><button class="link-btn" data-pf="sub" data-sub="profile-achievements">Ver más ›</button></div>
+    ${cards.length ? `<div class="pf-achs">${cards.map(c => c.html).join('')}</div>` : '<p class="req-intro">Todavía ninguno.</p>'}</section>`;
+}
+/** /perfil/logros: todos, los conseguidos y los que faltan (primero los que están más cerca) */
+function viewProfileAchievements() {
+  const wait = profileWait();
+  if (wait) return wait;
+  const p = PF.cache[profileName()].data, a = p.achievements || [], pct = x => x.need ? x.have / x.need : 0;
+  const got = a.filter(x => x.got), left = a.filter(x => !x.got).sort((x, y) => pct(y) - pct(x));
+  return `<div class="page">${subHead(p, `Logros<span class="count">${got.length} de ${a.length}</span>`)}
+    ${got.length ? `<h3 class="pf-sub-h">Conseguidos</h3><div class="pf-achs">${got.map(x => achCard(x, true)).join('')}</div>` : ''}
+    ${left.length ? `<h3 class="pf-sub-h">Por conseguir</h3><div class="pf-achs">${left.map(x => achCard(x, false, achBar(x))).join('')}</div>` : ''}
+  </div>`;
 }
 
 /** Sus Wrapped (sólo en el propio) */
@@ -805,7 +819,7 @@ function rankRow(o, i, tie = null, edit = false) {
 function rankingSection(p) {
   const r = p.ranking || [];
   if (!r.length) return '';
-  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2>${p.rankPicked ? (r.length > 5 || p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Ver más ›</button>' : '') : p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Elegir cuáles salen ›</button>' : ''}</div>
+  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Ranking ${p.rankPicked ? '' : `<span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span>`}</h2>${p.rankPicked ? (r.length > 5 || p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Ver más ›</button>' : '') : p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Elegir cuáles salen ›</button>' : ''}</div>
     <div class="pf-ranking">${r.slice(0, 5).map((o, i) => rankRow(o, i)).join('')}</div></section>`;
 }
 
