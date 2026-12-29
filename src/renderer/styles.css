@@ -1316,6 +1316,7 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .list-card.add .lc-art svg { fill: var(--accent); }
 .list-card:hover .lc-art, .list-card:focus-visible .lc-art { transform: translateY(-3px); box-shadow: 0 10px 28px rgba(0,0,0,.5); }
 .list-card.add:hover .lc-art { border-color: var(--accent); box-shadow: none; }
+.row-track .list-card { flex: none; width: var(--card-w); }
 .lc-badge { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 6px; background: rgba(10,10,15,.78); backdrop-filter: blur(6px); color: #fff; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-badge svg { width: 12px; height: 12px; fill: currentColor; flex: none; }
 .lc-cap { padding: 10px 2px 0; }

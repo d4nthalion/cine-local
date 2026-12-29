@@ -583,11 +583,17 @@ route('GET', '/api/profile/:name', async (req, res, { p, user }) => {
   catch (e) { throw httpError(e.status || 400, e.message); }
   json(res, 200, await profiles.localize(user, v).catch(() => v));
 });
+route('GET', '/api/profile/:name/ranking', async (req, res, { p, user }) => {
+  let v;
+  try { v = profiles.fullRanking(user, p.name); }
+  catch (e) { throw httpError(e.status || 400, e.message); }
+  json(res, 200, await profiles.localize(user, v).catch(() => v));
+});
 route('POST', '/api/profile', async (req, res, { user }) => {
   const b = await readBody(req, 256 * 1024);
   try { profiles.update(user, b); }
   catch (e) { throw httpError(400, e.message); }
-  const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : 'Favoritas';
+  const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : b.rankTie ? 'Orden del ranking' : 'Favoritas';
   act(req, user, 'profile', null, what);
   const v = profiles.view(user, user);
   json(res, 200, await profiles.localize(user, v).catch(() => v));

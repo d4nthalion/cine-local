@@ -52,6 +52,20 @@ const pf = new Profiles(dir, library, { snapshot: () => ({ user: '', films: lb }
 const rk = pf.view('carlos', 'carlos').ranking;
 assert.deepStrictEqual(rk.map(x => [x.title, x.v, x.from]), [['Matrix', 93, 'cinelocal'], ['Heat', 90, 'letterboxd'], ['El padrino', 60, 'cinelocal']]);
 
+// los empates se ordenan a mano (en estrellas empatan 93 y 90: se ven iguales) y lo nuevo va detrás
+assert.throws(() => pf.update('carlos', { rankTie: ['movie:949', 'movie:238'] }), /misma nota/);
+assert.throws(() => pf.update('carlos', { rankTie: [] }), /misma nota/);
+pf.update('carlos', { rankTie: ['movie:949', 'movie:603'] });
+const order = () => pf.fullRanking('carlos', 'carlos').ranking.map(x => x.key).join();
+assert.strictEqual(order(), 'movie:949,movie:603,movie:238');
+ratings['movie:7'] = { mode: 'stars', stars: 4.5, v: 90, at: 9e15, t: { title: 'Nueva' } };
+assert.strictEqual(order(), 'movie:949,movie:603,movie:7,movie:238');
+// si cambia de nota, deja de contar el orden que tenía en la otra
+ratings['movie:949'] = { mode: 'stars', stars: 5, v: 100, at: 1, t: { title: 'Heat' } };
+ratings['movie:238'] = { ...ratings['movie:238'], v: 90 };
+assert.strictEqual(order(), 'movie:949,movie:603,movie:7,movie:238');
+delete ratings['movie:7']; delete ratings['movie:949'];
+
 // en lo visto hace poco, su nota
 played('carlos', Date.now() - 3600e3, { file: '/m.mkv', item: 'i', key: 'movie:603', type: 'movie', title: 'Matrix', year: 1999 });
 assert.strictEqual(pf.view('carlos', 'carlos').recent[0].score, 93);

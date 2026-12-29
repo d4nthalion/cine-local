@@ -910,7 +910,10 @@ function viewHome() {
   const soon = S.lib.upcoming || [];
   if (soon.length) rows += row('Próximamente', soon.map(upcomingCard).join(''), 'soon');
   if (wlist.length) rows += row('Watchlist', wlist.slice(0, 30).map(listEntryCard).join(''), 'wl', 'list:' + WL);
-  for (const l of listsOf()) if (l.items.length) rows += row(l.name, l.items.slice(0, 30).map(listEntryCard).join(''), 'list-' + l.id, 'list:' + l.id);
+  // las listas propias: con una o dos, sus títulos; con más, una sola fila con sus tarjetas (llenarían Inicio)
+  const own = listsOf().filter(l => l.items.length);
+  if (own.length > 2) rows += row('Tus listas', own.map(listTile).join(''), 'lists', 'list');
+  else for (const l of own) rows += row(l.name, l.items.slice(0, 30).map(listEntryCard).join(''), 'list-' + l.id, 'list:' + l.id);
   const wl = watchlistEntries();
   if (wl.length) {
     // primero las que ya puedes ver
@@ -4306,6 +4309,8 @@ function render(keepScroll = false) {
     case 'announce': html = viewAnnounce(); break;
     case 'wrapped': html = viewWrappedAdmin(); break;
     case 'profile': html = viewProfile(); break;
+    case 'profile-goals': html = viewProfileGoals(); break;
+    case 'profile-ranking': html = viewProfileRanking(); break;
     case 'goal-edit': html = viewGoalEdit(); break;
     case 'user': html = viewUser(r.id); break;
     case 'title': html = viewTitle(r.type, r.id); break;
@@ -4338,7 +4343,8 @@ function render(keepScroll = false) {
   if (r.name === 'users' && !keepScroll) loadUsers();
   if (r.name === 'announce' && !keepScroll) loadAnnouncements();
   if (r.name === 'wrapped' && !keepScroll) loadWrappedAdmin();
-  if (r.name === 'profile' && !keepScroll) loadProfile(profileName());
+  if ((r.name === 'profile' || r.name === 'profile-goals') && !keepScroll) loadProfile(profileName());
+  if (r.name === 'profile-ranking' && !keepScroll) loadRanking(profileName());
   if (r.name === 'home' && !keepScroll && typeof profileOn === 'function' && profileOn()) loadProfile(myName());
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
   if (r.name !== 'director' && r.name !== 'actor') S.filters.filmo = 'all';
@@ -4414,6 +4420,8 @@ function pathFor(r) {
     case 'announce': return '/anuncios';
     case 'wrapped': return '/wrapped';
     case 'profile': return r.id ? '/perfil/' + e(r.id) : '/perfil';
+    case 'profile-goals': return `/perfil/${r.id ? e(r.id) + '/' : ''}objetivos`;
+    case 'profile-ranking': return `/perfil/${r.id ? e(r.id) + '/' : ''}ranking`;
     case 'goal-edit': return '/perfil/objetivo/' + (r.id ? e(r.id) : 'nuevo');
     default: return '/';
   }
@@ -4439,6 +4447,9 @@ function routeFromPath(pathname, search) {
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
   if (a === 'perfil' && b === 'objetivo') return c && c !== 'nuevo' ? { name: 'goal-edit', id: c } : { name: 'goal-edit' };
+  const sub = { objetivos: 'profile-goals', ranking: 'profile-ranking' };
+  if (a === 'perfil' && sub[b] && !c) return { name: sub[b] };
+  if (a === 'perfil' && sub[c]) return b.toLowerCase() !== String(S.me?.user || '').toLowerCase() ? { name: sub[c], id: b.toLowerCase() } : { name: sub[c] };
   if (a === 'perfil') return b && b.toLowerCase() !== String(S.me?.user || '').toLowerCase() ? { name: 'profile', id: b.toLowerCase() } : { name: 'profile' };
   if (a === 'listas') return b === 'nueva' ? { name: 'list-edit', id: '' } : c === 'editar' ? { name: 'list-edit', id: b } : b ? { name: 'list', id: b } : { name: 'list' };
   const simple = { watchlist: 'watchlist', ajustes: 'settings', descargas: 'downloads', peticiones: 'requests', registro: 'access', anuncios: 'announce', wrapped: 'wrapped' }[a];
@@ -4449,7 +4460,7 @@ function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && directorOf(r.id), c = r.name === 'collection' && collById(r.id);
   const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
   const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
-    : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
+    : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'profile-goals' ? 'Objetivos' : r.name === 'profile-ranking' ? 'Ranking' : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';

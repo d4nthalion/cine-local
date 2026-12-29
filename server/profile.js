@@ -206,17 +206,47 @@ class Profiles {
     const night = fin.some(f => { const h = parts(f.at).h; return h >= 3 && h < 6; });
     const decades = new Set(fin.filter(f => f.type === 'movie' && f.year).map(f => Math.floor(f.year / 10)));
     for (const f of lb) if (f.watched && f.year) decades.add(Math.floor(f.year / 10));
-    const old = fin.some(f => f.type === 'movie' && f.year && f.year < 1950) || lb.some(f => f.watched && f.year && f.year < 1950);
+    // lo que tiene fecha (CineLocal y diario de Letterboxd): películas distintas en un día y en un año, y en fechas señaladas
+    const dated = [...fin.filter(f => f.type === 'movie').map(f => ({ key: f.key, day: parts(f.at).day, genres: f.genres })),
+      ...lb.filter(f => f.watched && isDay(f.date)).map(f => ({ key: lbKey(f), day: f.date }))];
+    const most = by => { const m = new Map(); for (const x of dated) { const k = by(x); if (!m.has(k)) m.set(k, new Set()); m.get(k).add(x.key); } return Math.max(0, ...[...m.values()].map(s => s.size)); };
+    const onDay = (...md) => dated.some(x => md.includes(x.day.slice(5)));
+    // vistas otra vez: la misma película en días distintos (con más de un día en medio: acabarla mañana no es repetir)
+    const daysOf = new Map();
+    for (const x of dated) { if (!daysOf.has(x.key)) daysOf.set(x.key, []); daysOf.get(x.key).push(dayStart(x.day)); }
+    let again = 0;
+    for (const l of daysOf.values()) { l.sort((a, b) => a - b); if (l.some((d, i) => i && d - l[i - 1] > 3 * DAY)) again++; }
+    const byDirector = new Map(), genres = new Set();
+    for (const f of fin) {
+      for (const g of f.genres || []) genres.add(g);
+      if (f.type === 'movie') for (const d of f.directors || []) { const k = d?.id || d?.name || d; if (!byDirector.has(k)) byDirector.set(k, new Set()); byDirector.get(k).add(f.key); }
+    }
+    const topDirector = Math.max(0, ...[...byDirector.values()].map(s => s.size));
+    const hours = Math.round((compute(all).totals?.minutes || 0) / 60);
+    const rated = this.ranking(userName, lb, Infinity).length;
+    const before = y => fin.some(f => f.type === 'movie' && f.year && f.year < y) || lb.some(f => f.watched && f.year && f.year < y);
     const goals = (this.raw(userName).goals || []).length ? this.goalsView(userName, lb, now).goals.filter(g => g.progress.status === 'done').length : 0;
     const steps = (id, icon, name, n, levels, unit) => levels.map((t, i) => ({ id: `${id}-${t}`, icon, name: name(t), got: n >= t, have: Math.min(n, t), need: t, tier: i, unit }));
     return [
-      ...steps('films', 'film', t => `${t} películas`, movies, [10, 50, 100, 250, 500, 1000]),
-      ...steps('eps', 'tv', t => `${t} episodios`, episodes, [50, 250, 1000]),
-      ...steps('streak', 'fire', t => `${t} días seguidos`, best, [7, 30]),
-      ...steps('binge', 'binge', t => `Maratón: ${t} episodios en un día`, maxBinge, [6, 12]),
-      ...steps('goals', 'goal', t => t === 1 ? 'Primer objetivo cumplido' : `${t} objetivos cumplidos`, goals, [1, 5]),
-      ...steps('decades', 'clock', t => `Películas de ${t} décadas distintas`, decades.size, [6]),
-      { id: 'classic', icon: 'clock', name: 'Una película de antes de 1950', got: old },
+      ...steps('films', 'film', t => `${t} películas`, movies, [10, 50, 100, 250, 500, 1000, 2000]),
+      ...steps('eps', 'tv', t => `${t} episodios`, episodes, [50, 250, 1000, 2500]),
+      ...steps('hours', 'clock', t => `${t} horas viendo cosas`, hours, [100, 500, 1000, 2500]),
+      ...steps('streak', 'fire', t => `${t} días seguidos`, best, [7, 14, 30, 100]),
+      ...steps('year', 'calendar', t => t === 52 ? 'Una por semana: 52 películas en un año' : `${t} películas en un año`, most(x => x.day.slice(0, 4)), [52, 100, 200, 365]),
+      ...steps('day', 'film', t => t === 2 ? 'Sesión doble: 2 películas en un día' : `${t} películas en un día`, most(x => x.day), [2, 3, 5]),
+      ...steps('binge', 'binge', t => `Maratón: ${t} episodios en un día`, maxBinge, [6, 12, 20]),
+      ...steps('director', 'person', t => `${t} películas del mismo director`, topDirector, [5, 10, 20]),
+      ...steps('genres', 'mask', t => `De todo un poco: ${t} géneros distintos`, genres.size, [10, 15]),
+      ...steps('decades', 'clock', t => `Películas de ${t} décadas distintas`, decades.size, [6, 8, 10]),
+      ...steps('rated', 'star', t => `${t} títulos puntuados`, rated, [10, 50, 100, 250, 500]),
+      ...steps('again', 'binge', t => t === 1 ? 'Volver a ver una película' : `${t} películas vistas más de una vez`, again, [1, 10, 25]),
+      ...steps('goals', 'goal', t => t === 1 ? 'Primer objetivo cumplido' : `${t} objetivos cumplidos`, goals, [1, 5, 10]),
+      { id: 'classic', icon: 'clock', name: 'Una película de antes de 1950', got: before(1950) },
+      { id: 'silent', icon: 'film', name: 'Los orígenes: una película de antes de 1930', got: before(1930) },
+      { id: 'long', icon: 'clock', name: 'Una película de 3 horas o más', got: fin.some(f => f.type === 'movie' && f.runtime >= 180) },
+      { id: 'halloween', icon: 'moon', name: 'Una de terror en Halloween', got: dated.some(x => x.day.endsWith('-10-31') && (x.genres || []).some(g => /terror|horror/i.test(g))) },
+      { id: 'xmas', icon: 'star', name: 'Una película en Nochebuena o Navidad', got: onDay('12-24', '12-25') },
+      { id: 'newyear', icon: 'calendar', name: 'Una película en Nochevieja o Año Nuevo', got: onDay('12-31', '01-01') },
       { id: 'night', icon: 'moon', name: 'Terminar algo entre las 3 y las 6 de la mañana', got: night }
     ];
   }
@@ -232,6 +262,16 @@ class Profiles {
   }
 
   ratingsOf(userName) { try { return this.library.user(userName).data.ratings || {}; } catch { return {}; } }
+
+  /**
+   * Con qué empata una nota: en estrellas, las que se ven iguales; si no, el mismo número. Los empates se ordenan como
+   * haya dejado él (rankOrder: { <empate>: [claves] }) y lo nuevo va detrás; sin ordenar, por nota y fecha
+   */
+  rankGroup(userName) {
+    let scale = 'stars';
+    try { scale = this.library.user(userName).data.ratingScale || 'stars'; } catch {}
+    return v => scale === 'stars' ? 's' + Math.max(1, Math.round(v / 10)) : 'v' + v;
+  }
 
   /** Sus mejores notas: las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd (0 a 100) */
   ranking(userName, lb, n = 30) {
@@ -249,7 +289,19 @@ class Profiles {
       if (!f.rating || !f.tmdbId || mine['movie:' + f.tmdbId]) continue;
       out.push({ key: 'movie:' + f.tmdbId, type: 'movie', tmdb: f.tmdbId, title: f.localTitle || f.title, year: f.year || null, poster: f.poster || null, v: Math.round(f.rating * 20), from: 'letterboxd', liked: !!f.liked });
     }
-    return out.filter(x => x.title).sort((a, b) => b.v - a.v || (b.at || 0) - (a.at || 0)).slice(0, n);
+    const group = this.rankGroup(userName), order = this.raw(userName).rankOrder || {}, pos = new Map();
+    for (const [g, keys] of Object.entries(order)) keys.forEach((k, i) => pos.set(g + '|' + k, i));
+    const top = {};   // lo más alto de cada empate, para ordenar los empates entre sí
+    for (const x of out) { x.g = group(x.v); top[x.g] = Math.max(top[x.g] ?? 0, x.v); }
+    const at = x => pos.get(x.g + '|' + x.key) ?? Infinity;
+    return out.filter(x => x.title).sort((a, b) => top[b.g] - top[a.g] || (at(a) === at(b) ? 0 : at(a) - at(b)) || b.v - a.v || (b.at || 0) - (a.at || 0)).slice(0, n);
+  }
+
+  /** El ranking entero, para su página */
+  fullRanking(viewer, userName, n = 1000) {
+    const name = String(userName).toLowerCase();
+    if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
+    return { ...this.card(name), mine: name === String(viewer).toLowerCase(), ranking: this.ranking(name, this.lbFilms(name), n) };
   }
 
   /** Las listas que enseña en su perfil (como mucho 3, con sus primeras carátulas) */
@@ -469,6 +521,15 @@ class Profiles {
       try { mine = (this.library.user(name).data.lists || []).map(l => l.id); } catch {}
       const v = [...new Set(q.showcase.filter(id => typeof id === 'string' && mine.includes(id)))].slice(0, 3);
       if (v.length) p.showcase = v; else delete p.showcase;
+    }
+    // el orden de los que empatan a nota: llegan todas sus claves, en el orden nuevo
+    if (q.rankTie !== undefined) {
+      const keys = Array.isArray(q.rankTie) ? [...new Set(q.rankTie.filter(k => typeof k === 'string'))] : [];
+      const all = this.ranking(name, this.lbFilms(name), Infinity), of = new Map(all.map(x => [x.key, x.g]));
+      const g = of.get(keys[0]);
+      if (!g || keys.some(k => of.get(k) !== g)) throw new Error('Sólo se pueden ordenar los títulos con la misma nota');
+      const had = new Set(keys);
+      p.rankOrder = { ...(p.rankOrder || {}), [g]: [...keys, ...all.filter(x => x.g === g && !had.has(x.key)).map(x => x.key)] };
     }
     p.at = Date.now();
     this.data.data.users[name] = p;

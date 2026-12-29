@@ -93,6 +93,8 @@ const ach = Object.fromEntries(v.achievements.map(a => [a.id, a]));
 assert.ok(!ach['films-10'].got && ach['films-10'].have === 3, '3 películas (Peli 1, Otra y Vieja) de 10');
 assert.ok(ach['classic'].got === false);
 assert.ok(ach['night'].got === false);
+assert.ok(ach['year-52'].have >= 2 && !ach['year-52'].got && !ach['xmas'].got && !ach['silent'].got, 'logros nuevos');
+assert.strictEqual(new Set(v.achievements.map(a => a.id)).size, v.achievements.length, 'sin repetir');
 assert.strictEqual(v.watching.label, 'T1 · E4', 'la película de hoy está terminada: lo que está viendo es la serie');
 assert.deepStrictEqual(v.wrapped, []);
 assert.strictEqual(v.affinity, undefined);

@@ -4,7 +4,7 @@
 // Los datos los da el servidor (server/profile.js). Usa lo de app.js (S, esc, modal…), que se carga después: aquí sólo
 // se llama a ello cuando ya está todo cargado.
 
-const PF = { cache: {}, people: null, names: {}, drag: null };
+const PF = { cache: {}, rank: {}, people: null, names: {}, drag: null };
 /** El nombre visible de un usuario (el que eligió en su perfil) */
 const whoName = u => PF.names?.[String(u || '').toLowerCase()] || u;
 const PF_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -13,7 +13,9 @@ const PF_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio
 const profileOn = () => !!S.me && !LOCAL() && !!window.api.profile;
 const myName = () => String(S.me?.user || '').toLowerCase();
 /** El perfil que se ve: el de la dirección o el propio */
-const profileName = () => String((S.route.name === 'profile' && S.route.id) || myName()).toLowerCase();
+const profileName = () => String((onProfile() && S.route.id) || myName()).toLowerCase();
+/** El perfil o una de sus páginas (objetivos, ranking) */
+const onProfile = () => ['profile', 'profile-goals', 'profile-ranking'].includes(S.route.name);
 
 /** Las iniciales, en un SVG: el texto normal se redondea a píxeles enteros y, según el tamaño, queda alto o bajo */
 function pfInitials(t) {
@@ -52,7 +54,7 @@ async function loadProfile(name, force = false) {
     PF.cache[name] = { data, at: Date.now() };
   } catch (e) { PF.cache[name] = { error: errText(e), at: Date.now() }; }
   if (!PF.people) await loadPeople();
-  if (S.route.name === 'profile' && profileName() === name) render(true);
+  if (onProfile() && profileName() === name) render(true);
   else if (S.route.name === 'home' && name === myName() && JSON.stringify(c?.data?.plan || null) !== JSON.stringify(PF.cache[name]?.data?.plan || null)) render(true);
 }
 
@@ -60,7 +62,7 @@ async function loadProfile(name, force = false) {
 function profileSaved(p) {
   PF.cache[p.user] = { data: p, at: Date.now() };
   if (p.mine && S.me) { S.me.profile = { user: p.user, name: p.name, photo: p.photo }; paintProfileButton(); }
-  if (S.route.name === 'profile' && profileName() === p.user) render(true);
+  if (onProfile() && profileName() === p.user) render(true);
 }
 async function profileSet(q, ok) {
   try { profileSaved(await window.api.profile.set(q)); if (ok) toast(ok, 'ok'); return true; }
@@ -68,14 +70,20 @@ async function profileSet(q, ok) {
 }
 
 // ---------- la página
-function viewProfile() {
+/** Lo que se enseña mientras llega el perfil (o si no llega); '' si ya está */
+function profileWait() {
   if (!profileOn()) return `<div class="page"><div class="empty"><h2>El perfil necesita el servidor</h2><p>Conéctate a CineLocal Server para tener perfil.</p></div></div>`;
   const name = profileName(), c = PF.cache[name];
   if (!c?.data) {
     if (!c?.loading && !c?.error) loadProfile(name);
     return c?.error ? `<div class="page"><div class="empty"><h2>${esc(c.error)}</h2></div></div>` : `<div class="page"><div class="loading"><div class="spinner"></div></div></div>`;
   }
-  const p = c.data, mine = p.mine;
+  return '';
+}
+function viewProfile() {
+  const wait = profileWait();
+  if (wait) return wait;
+  const p = PF.cache[profileName()].data, mine = p.mine;
   const since = p.since ? new Date(p.since) : null;
   const sub = [
     `@${esc(p.user)}`,
@@ -97,6 +105,7 @@ function viewProfile() {
       </div>
       ${mine ? `<div class="pf-actions"><button class="btn btn-ghost btn-sm" data-pf="edit">Editar perfil</button><button class="btn btn-ghost btn-sm" data-pf="backdrop">${I.image}Fondo</button></div>` : ''}
     </div>
+    ${peopleStrip(p)}
     <div class="pf-stats">
       ${tile(st.movies, `películas en ${st.year}`, 'Lo visto en CineLocal y lo que tiene fecha en tu diario de Letterboxd')}
       ${tile(st.episodes, `episodios en ${st.year}`)}
@@ -113,7 +122,6 @@ function viewProfile() {
     ${yearSection(p)}
     ${achievementsSection(p)}
     ${wrappedSection(p)}
-    ${peopleSection(p)}
   </div>`;
 }
 
@@ -175,13 +183,12 @@ function recentSection(p) {
   return `<section class="pf-sec pf-recent-sec"><div class="pf-sec-h"><h2 class="section-title">Actividad reciente</h2>${more}</div><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
 }
 
-/** Los demás perfiles que se pueden ver (con el permiso social) */
-function peopleSection(p) {
-  const people = (PF.people || []).filter(x => x.user !== p.user);
+/** Arriba del todo, para saltar de un perfil a otro: el propio y los que se pueden ver (con el permiso social) */
+function peopleStrip(p) {
+  const people = (PF.people || []).filter(x => x.user !== myName());
   if (!S.me?.profiles || !people.length) return '';
-  return `<section class="pf-sec"><h2 class="section-title">${p.mine ? 'Otros perfiles' : 'Más perfiles'}</h2>
-    <div class="pf-people">${people.map(x => `<button class="pf-person" data-pf="open" data-user="${esc(x.user)}">${pfAvatar(x)}<span>${esc(x.name)}</span></button>`).join('')}
-    ${p.mine ? '' : `<button class="pf-person" data-pf="open" data-user="${esc(myName())}">${pfAvatar(S.me.profile || { user: S.me.user })}<span>Tú</span></button>`}</div></section>`;
+  const chip = (x, label) => `<button class="pf-person ${x.user === p.user ? 'on' : ''}" ${x.user === p.user ? 'aria-current="page"' : ''} data-pf="open" data-user="${esc(x.user)}">${pfAvatar(x)}<span>${esc(label)}</span></button>`;
+  return `<nav class="pf-people" aria-label="Perfiles">${chip({ ...(S.me.profile || {}), user: myName(), name: S.me.profile?.name || S.me.user }, 'Tú')}${people.map(x => chip(x, x.name)).join('')}</nav>`;
 }
 
 // ---------- elegir una favorita: de la biblioteca o de TMDB (también lo que no tienes)
@@ -304,7 +311,7 @@ function favsWith(p, type, i, e) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-pf]');
   if (b?.id === 'btnProfile' || e.target.closest('#btnProfile')) { go('profile'); return; }
-  if (!b || S.route.name !== 'profile') return;
+  if (!b || !onProfile()) return;
   const p = PF.cache[profileName()]?.data;
   const act = b.dataset.pf;
   if (act === 'recent-more') {
@@ -312,7 +319,9 @@ document.addEventListener('click', async e => {
     b.textContent = on ? 'Ver menos' : 'Ver más';
     return;
   }
-  if (act === 'open') { go('profile', b.dataset.user === myName() ? {} : { id: b.dataset.user }); return; }
+  if (act === 'sub') { const own = profileName() === myName(); go(b.dataset.sub, own ? {} : { id: profileName() }); return; }
+  if (act === 'open') { if (S.route.name !== 'profile' || b.dataset.user !== profileName()) go('profile', b.dataset.user === myName() ? {} : { id: b.dataset.user }); return; }
+  if (act === 'rank-up' || act === 'rank-down') { e.stopPropagation(); moveRank(b.dataset.key, act === 'rank-up' ? -1 : 1); return; }
   if (!p?.mine) return;
   if (act === 'edit') editProfile(p);
   else if (act === 'photo') uploadProfileImage('photo');
@@ -416,7 +425,7 @@ function planBlock(p, { home = false } = {}) {
   if (!plan || (!plan.items.length && !plan.quota)) return '';
   const mes = PF_MONTHS[+plan.month.slice(5) - 1];
   const title = `${home ? 'Tu plan' : 'Plan'} de ${mes} · ${plan.done} / ${plan.quota}`;
-  if (home) return plan.items.length ? row(title, plan.items.map(e => listEntryCard(e).replace('<div class="cap">', `<div class="cap"><div class="pf-plan-tag">${esc(e.goalTitle)}</div>`)).join(''), 'plan', 'profile') : '';
+  if (home) return plan.items.length ? row(title, plan.items.map(e => listEntryCard(e).replace('<div class="cap">', `<div class="cap"><div class="pf-plan-tag">${esc(e.goalTitle)}</div>`)).join(''), 'plan', 'profile-goals') : '';
   return `<div class="pf-plan">
     <div class="pf-sec-h"><h3>${esc(title)}</h3>${plan.items.length ? '' : '<span class="pf-gstatus done">Hecho este mes</span>'}</div>
     ${plan.items.length ? `<div class="pf-plan-items">${plan.items.map(e => `<div class="pf-plan-it">${goalCell(e, 'todo')}<div class="pf-plan-tag">${esc(e.goalTitle)}</div></div>`).join('')}</div>` : ''}
@@ -429,19 +438,40 @@ function planRow() {
   return planBlock(PF.cache[myName()]?.data, { home: true });
 }
 
+/** En el perfil, sólo el reto de películas del año; los demás objetivos y el plan del mes, en su página */
 function goalsSection(p) {
   const goals = p.goals || [];
   if (!p.mine && !goals.length) return '';
+  const y = new Date().getFullYear();
+  const main = goals.filter(g => g.kind === 'count').sort((a, b) => (b.year === y) - (a.year === y) || (a.progress.status === 'done') - (b.progress.status === 'done') || b.year - a.year)[0];
+  const open = goals.filter(g => g.progress.status !== 'done').length;
+  const more = goals.length ? `<button class="link-btn" data-pf="sub" data-sub="profile-goals">Ver más ›</button>` : '';
+  return `<section class="pf-sec pf-goals-sec">
+    <div class="pf-sec-h"><h2 class="section-title">Objetivos</h2>${more}</div>
+    ${main ? `<div class="pf-goals">${goalCard(p, main)}</div>`
+      : goals.length ? `<p class="req-intro">${open ? `${open} en marcha` : 'Todos cumplidos'}${p.mine ? `. Con un reto de películas al año, saldría aquí. <button class="link-btn" data-pf="goal-new">${I.plus}Nuevo objetivo</button>` : ''}</p>` : goalsEmpty}
+  </section>`;
+}
+const goalsEmpty = `<div class="pf-goal-empty"><p>Marca lo que quieres ver: un reto de películas al año, la filmografía de un director, una lista o las que elijas a mano. Aquí verás cómo vas y qué te toca cada mes.</p>
+          <button class="btn btn-accent btn-sm" data-pf="goal-new">Nuevo objetivo</button></div>`;
+
+/** La cabecera de una página del perfil: volver, el título y de quién es */
+const subHead = (p, title, extra = '') => `<button class="btn btn-ghost btn-sm saga-back" data-action="back">${I.left}Volver</button>
+    <div class="pf-sub-top"><h1 class="page-title">${title}</h1>${p.mine ? '' : `<button class="pf-person" data-pf="open" data-user="${esc(p.user)}">${pfAvatar(p)}<span>${esc(p.name)}</span></button>`}${extra}</div>`;
+
+/** /perfil/objetivos: el plan del mes, los que están en marcha y los cumplidos */
+function viewProfileGoals() {
+  const wait = profileWait();
+  if (wait) return wait;
+  const p = PF.cache[profileName()].data, goals = p.goals || [];
   const open = goals.filter(g => g.progress.status !== 'done'), done = goals.filter(g => g.progress.status === 'done')
     .sort((a, b) => (b.progress.doneAt || 0) - (a.progress.doneAt || 0));
-  return `<section class="pf-sec">
-    <div class="pf-sec-h"><h2 class="section-title">Objetivos</h2>${p.mine ? `<button class="link-btn" data-pf="goal-new">${I.plus}Nuevo objetivo</button>` : ''}</div>
+  return `<div class="page">${subHead(p, 'Objetivos', p.mine && goals.length ? `<button class="btn btn-accent btn-sm" data-pf="goal-new">Nuevo objetivo</button>` : '')}
     ${planBlock(p)}
-    ${open.length ? `<div class="pf-goals">${open.map(g => goalCard(p, g)).join('')}</div>`
-      : p.mine && !done.length ? `<div class="pf-goal-empty"><p>Marca lo que quieres ver: un reto de películas al año, la filmografía de un director, una lista o las que elijas a mano. Aquí verás cómo vas y qué te toca cada mes.</p>
-          <button class="btn btn-accent btn-sm" data-pf="goal-new">${I.plus}Nuevo objetivo</button></div>` : ''}
+    ${open.length ? `<div class="pf-goals">${open.map(g => goalCard(p, g)).join('')}</div>` : ''}
     ${done.length ? `<h3 class="pf-sub-h">Cumplidos</h3><div class="pf-goals done">${done.map(g => goalCard(p, g)).join('')}</div>` : ''}
-  </section>`;
+    ${goals.length ? '' : p.mine ? goalsEmpty : '<p class="req-intro">Aún no tiene objetivos.</p>'}
+  </div>`;
 }
 
 /** Un objetivo entero: todas sus películas con su marca */
@@ -594,7 +624,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   const g = ev.target.closest('[data-pf="goal"], [data-pf="goal-new"]');
-  if (g && S.route.name === 'profile') {
+  if (g && onProfile()) {
     const p = PF.cache[profileName()]?.data;
     if (g.dataset.pf === 'goal-new') { if (p?.mine) editGoal(); }
     else { const goal = goalById(p, g.dataset.goal); if (goal) showGoal(p, goal); }
@@ -677,19 +707,21 @@ function yearSection(p) {
   if (!d || (!ys && !Object.keys(d.minutes).length)) return '';
   const start = new Date(d.from + 'T12:00:00'), end = new Date(d.to + 'T12:00:00');
   const lead = (start.getDay() + 6) % 7;
-  const cells = [];
+  const cells = [], months = [];
   for (let i = 0; i < lead; i++) cells.push('<i class="pf-day out"></i>');
   for (const t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) {
     const k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`, m = d.minutes[k] || 0;
     const lv = !m ? 0 : m < 45 ? 1 : m < 100 ? 2 : m < 200 ? 3 : 4;
     const len = m ? ` · ${m >= 60 ? Math.floor(m / 60) + ' h ' : ''}${m % 60 ? (m % 60) + ' min' : ''}` : '';
+    // el nombre de cada mes, sobre la semana de su día 1
+    if (t.getDate() === 1) months.push(`<span style="grid-column:${Math.floor(cells.length / 7) + 1}">${PF_MONTHS[t.getMonth()].slice(0, 3)}</span>`);
     cells.push(`<i class="pf-day l${lv}" title="${t.getDate()} de ${PF_MONTHS[t.getMonth()]}${len}"></i>`);
   }
   const active = Object.values(d.minutes).filter(Boolean).length;
   const bars = (list, label, val) => `<div class="pf-bars">${list.map(x => `<div class="pf-bar-row"><span>${esc(label(x))}</span><div class="pf-bar"><i style="width:${val(x)}%"></i></div></div>`).join('')}</div>`;
   const maxDec = Math.max(1, ...(ys?.decades || []).map(x => x.count));
   return `<section class="pf-sec"><h2 class="section-title">${p.mine ? 'Tu' : 'Su'} ${d.year}</h2>
-    <div class="pf-heat-wrap"><div class="pf-heat-wd">${PF_WD.map(w => `<span>${w}</span>`).join('')}</div><div class="pf-heat">${cells.join('')}</div></div>
+    <div class="pf-heat-wrap"><div class="pf-heat-wd">${PF_WD.map(w => `<span>${w}</span>`).join('')}</div><div><div class="pf-heat-m">${months.join('')}</div><div class="pf-heat">${cells.join('')}</div></div></div>
     <p class="req-intro pf-heat-cap">${active} ${active === 1 ? 'día' : 'días'} con algo visto · <span class="pf-legend">menos <i class="pf-day l1"></i><i class="pf-day l2"></i><i class="pf-day l3"></i><i class="pf-day l4"></i> más</span></p>
     ${ys ? `<div class="pf-yeargrid">
       ${ys.genres.length ? `<div><h3>Géneros</h3>${bars(ys.genres, x => x.name, x => x.share)}</div>` : ''}
@@ -699,19 +731,31 @@ function yearSection(p) {
   </section>`;
 }
 
-const ACH_ICON = { film: 'film', tv: 'play', fire: 'star', binge: 'restart', goal: 'check', clock: 'eye', moon: 'eye' };
-/** Logros: los conseguidos y, de cada uno con niveles, el siguiente con lo que falta */
+const pfSvg = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const ACH_SVG = {
+  fire: pfSvg('M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67z'),
+  clock: pfSvg('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.6-4-2.4V7z'),
+  moon: pfSvg('M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z'),
+  calendar: pfSvg('M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm-2 8h14v9H5z'),
+  person: pfSvg('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z'),
+  goal: pfSvg('M5 3v18h2v-7h5l1 2h7V6h-6l-1-2H7V3z')
+};
+const ACH_ICON = { film: 'film', tv: 'play', binge: 'restart', mask: 'tag', star: 'star' };
+/** Logros: uno por tipo, con el nivel al que ha llegado y lo que falta para el siguiente (todos los niveles, al pasar el ratón) */
 function achievementsSection(p) {
   const a = p.achievements || [];
   if (!a.length) return '';
-  const fam = id => id.replace(/-\d+$/, '');
-  const shown = a.filter((x, i) => x.got || a.findIndex(y => fam(y.id) === fam(x.id) && !y.got) === i);
-  const got = a.filter(x => x.got).length;
-  return `<section class="pf-sec"><h2 class="section-title">Logros <span class="count">${got} de ${a.length}</span></h2>
-    <div class="pf-achs">${shown.map(x => `<div class="pf-ach ${x.got ? 'got' : ''}" title="${esc(x.name)}${!x.got && x.need ? ` · ${x.have} de ${x.need}` : ''}">
-      <span class="pf-ach-i t${x.tier || 0}">${I[ACH_ICON[x.icon]] || I.star}</span>
+  const fams = new Map();
+  for (const x of a) { const k = x.id.replace(/-\d+$/, ''); if (!fams.has(k)) fams.set(k, []); fams.get(k).push(x); }
+  const cards = [...fams.values()].map(l => {
+    const got = l.filter(x => x.got), next = l.find(x => !x.got), x = got[got.length - 1] || next;
+    return { x, n: got.length, next: next?.need ? next : null, l };
+  }).sort((c, d) => (d.n > 0) - (c.n > 0));
+  return `<section class="pf-sec"><h2 class="section-title">Logros <span class="count">${a.filter(x => x.got).length} de ${a.length}</span></h2>
+    <div class="pf-achs">${cards.map(({ x, n, next, l }) => `<div class="pf-ach ${n ? 'got' : ''}" title="${esc(l.map(y => `${y.got ? '✓' : '·'} ${y.name}`).join('\n'))}">
+      <span class="pf-ach-i t${x.tier || 0}">${ACH_SVG[x.icon] || I[ACH_ICON[x.icon]] || I.star}</span>
       <span class="pf-ach-b"><span class="pf-ach-t">${esc(x.name)}</span>
-      ${!x.got && x.need ? `<span class="pf-bar"><i style="width:${Math.round(x.have / x.need * 100)}%"></i></span><span class="pf-ach-n">${x.have} / ${x.need}</span>` : ''}</span>
+      ${next ? `<span class="pf-bar"><i style="width:${Math.round(next.have / next.need * 100)}%"></i></span><span class="pf-ach-n">${n ? 'Siguiente: ' : ''}${next.have} / ${next.need}</span>` : l.length > 1 ? '<span class="pf-ach-n">Todos los niveles</span>' : ''}</span>
     </div>`).join('')}</div></section>`;
 }
 
@@ -723,7 +767,7 @@ function wrappedSection(p) {
 
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-pf="showcase"], [data-pf="wrapped"]');
-  if (!b || S.route.name !== 'profile') return;
+  if (!b || !onProfile()) return;
   const p = PF.cache[profileName()]?.data;
   if (!p?.mine) return;
   if (b.dataset.pf === 'showcase') pickShowcase(p);
@@ -731,21 +775,93 @@ document.addEventListener('click', ev => {
 });
 
 
-/** Sus mejores notas (las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd), en la escala de quien mira */
+/** Una fila del ranking; sort: se puede mover entre las que tienen la misma nota (tie: { up, down }) */
+function rankRow(o, i, tie = null) {
+  const it = ownedOf(o);
+  const open = it ? `data-open="${it.id}"` : o.tmdb ? `data-title-type="${o.type}" data-title-id="${o.tmdb}"` : '';
+  const poster = (it && posterOf(it)) || o.poster;
+  o = { ...o, title: it ? T(it) : o.title };
+  const arrow = (act, icon, on, label) => `<button data-pf="${act}" data-key="${esc(o.key)}" ${on ? '' : 'disabled'} title="${label}" aria-label="${label}">${icon}</button>`;
+  return `<div class="pf-rk ${tie ? 'sort' : ''}" ${open} tabindex="0" ${tie ? `draggable="true" data-rk="${esc(o.key)}" data-rg="${esc(o.g)}"` : ''} title="${esc(o.title)}${o.year ? ` (${o.year})` : ''}${o.from === 'letterboxd' ? ' · nota de Letterboxd' : ''}">
+      <span class="pf-rk-n ${i < 3 ? 'podium' : ''}">${i + 1}</span>
+      <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="" draggable="false">` : placeholder({ title: o.title, year: o.year, type: o.type })}</span>
+      <span class="pf-rk-t"><b>${esc(o.title)}</b><small>${[o.year, o.type === 'series' ? 'Serie' : ''].filter(Boolean).join(' · ')}${o.from === 'letterboxd' ? ' · Letterboxd' : ''}</small></span>
+      <b class="pf-rk-v ${ratingCls()}">${fmtRating(o.v)}</b>
+      ${tie ? `<span class="pf-rk-mv">${arrow('rank-up', I.up, tie.up, 'Subir')}${arrow('rank-down', I.down, tie.down, 'Bajar')}</span>` : ''}
+    </div>`;
+}
+
+/** En el perfil, las 5 mejores (las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd) */
 function rankingSection(p) {
   const r = p.ranking || [];
   if (!r.length) return '';
-  const cell = (o, i) => {
-    const it = ownedOf(o);
-    const open = it ? `data-open="${it.id}"` : o.tmdb ? `data-title-type="${o.type}" data-title-id="${o.tmdb}"` : '';
-    const poster = (it && posterOf(it)) || o.poster;
-    o = { ...o, title: it ? T(it) : o.title };
-    return `<div class="pf-rk" ${open} tabindex="0" title="${esc(o.title)}${o.year ? ` (${o.year})` : ''}${o.from === 'letterboxd' ? ' · nota de Letterboxd' : ''}">
-      <span class="pf-rk-n ${i < 3 ? 'podium' : ''}">${i + 1}</span>
-      <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : placeholder({ title: o.title, year: o.year, type: o.type })}</span>
-      <span class="pf-rk-t"><b>${esc(o.title)}</b><small>${[o.year, o.type === 'series' ? 'Serie' : ''].filter(Boolean).join(' · ')}${o.from === 'letterboxd' ? ' · Letterboxd' : ''}</small></span>
-      <b class="pf-rk-v ${typeof ratingCls === 'function' ? ratingCls() : ''}">${typeof fmtRating === 'function' ? fmtRating(o.v) : o.v}</b>
-    </div>`;
-  };
-  return `<section class="pf-sec"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2><div class="pf-ranking">${r.slice(0, 20).map(cell).join('')}</div></section>`;
+  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2>${r.length > 1 ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Ver más ›</button>' : ''}</div>
+    <div class="pf-ranking">${r.slice(0, 5).map((o, i) => rankRow(o, i)).join('')}</div></section>`;
 }
+
+async function loadRanking(name) {
+  if (!profileOn()) return;
+  try { PF.rank[name] = { data: await window.api.profile.ranking(name) }; }
+  catch (e) { PF.rank[name] = { error: errText(e) }; }
+  if (S.route.name === 'profile-ranking' && profileName() === name) render(true);
+}
+/** /perfil/ranking: todas sus notas; en el propio, los empates se ordenan arrastrando o con las flechas */
+function viewProfileRanking() {
+  if (!profileOn()) return profileWait();
+  const c = PF.rank[profileName()], p = c?.data;
+  if (c?.error) return `<div class="page"><div class="empty"><h2>${esc(c.error)}</h2></div></div>`;
+  if (!p) return `<div class="page"><div class="loading"><div class="spinner"></div></div></div>`;
+  const r = p.ranking;
+  const tieOf = i => { const up = r[i - 1]?.g === r[i].g, down = r[i + 1]?.g === r[i].g; return p.mine && r[i].g && (up || down) ? { up, down } : null; };
+  return `<div class="page pf-rank-page">${subHead(p, `Ranking<span class="count">${r.length}</span>`)}
+    ${p.mine && r.some((_, i) => tieOf(i)) ? '<p class="req-intro">Arrastra (o usa las flechas) para ordenar los títulos que tienen la misma nota.</p>' : ''}
+    ${r.length ? `<div class="pf-ranking all">${r.map((o, i) => rankRow(o, i, tieOf(i))).join('')}</div>` : '<p class="req-intro">Todavía no hay notas.</p>'}
+  </div>`;
+}
+/** Deja un título en el sitio de otro con la misma nota: al momento en pantalla y luego en el servidor */
+let rankSeq = 0;
+async function setRank(key, toKey) {
+  const c = PF.rank[myName()], r = c?.data?.ranking;
+  const from = r?.findIndex(x => x.key === key), to = r?.findIndex(x => x.key === toKey);
+  if (!r || from < 0 || to < 0 || from === to || r[from].g !== r[to].g) return;
+  const list = [...r], [x] = list.splice(from, 1);
+  list.splice(to, 0, x);
+  c.data = { ...c.data, ranking: list };
+  render(true);
+  const seq = ++rankSeq;
+  try {
+    const p = await window.api.profile.set({ rankTie: list.filter(y => y.g === x.g).map(y => y.key) });
+    if (seq === rankSeq) PF.cache[p.user] = { data: p, at: Date.now() };
+  } catch (e) { toast(errText(e), 'error'); loadRanking(myName()); }
+}
+function moveRank(key, d) {
+  const r = PF.rank[myName()]?.data?.ranking || [], i = r.findIndex(x => x.key === key);
+  if (r[i + d]) setRank(key, r[i + d].key);
+}
+let rkDrag = null;
+const rkRow = ev => rkDrag && ev.target.closest?.('.pf-rk[data-rk]');
+document.addEventListener('dragstart', ev => {
+  const s = ev.target.closest?.('.pf-rk[data-rk]');
+  if (!s) return;
+  rkDrag = { key: s.dataset.rk, g: s.dataset.rg };
+  ev.dataTransfer.effectAllowed = 'move';
+  s.classList.add('dragging');
+  // sólo se puede soltar en las que tienen la misma nota: las demás se apagan
+  $$('.pf-rk').forEach(x => x.classList.toggle('no', x.dataset.rg !== rkDrag.g));
+});
+document.addEventListener('dragend', () => { rkDrag = null; $$('.pf-rk').forEach(x => x.classList.remove('dragging', 'over', 'no')); });
+document.addEventListener('dragover', ev => {
+  const s = rkRow(ev);
+  if (!s || s.dataset.rg !== rkDrag.g) return;
+  ev.preventDefault();
+  $$('.pf-rk.over').forEach(x => x !== s && x.classList.remove('over'));
+  s.classList.add('over');
+});
+document.addEventListener('drop', ev => {
+  const s = rkRow(ev);
+  if (!s || s.dataset.rg !== rkDrag.g) return;
+  ev.preventDefault();
+  const { key } = rkDrag;
+  rkDrag = null;
+  setRank(key, s.dataset.rk);
+});

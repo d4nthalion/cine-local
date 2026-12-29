@@ -73,9 +73,13 @@
 .pf-like { color: var(--lb-orange, #ff8000); font-style: normal; }
 .pf-re svg { width: 12px; height: 12px; fill: var(--text-2); vertical-align: -2px; }
 
-.pf-people { display: flex; flex-wrap: wrap; gap: 10px; }
-.pf-person { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.04); cursor: pointer; font-weight: 600; }
+.pf-people { display: flex; gap: 8px; margin-top: 24px; overflow-x: auto; padding-bottom: 4px; }
+.pf-person { flex: none; display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.04); cursor: pointer; font-weight: 600; }
 .pf-person:hover { background: rgba(255,255,255,.09); }
+.pf-person.on { border-color: var(--accent); background: rgba(168,85,247,.18); }
+.pf-sub-top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; margin-bottom: 22px; }
+.pf-sub-top .page-title { margin: 0; }
+.pf-goals-sec .pf-goals { max-width: 560px; grid-template-columns: 1fr; }
 
 /* elegir una favorita */
 .pf-pick-modal { width: min(720px, 94vw); }
@@ -202,7 +206,9 @@
 .muted { color: var(--text-3); }
 
 .pf-heat-wrap { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
-.pf-heat-wd { display: grid; grid-template-rows: repeat(7, 13px); gap: 3px; font-size: 10px; color: var(--text-3); line-height: 13px; }
+.pf-heat-m { display: grid; grid-auto-columns: 13px; gap: 3px; height: 14px; margin-bottom: 4px; font-size: 11px; line-height: 14px; color: var(--text-3); }
+.pf-heat-m span { grid-row: 1; white-space: nowrap; width: 0; }
+.pf-heat-wd { margin-top: 18px; align-content: start; display: grid; grid-template-rows: repeat(7, 13px); gap: 3px; font-size: 10px; color: var(--text-3); line-height: 13px; }
 .pf-heat { display: grid; grid-template-rows: repeat(7, 13px); grid-auto-flow: column; grid-auto-columns: 13px; gap: 3px; }
 .pf-day { display: inline-block; width: 13px; height: 13px; border-radius: 3px; background: rgba(255,255,255,.06); }
 .pf-day.out { background: transparent; }
