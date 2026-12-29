@@ -69,6 +69,19 @@ app.on('browser-window-created', async (_e, win) => {
       check((await labels()).includes('Marcar como no visto'), 'y se puede desmarcar');
       await pick('Añadir a la Watchlist');
       check(await js("inWatchlist('movie:348')"), 'en la Watchlist');
+      // el botón de la carátula: al pasar el ratón
+      const wlBtn = card('Alien') + ' .card-wl', over = async sel => {
+        const r = await js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`), z = win.webContents.getZoomFactor();
+        win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(r.x * z), y: Math.round(r.y * z) }); await wait(400);
+        return js(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).opacity`);
+      };
+      await over('.page-title'); const off = await js(`getComputedStyle(document.querySelector(${JSON.stringify(wlBtn)})).opacity`);
+      check(off === '0' && await over(wlBtn) === '1' && await js(`document.querySelector(${JSON.stringify(wlBtn)}).classList.contains('on')`), 'botón de Watchlist sólo al pasar el ratón, y marcado');
+      await snap('menu-3-watchlist');
+      await click(wlBtn);
+      check(!(await js("inWatchlist('movie:348')")) && await js("S.route.name === 'movies'"), 'la quita sin abrir la ficha');
+      await click(wlBtn);
+      check(await js("inWatchlist('movie:348')") && await js("S.route.name === 'movies'"), 'y la vuelve a poner');
       // la imagen: copiarla y abrirla a tamaño completo (se deja el portapapeles como estaba)
       const had = clipboard.readText(), hadImg = clipboard.readImage();
       await click(card('Alien'), 'right'); await pick('Copiar imagen'); await wait(500);

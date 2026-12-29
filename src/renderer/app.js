@@ -335,12 +335,14 @@ function card(it, note) {
   }
   const sub = [Y(it), it.type === 'movie' ? (it.meta?.runtime ? fmtRuntime(it.meta.runtime) : 'Película')
     : `${it.seasons.length} temp.`].filter(Boolean).join(' · ');
+  const wl = itemKeys(it).some(inWatchlist), wlText = wl ? 'Quitar de la Watchlist' : 'Añadir a la Watchlist';
   return `<div class="card" tabindex="0" data-open="${it.id}">
     <div class="art">
       ${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : placeholder(it)}
       ${isNew && !watched || it.tags?.length ? `<div class="tags">${isNew && !watched ? '<span class="tag new">Nuevo</span>' : ''}${(it.tags || []).map(t => `<span class="tag own">${esc(t)}</span>`).join('')}</div>` : ''}
       ${watched ? `<span class="watched-mark" title="Visto">${I.check}</span>` : ''}
       ${rateBadge(it, lbOf(it))}
+      <button class="card-wl ${wl ? 'on' : ''}" tabindex="-1" data-action="wl-toggle" data-id="${it.id}" title="${wlText}" aria-label="${wlText}">${wl ? I.bookmarkOn : I.bookmark}</button>
       ${bar}
     </div>
     <div class="cap"><div class="t">${esc(T(it))}</div><div class="s" ${note ? `title="${esc(note)}"` : ''}>${esc(note || sub)}</div></div>

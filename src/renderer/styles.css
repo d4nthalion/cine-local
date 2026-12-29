@@ -249,6 +249,16 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 .card .cont-hide:hover { background: rgba(0,0,0,.9); }
 .card.wide:hover .cont-hide, .card.wide:focus-within .cont-hide, .card .cont-hide:focus-visible { opacity: 1; }
 @media (hover: none) { .card .cont-hide { opacity: 1; } }
+/* Watchlist desde la carátula: al pasar el ratón; en pantallas táctiles, siempre */
+.card .card-wl { position: absolute; right: 8px; bottom: 10px; z-index: 3; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: rgba(10,10,12,.78); color: #fff;
+  display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s, transform .15s; }
+.card .card-wl svg { width: 18px; height: 18px; fill: currentColor; }
+.card .card-wl.on { background: var(--accent); }
+.card .card-wl:hover { transform: scale(1.1); background: #000; }
+.card .card-wl.on:hover { background: var(--accent); }
+.card:hover .card-wl, .card:focus-visible .card-wl { opacity: 1; }
+@media (hover: none) { .card .card-wl { opacity: 1; width: 30px; height: 30px; right: 6px; } .card .card-wl svg { width: 16px; height: 16px; }
+  .card .lb-badge + .card-wl { bottom: 38px; } }   /* en carátulas pequeñas, que no pise la nota */
 .card .tag {
   z-index: 3; position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
   padding: 3px 7px; border-radius: 4px; background: rgba(0,0,0,.7); backdrop-filter: blur(4px);
