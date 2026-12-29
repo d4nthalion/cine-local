@@ -57,7 +57,14 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-action=back]').click()"); await wait(500);
     check(await js("location.pathname === '/perfil'"), 'y se vuelve al perfil');
     await js("document.querySelector('[data-sub=profile-ranking]').click()"); await wait(700);
-    check(await js("location.pathname === '/perfil/ranking'") && await names() === '1234567', 'ranking entero: ' + await names());
+    check(await js("location.pathname === '/perfil/ranking' && !document.querySelector('.pf-rk') && !!document.querySelector('[data-pf=rank-pick]')"), 'sin elegir, se ofrece elegir');
+    await js("document.querySelector('[data-pf=rank-pick]').click()"); await wait(400);
+    const set = l => js(`(() => { for (const n of ${JSON.stringify(l)}) document.querySelector('.pf-rkp input[value="movie:' + n + '"]').click(); })()`);
+    await set([1, 2, 3, 4, 5, 6]); await snap('perfil-7-elegir');
+    await js("(() => { const i = document.querySelector('.pf-pick-q'); i.value = 'peli 7'; i.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    check(await js("document.querySelectorAll('.pf-rkp-r').length === 1 && document.querySelector('.pf-rkp-n').textContent === '6 elegidos'"), 'se busca sin perder lo marcado');
+    await set([7]); await js("document.querySelector('[data-rkp=save]').click()"); await wait(900);
+    check(await names() === '1234567', 'los elegidos: ' + await names());
     check(await js("document.querySelectorAll('.pf-rk[draggable=true]').length === 6"), 'sólo se mueven las empatadas');
     // arrastrar la 5 sobre la 2; y sobre una de otra nota, nada
     const drag = (a, b) => js(`(() => { const r = n => document.querySelector('.pf-rk[data-rk="movie:' + n + '"]') || document.querySelectorAll('.pf-rk')[0], dt = new DataTransfer();
@@ -71,7 +78,11 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-pf=rank-down][data-key=\"movie:6\"]').click()"); await wait(600);
     check(await names() === '1523476' && await js("location.pathname === '/perfil/ranking'"), 'con las flechas: ' + await names());
     await load('/perfil/ranking', '.pf-rk'); check(await names() === '1523476', 'se guarda');
-    await load('/perfil', '.pf-rk'); check(await names() === '15234', 'y el top 5 lo respeta: ' + await names());
+    await js("document.querySelector('[data-pf=rank-rm][data-key=\"movie:2\"]').click()"); await wait(900);
+    check(await names() === '153476', 'se quita uno: ' + await names());
+    await js("document.querySelector('[data-pf=rank-pick]').click()"); await wait(300); await set([2]); await js("document.querySelector('[data-rkp=save]').click()"); await wait(900);
+    check((await names()).length === 7 && (await names()).startsWith('15'), 'y se vuelve a añadir: ' + await names());
+    await load('/perfil', '.pf-rk'); check((await names()).startsWith('15') && (await names()).length === 5, 'y el top 5 lo respeta: ' + await names());
     await load('/perfil/objetivos', '.pf-goal'); check(await js("document.title.startsWith('Objetivos')"), 'la dirección se puede abrir directamente');
   } catch (e) { console.error(e); failed = true; }
   srv.kill(); app.exit(failed ? 1 : 0);

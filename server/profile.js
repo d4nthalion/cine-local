@@ -60,7 +60,7 @@ class Profiles {
     if (!api.enabled || !v) return v;
     const lang = api.language, cache = this.titles.data[lang] || {};
     const keyOf = e => { const t = e?.tmdb || +(/^(movie|series):(\d+)$/.exec(e?.key || '') || [])[2]; return t ? `${e.type === 'series' ? 'series' : 'movie'}:${t}` : null; };
-    const entries = [...(v.ranking || []), ...(v.recent || []), v.watching, ...(v.movies || []), ...(v.series || [])].filter(e => e && keyOf(e));
+    const entries = [...(v.ranking || []), ...(v.all || []), ...(v.recent || []), v.watching, ...(v.movies || []), ...(v.series || [])].filter(e => e && keyOf(e));
     const missing = [...new Set(entries.map(keyOf))].filter(k => !(k in cache)).slice(0, 80);
     let changed = false;
     for (let i = 0; i < missing.length; i += 6) {
@@ -135,7 +135,7 @@ class Profiles {
       recent: this.recent(name, lb),
       ...this.goalsView(name, lb, now),
       ...this.extras(viewer, name, lb, now),
-      ranking: this.ranking(name, lb),
+      ranking: this.shownRanking(name, lb), rankPicked: !!p.rankPicks?.length,
       showcase: this.showcase(name, p)
     };
   }
@@ -297,11 +297,20 @@ class Profiles {
     return out.filter(x => x.title).sort((a, b) => top[b.g] - top[a.g] || (at(a) === at(b) ? 0 : at(a) - at(b)) || b.v - a.v || (b.at || 0) - (a.at || 0)).slice(0, n);
   }
 
-  /** El ranking entero, para su página */
-  fullRanking(viewer, userName, n = 1000) {
+  /** El que se enseña: los títulos que ha elegido (rankPicks) o, si no ha elegido ninguno, sus mejores notas */
+  shownRanking(userName, lb, all = null) {
+    const picks = this.raw(userName).rankPicks;
+    if (!picks?.length) return all ? all.slice(0, 30) : this.ranking(userName, lb);
+    const on = new Set(picks);
+    return (all || this.ranking(userName, lb, Infinity)).filter(x => on.has(x.key));
+  }
+
+  /** El ranking para su página; al suyo se le añade todo lo que tiene nota, para elegir */
+  fullRanking(viewer, userName, n = 2000) {
     const name = String(userName).toLowerCase();
     if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
-    return { ...this.card(name), mine: name === String(viewer).toLowerCase(), ranking: this.ranking(name, this.lbFilms(name), n) };
+    const mine = name === String(viewer).toLowerCase(), all = this.ranking(name, this.lbFilms(name), Infinity);
+    return { ...this.card(name), mine, rankPicked: !!this.raw(name).rankPicks?.length, ranking: this.shownRanking(name, null, all), ...(mine && { all: all.slice(0, n) }) };
   }
 
   /** Las listas que enseña en su perfil (como mucho 3, con sus primeras carátulas) */
@@ -521,6 +530,13 @@ class Profiles {
       try { mine = (this.library.user(name).data.lists || []).map(l => l.id); } catch {}
       const v = [...new Set(q.showcase.filter(id => typeof id === 'string' && mine.includes(id)))].slice(0, 3);
       if (v.length) p.showcase = v; else delete p.showcase;
+    }
+    // qué títulos salen en el ranking (sólo con nota); ninguno: vuelven a ser sus mejores notas
+    if (q.rankPicks !== undefined) {
+      if (!Array.isArray(q.rankPicks)) throw new Error('Ranking no válido');
+      const has = new Set(this.ranking(name, this.lbFilms(name), Infinity).map(x => x.key));
+      const v = [...new Set(q.rankPicks.filter(k => typeof k === 'string' && has.has(k)))].slice(0, 500);
+      if (v.length) p.rankPicks = v; else delete p.rankPicks;
     }
     // el orden de los que empatan a nota: llegan todas sus claves, en el orden nuevo
     if (q.rankTie !== undefined) {

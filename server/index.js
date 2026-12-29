@@ -593,7 +593,7 @@ route('POST', '/api/profile', async (req, res, { user }) => {
   const b = await readBody(req, 256 * 1024);
   try { profiles.update(user, b); }
   catch (e) { throw httpError(400, e.message); }
-  const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : b.rankTie ? 'Orden del ranking' : 'Favoritas';
+  const what = ['name', 'bio', 'photo', 'backdrop', 'letterboxd'].some(k => b[k] !== undefined) ? 'Datos del perfil' : b.rankTie || b.rankPicks ? 'Ranking' : 'Favoritas';
   act(req, user, 'profile', null, what);
   const v = profiles.view(user, user);
   json(res, 200, await profiles.localize(user, v).catch(() => v));

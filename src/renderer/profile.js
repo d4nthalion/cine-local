@@ -322,6 +322,15 @@ document.addEventListener('click', async e => {
   if (act === 'sub') { const own = profileName() === myName(); go(b.dataset.sub, own ? {} : { id: profileName() }); return; }
   if (act === 'open') { if (S.route.name !== 'profile' || b.dataset.user !== profileName()) go('profile', b.dataset.user === myName() ? {} : { id: b.dataset.user }); return; }
   if (act === 'rank-up' || act === 'rank-down') { e.stopPropagation(); moveRank(b.dataset.key, act === 'rank-up' ? -1 : 1); return; }
+  if (act.startsWith('rank-')) {
+    const d = PF.rank[myName()]?.data;
+    if (!d?.mine || S.route.name !== 'profile-ranking') return;
+    e.stopPropagation();
+    if (act === 'rank-pick') pickRanking(d);
+    else if (act === 'rank-top') saveRankPicks(d.all.slice(0, 10).map(x => x.key));
+    else if (act === 'rank-rm') saveRankPicks(d.ranking.map(x => x.key).filter(k => k !== b.dataset.key));
+    return;
+  }
   if (!p?.mine) return;
   if (act === 'edit') editProfile(p);
   else if (act === 'photo') uploadProfileImage('photo');
@@ -775,8 +784,8 @@ document.addEventListener('click', ev => {
 });
 
 
-/** Una fila del ranking; sort: se puede mover entre las que tienen la misma nota (tie: { up, down }) */
-function rankRow(o, i, tie = null) {
+/** Una fila del ranking. tie: se puede mover entre las que tienen la misma nota ({ up, down }); edit: se puede quitar */
+function rankRow(o, i, tie = null, edit = false) {
   const it = ownedOf(o);
   const open = it ? `data-open="${it.id}"` : o.tmdb ? `data-title-type="${o.type}" data-title-id="${o.tmdb}"` : '';
   const poster = (it && posterOf(it)) || o.poster;
@@ -787,15 +796,16 @@ function rankRow(o, i, tie = null) {
       <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="" draggable="false">` : placeholder({ title: o.title, year: o.year, type: o.type })}</span>
       <span class="pf-rk-t"><b>${esc(o.title)}</b><small>${[o.year, o.type === 'series' ? 'Serie' : ''].filter(Boolean).join(' · ')}${o.from === 'letterboxd' ? ' · Letterboxd' : ''}</small></span>
       <b class="pf-rk-v ${ratingCls()}">${fmtRating(o.v)}</b>
-      ${tie ? `<span class="pf-rk-mv">${arrow('rank-up', I.up, tie.up, 'Subir')}${arrow('rank-down', I.down, tie.down, 'Bajar')}</span>` : ''}
+      ${tie ? `<span class="pf-rk-mv">${arrow('rank-up', I.up, tie.up, 'Subir')}${arrow('rank-down', I.down, tie.down, 'Bajar')}</span>` : edit ? '<span></span>' : ''}
+      ${edit ? `<button class="pf-rk-x" data-pf="rank-rm" data-key="${esc(o.key)}" title="Quitar del ranking" aria-label="Quitar del ranking">${I.close}</button>` : ''}
     </div>`;
 }
 
-/** En el perfil, las 5 mejores (las de CineLocal y, de lo que no ha puntuado aquí, las de Letterboxd) */
+/** En el perfil, las 5 primeras de las que ha elegido o, si no ha elegido, sus 5 mejores notas (de CineLocal o Letterboxd) */
 function rankingSection(p) {
   const r = p.ranking || [];
   if (!r.length) return '';
-  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2>${r.length > 1 ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Ver más ›</button>' : ''}</div>
+  return `<section class="pf-sec"><div class="pf-sec-h"><h2 class="section-title">Ranking <span class="count">${p.mine ? 'tus' : 'sus'} mejores notas</span></h2>${p.rankPicked ? (r.length > 5 || p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Ver más ›</button>' : '') : p.mine ? '<button class="link-btn" data-pf="sub" data-sub="profile-ranking">Elegir cuáles salen ›</button>' : ''}</div>
     <div class="pf-ranking">${r.slice(0, 5).map((o, i) => rankRow(o, i)).join('')}</div></section>`;
 }
 
@@ -805,18 +815,65 @@ async function loadRanking(name) {
   catch (e) { PF.rank[name] = { error: errText(e) }; }
   if (S.route.name === 'profile-ranking' && profileName() === name) render(true);
 }
-/** /perfil/ranking: todas sus notas; en el propio, los empates se ordenan arrastrando o con las flechas */
+/** /perfil/ranking: los títulos que ha elegido, por nota; en el propio se añaden, se quitan y se ordenan los empates */
 function viewProfileRanking() {
   if (!profileOn()) return profileWait();
   const c = PF.rank[profileName()], p = c?.data;
   if (c?.error) return `<div class="page"><div class="empty"><h2>${esc(c.error)}</h2></div></div>`;
   if (!p) return `<div class="page"><div class="loading"><div class="spinner"></div></div></div>`;
+  if (p.mine && !p.rankPicked) return `<div class="page pf-rank-page">${subHead(p, 'Ranking')}
+    ${p.all.length ? `<div class="pf-goal-empty"><p>Elige qué títulos salen en tu ranking, de los ${p.all.length} que tienen nota. Se ordenan por ella, y los que empatan, como tú quieras. Mientras no elijas, en tu perfil salen tus 5 mejores notas.</p>
+      <button class="btn btn-accent btn-sm" data-pf="rank-pick">Elegir títulos</button> ${p.all.length > 10 ? '<button class="btn btn-ghost btn-sm" data-pf="rank-top">Empezar con mis 10 mejores</button>' : ''}</div>`
+      : '<p class="req-intro">Puntúa algo y podrás ponerlo en tu ranking.</p>'}
+  </div>`;
   const r = p.ranking;
   const tieOf = i => { const up = r[i - 1]?.g === r[i].g, down = r[i + 1]?.g === r[i].g; return p.mine && r[i].g && (up || down) ? { up, down } : null; };
-  return `<div class="page pf-rank-page">${subHead(p, `Ranking<span class="count">${r.length}</span>`)}
+  return `<div class="page pf-rank-page">${subHead(p, `Ranking<span class="count">${r.length}</span>`, p.mine ? '<button class="btn btn-accent btn-sm" data-pf="rank-pick">Añadir títulos</button>' : '')}
     ${p.mine && r.some((_, i) => tieOf(i)) ? '<p class="req-intro">Arrastra (o usa las flechas) para ordenar los títulos que tienen la misma nota.</p>' : ''}
-    ${r.length ? `<div class="pf-ranking all">${r.map((o, i) => rankRow(o, i, tieOf(i))).join('')}</div>` : '<p class="req-intro">Todavía no hay notas.</p>'}
+    <div class="pf-ranking all ${p.mine ? 'edit' : ''}">${r.map((o, i) => rankRow(o, i, tieOf(i), p.mine)).join('')}</div>
   </div>`;
+}
+/** Guardar qué títulos salen en el ranking */
+async function saveRankPicks(keys) {
+  try {
+    const p = await window.api.profile.set({ rankPicks: keys });
+    PF.cache[p.user] = { data: p, at: Date.now() };
+    await loadRanking(p.user);
+    return true;
+  } catch (e) { toast(errText(e), 'error'); return false; }
+}
+/** Elegir los títulos del ranking, entre todo lo que tiene nota */
+function pickRanking(d) {
+  const on = new Set(d.rankPicked ? d.ranking.map(x => x.key) : []);
+  let q = '';
+  const m = modal(`<div class="modal-head"><h2>Títulos de tu ranking</h2><p>Lo que tiene nota, de mejor a peor. Marca los que quieras que salgan.</p></div>
+    <div class="pf-pick"><input type="search" class="pf-pick-q" placeholder="Busca por título…" spellcheck="false"><div class="pf-rkp"></div></div>
+    <div class="modal-foot" style="gap:10px;align-items:center"><span class="pf-rkp-n"></span><span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-rkp="cancel">Cancelar</button><button class="btn btn-accent btn-sm" data-rkp="save">Guardar</button></div>`);
+  m.classList.add('pf-pick-modal');
+  const box = $('.pf-rkp', m), titleOf = o => { const it = ownedOf(o); return it ? T(it) : o.title; };
+  const count = () => { $('.pf-rkp-n', m).textContent = `${on.size} ${on.size === 1 ? 'elegido' : 'elegidos'}`; };
+  const paint = () => {
+    const nq = normName(q), l = d.all.filter(o => !nq || normName(titleOf(o)).includes(nq) || normName(o.title).includes(nq));
+    box.innerHTML = l.map(o => {
+      const it = ownedOf(o), poster = (it && posterOf(it)) || o.poster;
+      return `<label class="pf-rkp-r"><input type="checkbox" value="${esc(o.key)}" ${on.has(o.key) ? 'checked' : ''}>
+        <span class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="">` : ''}</span>
+        <span class="t">${esc(titleOf(o))} <small>${o.year || ''}</small></span><b class="${ratingCls()}">${fmtRating(o.v)}</b></label>`;
+    }).join('') || '<p class="req-intro">Nada con nota y ese título.</p>';
+    count();
+  };
+  $('.pf-pick-q', m).addEventListener('input', ev => { q = ev.target.value; paint(); });
+  box.addEventListener('change', ev => { if (ev.target.checked) on.add(ev.target.value); else on.delete(ev.target.value); count(); });
+  m.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-rkp]');
+    if (!b) return;
+    ev.stopPropagation();
+    if (b.dataset.rkp === 'cancel') { closeModal(); return; }
+    b.disabled = true;
+    if (await saveRankPicks([...on])) { closeModal(); toast('Ranking guardado', 'ok'); } else b.disabled = false;
+  });
+  paint();
+  setTimeout(() => $('.pf-pick-q', m)?.focus(), 30);
 }
 /** Deja un título en el sitio de otro con la misma nota: al momento en pantalla y luego en el servidor */
 let rankSeq = 0;

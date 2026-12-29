@@ -64,6 +64,14 @@ assert.strictEqual(order(), 'movie:949,movie:603,movie:7,movie:238');
 ratings['movie:949'] = { mode: 'stars', stars: 5, v: 100, at: 1, t: { title: 'Heat' } };
 ratings['movie:238'] = { ...ratings['movie:238'], v: 90 };
 assert.strictEqual(order(), 'movie:949,movie:603,movie:7,movie:238');
+// sólo salen los que elige; al quitarlos todos, otra vez sus mejores notas
+pf.update('carlos', { rankPicks: ['movie:238', 'movie:949', 'movie:nada', 7] });
+assert.strictEqual(order(), 'movie:949,movie:238');
+assert.strictEqual(pf.fullRanking('carlos', 'carlos').all.length, 4);
+assert.ok(pf.view('carlos', 'carlos').rankPicked && pf.view('carlos', 'carlos').ranking.length === 2);
+assert.ok(!('all' in pf.fullRanking('otro', 'carlos')), 'a los demás no se les da todo lo que tiene nota');
+pf.update('carlos', { rankPicks: [] });
+assert.strictEqual(pf.view('carlos', 'carlos').ranking.length, 4);
 delete ratings['movie:7']; delete ratings['movie:949'];
 
 // en lo visto hace poco, su nota
