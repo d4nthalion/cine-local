@@ -214,9 +214,12 @@ class TMDB {
     return {
       id: d.id, name: d.name, bio: bio || '', photo: img(d.profile_path, 'h632'),
       birthday: d.birthday, deathday: d.deathday, place: d.place_of_birth, department: d.known_for_department || null, gender: d.gender || 0,
-      films, acted: actedFilms(d.movie_credits), shows: [...new Set((d.tv_credits?.cast || []).map(c => c.id))]
+      films, written: writtenFilms(d.movie_credits), acted: actedFilms(d.movie_credits), shows: [...new Set((d.tv_credits?.cast || []).map(c => c.id))]
     };
   }
+
+  /** Sólo su foto (la misma que da person) */
+  async personPhoto(id) { return img((await this.get(`/person/${id}`, { language: this.language })).profile_path, 'h632'); }
 
   /** El id de TMDB de una persona por su nombre (repartos guardados antes de que llevaran el id) */
   /** dept: el oficio que se busca ('Acting' o 'Directing'): con nombres repetidos, manda sobre la popularidad */
@@ -419,10 +422,18 @@ function rankResults(results, query, year) {
 }
 
 /** Películas dirigidas (sin duplicados), ordenadas por fecha; sin fecha al final */
-function directedFilms(credits) {
+const directedFilms = credits => crewFilms((credits?.crew || []).filter(c => c.job === 'Director'));
+
+/** Las que escribe sin dirigirlas (guion o argumento; no la novela ni los personajes de los que salen) */
+function writtenFilms(credits) {
+  const crew = credits?.crew || [], directed = new Set(crew.filter(c => c.job === 'Director').map(c => c.id));
+  return crewFilms(crew.filter(c => !directed.has(c.id) && /^(screenplay|(co-)?writer|teleplay|(original )?story|screenstory|adaptation|dialogue|additional writing)$/i.test(c.job)));
+}
+
+function crewFilms(crew) {
   const seen = new Set();
-  return (credits?.crew || [])
-    .filter(c => c.job === 'Director' && !seen.has(c.id) && seen.add(c.id))
+  return crew
+    .filter(c => !seen.has(c.id) && seen.add(c.id))
     .map(c => ({
       id: c.id, title: c.title, originalTitle: c.original_title,
       date: c.release_date || null, year: c.release_date ? +c.release_date.slice(0, 4) : null,

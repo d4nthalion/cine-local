@@ -97,7 +97,7 @@ function slimMeta(m) {
     slim: true, tmdbId: m.tmdbId, title: m.title, originalTitle: m.originalTitle, year: m.year, endYear: m.endYear,
     runtime: m.runtime, rating: m.rating, certification: m.certification, genres: m.genres,
     poster: m.poster, backdrop: m.backdrop, logo: m.logo, overview: cut(m.overview, 260),
-    directors: m.directors, director: m.director, creators: m.creators, people: (m.cast || []).slice(0, 8).map(c => c.name),
+    directors: m.directors, director: m.director, writers: m.writers, creators: m.creators, people: (m.cast || []).slice(0, 8).map(c => c.name),
     collection: m.collection ? { id: m.collection.id, name: m.collection.name, poster: m.collection.poster, backdrop: m.collection.backdrop } : null,
     recs: m.recs
   };
@@ -1568,7 +1568,7 @@ class Library extends EventEmitter {
     // en el idioma principal con su id, como siempre; en los otros, aparte
     const key = lang === this.settings.data.metaLang ? id : `${id}:${lang}`;
     const c = this.people.data[key];
-    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f && 'runtime' in f) && Array.isArray(c.data.acted)) return c.data;
+    if (c && Date.now() - c.at < 1000 * 60 * 60 * 24 * 30 && c.lang === lang && Array.isArray(c.data?.films) && c.data.films.every(f => 'popularity' in f && 'runtime' in f) && Array.isArray(c.data.acted) && Array.isArray(c.data.written)) return c.data;
     const api = this.tmdb(lang);
     if (!api.enabled) return null;
     try {
@@ -1577,6 +1577,33 @@ class Library extends EventEmitter {
       this.people.save();
       return data;
     } catch { return c?.data || null; }
+  }
+
+  /**
+   * Las fotos de unas personas, las mismas que en su página: { nombre: { id, photo } }. list: [{ name, id }]; sin id, el
+   * que lleve en el reparto de algún título. Las que fallen no salen
+   */
+  async faces(list, userName) {
+    const api = this.tmdb(this.langOf(userName)), out = {};
+    if (!api.enabled || !Array.isArray(list)) return out;
+    this.faceCache ||= new Map();
+    const want = list.filter(x => typeof x?.name === 'string' && x.name).slice(0, 12);
+    let ids = null;
+    const idOf = name => {
+      if (!ids) { ids = new Map(); for (const it of this.itemsFor(userName, false)) for (const c of it.meta?.cast || []) if (c.id && !ids.has(c.name)) ids.set(c.name, c.id); }
+      return ids.get(name) || null;
+    };
+    await Promise.all(want.map(async ({ name, id }) => {
+      try {
+        id = Math.floor(+id) || idOf(name) || await this.findPerson(name, userName);
+        if (!id) return;
+        const page = this.people.data[id] || Object.entries(this.people.data).find(([k]) => k.startsWith(id + ':'))?.[1];
+        let c = this.faceCache.get(id);
+        if (!page?.data && !(c && Date.now() - c.at < 864e5)) this.faceCache.set(id, c = { photo: await api.personPhoto(id), at: Date.now() });
+        out[name] = { id, photo: (page?.data ? page.data.photo : c.photo) || null };
+      } catch {}
+    }));
+    return out;
   }
 
   /** El id de TMDB de un actor por su nombre (los repartos guardados antes no lo llevan) */

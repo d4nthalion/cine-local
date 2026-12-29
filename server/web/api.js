@@ -104,6 +104,7 @@
     scan: () => post('/api/scan'),
     refreshMeta: () => post('/api/meta/refresh'),
     getPerson: id => get('/api/person/' + encodeURIComponent(id)),
+    faces: people => post('/api/faces', { people }),
     findPerson: name => get('/api/person-find?name=' + encodeURIComponent(name)),
     searchMeta: q => post('/api/meta/search', q),
     getTitleEs: q => get('/api/title-es/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),

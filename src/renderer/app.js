@@ -680,18 +680,32 @@ function directorOf(key) {
 const inCastOf = (it, who) => !!who && (it.meta?.cast?.map(c => c.name) || it.meta?.people || []).some(n => normName(n) === who);
 /** Haciendo de sí mismo (documentales, entrevistas): eso no hace actor a un director */
 const asSelf = c => !c || /^(self|himself|herself|themselves|[eé]l mismo|ella misma|s[ií] mism[oa])(?![a-zñ])/i.test(c.trim());
-/** Encima del nombre: de qué trabaja; si dirige y actúa, las dos pestañas (cada una con su filmografía) */
-function roleTabs(on, id, name) {
+/** La ha escrito y no la dirige: lo que cuenta como guionista (lo que además dirige ya está en su página de director) */
+const wroteOnly = (it, id) => !!id && it.type === 'movie' && !!it.meta?.writers?.some(w => w.id === id) && !directorsOf(it).some(d => d.id === id);
+/** De qué trabaja, con lo que tiene en cada cosa: { on, labels, roles } */
+function rolesOf(on, id, name) {
   const p = id ? S.people[id] : null, fem = p?.gender === 1, who = normName(name);
-  const labels = { director: fem ? 'Directora' : 'Director', actor: fem ? 'Actriz' : p?.gender === 2 || on === 'director' ? 'Actor' : 'Reparto' };
-  const other = !id ? false : on === 'actor' ? !!p?.films?.length || S.lib.items.some(it => directorsOf(it).some(d => d.id === id))
-    : (p?.acted || []).some(f => !asSelf(f.character)) || S.lib.items.some(it => inCastOf(it, who));
-  if (!other) return `<div class="kicker">${labels[on]}</div>`;
-  return `<div class="list-tabs role-tabs">${['director', 'actor'].map(r => `<button class="gchip ${r === on ? 'on' : ''}" data-role-tab="${r}" data-id="${id}" data-who="${esc(name)}">${labels[r]}</button>`).join('')}</div>`;
+  const labels = { director: fem ? 'Directora' : 'Director', writer: 'Guionista', actor: fem ? 'Actriz' : p?.gender === 2 || on !== 'actor' ? 'Actor' : 'Reparto' };
+  const has = {
+    director: () => !!p?.films?.length || S.lib.items.some(it => directorsOf(it).some(d => d.id === id)),
+    writer: () => !!p?.written?.length || S.lib.items.some(it => wroteOnly(it, id)),
+    actor: () => (p?.acted || []).some(f => !asSelf(f.character)) || S.lib.items.some(it => inCastOf(it, who))
+  };
+  return { labels, roles: Object.keys(has).filter(r => r === on || (id && has[r]())) };
+}
+/** Encima del nombre, si sólo hace una cosa: cuál */
+function roleKicker(on, id, name) {
+  const { labels, roles } = rolesOf(on, id, name);
+  return roles.length > 1 ? '' : `<div class="kicker">${labels[on]}</div>`;
+}
+/** Debajo de la foto y la biografía, si hace varias: una pestaña por cada una, con su filmografía */
+function roleTabs(on, id, name) {
+  const { labels, roles } = rolesOf(on, id, name);
+  return roles.length < 2 ? '' : `<div class="list-tabs role-tabs">${roles.map(r => `<button class="gchip ${r === on ? 'on' : ''}" data-role-tab="${r}" data-id="${id}" data-who="${esc(name)}">${labels[r]}</button>`).join('')}</div>`;
 }
 /**
- * Personas de la biblioteca que coinciden con la búsqueda (directores y reparto), cada una una vez aunque haga las dos
- * cosas: abre lo que más tienes suyo, y dentro se cambia entre director y actor
+ * Personas de la biblioteca que coinciden con la búsqueda (directores, guionistas y reparto), cada una una vez aunque
+ * haga varias cosas: abre lo que más tienes suyo, y dentro se cambia de una a otra
  */
 function peopleMatching(q) {
   const nq = normName(q), map = new Map();
@@ -699,22 +713,38 @@ function peopleMatching(q) {
   const add = (name, d, it, role) => {
     const k = normName(name);
     let e = map.get(k);
-    if (!e) map.set(k, e = { name, d: null, titles: new Set(), director: 0, actor: 0 });
+    if (!e) map.set(k, e = { name, d: null, wid: null, titles: new Set(), director: 0, writer: 0, actor: 0 });
     if (d && !e.d) e.d = d;
     e.titles.add(it.id); e[role]++;
   };
   for (const d of allDirectors()) if (normName(d.name).includes(nq)) for (const it of d.films) add(d.name, d, it, 'director');
+  for (const it of S.lib.items) for (const w of it.meta?.writers || []) if (normName(w.name).includes(nq) && wroteOnly(it, w.id)) { add(w.name, null, it, 'writer'); map.get(normName(w.name)).wid = w.id; }
   // del reparto, por el principio del nombre o de un apellido: con dos letras saldría medio reparto
   if (nq.length >= 3) for (const it of S.lib.items) for (const n of new Set(it.meta?.cast?.map(c => c.name) || it.meta?.people || []))
     if ((' ' + normName(n)).includes(' ' + nq)) add(n, null, it, 'actor');
   const first = e => normName(e.name).startsWith(nq) ? 1 : 0;
   return [...map.values()].sort((a, b) => first(b) - first(a) || b.titles.size - a.titles.size || a.name.localeCompare(b.name, 'es')).slice(0, 12);
 }
+/** Las fotos de la búsqueda, las mismas que en la página de cada uno: { nombre: { id, photo } } (null: pidiéndose o no hay) */
+const FACES = {};
+function loadFaces(people) {
+  const ask = people.filter(e => !(e.name in FACES)).map(e => ({ name: e.name, id: e.d?.id || e.wid || null }));
+  if (!ask.length || !S.lib.hasKey || !window.api.faces) return;
+  for (const x of ask) FACES[x.name] = null;
+  window.api.faces(ask).catch(() => ({})).then(r => {
+    for (const x of ask) FACES[x.name] = r?.[x.name] || { id: x.id, photo: people.find(e => e.name === x.name)?.d?.photo || null };
+    if (S.route.name === 'search') render(true);
+  });
+}
 function personChip(e) {
-  const to = e.director >= e.actor ? `data-director="${esc(e.d.key)}"` : `data-actor="${e.d?.id || ''}" data-actor-name="${esc(e.name)}"`;
+  const id = e.d?.id || e.wid || FACES[e.name]?.id || '', p = S.people[id];
+  const photo = p?.photo || (e.name in FACES ? FACES[e.name]?.photo : e.d?.photo);
+  const to = e.director && e.director >= Math.max(e.actor, e.writer) ? `data-director="${esc(e.d.key)}"`
+    : e.writer > e.actor ? `data-writer="${e.wid}" data-writer-name="${esc(e.name)}"` : `data-actor="${id}" data-actor-name="${esc(e.name)}"`;
+  const does = [e.director && 'Dirección', e.writer && 'Guion', e.actor && 'Reparto'].filter(Boolean).map((x, i) => i ? x.toLowerCase() : x);
   const n = e.titles.size;
-  return `<div class="dir-chip" tabindex="0" ${to}>${avatar({ name: e.name, photo: e.d?.photo })}<div class="dir-name">${esc(e.name)}</div>
-    <div class="dir-sub">${[e.director && 'Dirección', e.actor && 'Reparto'].filter(Boolean).join(' y ').replace(' y R', ' y r')}</div><div class="dir-sub">${n} ${n === 1 ? 'título' : 'títulos'}</div></div>`;
+  return `<div class="dir-chip" tabindex="0" ${to}>${avatar({ name: e.name, photo })}<div class="dir-name">${esc(e.name)}</div>
+    <div class="dir-sub">${does.length > 2 ? `${does[0]}, ${does[1]} y ${does[2]}` : does.join(' y ')}</div><div class="dir-sub">${n} ${n === 1 ? 'título' : 'títulos'}</div></div>`;
 }
 
 function viewDirector(key) {
@@ -731,7 +761,7 @@ function viewDirector(key) {
       <div class="content dir-hero-content">
         ${avatar({ ...d, photo: p?.photo || d.photo }, 'xl')}
         <div class="dir-info">
-          ${roleTabs('director', d.id, d.name)}
+          ${roleKicker('director', d.id, d.name)}
           <h1 class="title-text">${esc(d.name)}</h1>
           <div class="meta-line">
             <span>${filmsLabel(d.films.length)} en tu biblioteca</span>
@@ -748,6 +778,7 @@ function viewDirector(key) {
       </div>
     </section>
     <div class="detail-body">
+      ${roleTabs('director', d.id, d.name)}
       ${filmographyHTML(d, p)}
     </div>
   </div>`;
@@ -811,15 +842,15 @@ function filmographyHTML(d, p) {
     }).join('')}</div>`;
 }
 
-/** Página de un actor o actriz: su filmografía de TMDB con las que tienes resaltadas, y sus series de la biblioteca */
-function viewActor(id) {
+/** Página de un actor o actriz (o, con role 'writer', de un guionista): su filmografía de TMDB con las que tienes resaltadas, y sus series de la biblioteca */
+function viewActor(id, role = 'actor') {
   const p = S.people[id];
-  const ready = !!p?.acted;
+  const writer = role === 'writer', list = (writer ? p?.written : p?.acted) || null, ready = !!list;
   const name = p?.name || S.route.who || '';
   const who = normName(name);
-  const acted = new Set((p?.acted || []).map(f => f.id)), shows = new Set(p?.shows || []);
+  const acted = new Set((list || []).map(f => f.id)), shows = new Set((!writer && p?.shows) || []);
   // hasta que llega la ficha, por el nombre en el reparto
-  const inCast = it => inCastOf(it, who);
+  const inCast = it => writer ? wroteOnly(it, id) : inCastOf(it, who);
   const has = it => it.meta && (ready ? (it.type === 'movie' ? acted : shows).has(it.meta.tmdbId) : inCast(it));
   const films = S.lib.items.filter(it => it.type === 'movie' && has(it));
   const series = S.lib.items.filter(it => it.type === 'series' && has(it));
@@ -836,7 +867,7 @@ function viewActor(id) {
       <div class="content dir-hero-content">
         ${avatar({ name: name || '?', photo: p?.photo }, 'xl')}
         <div class="dir-info">
-          ${roleTabs('actor', id, name)}
+          ${roleKicker(role, id, name)}
           <h1 class="title-text">${esc(name)}</h1>
           <div class="meta-line">
             <span>${filmsLabel(films.length)} en tu biblioteca</span>
@@ -854,7 +885,8 @@ function viewActor(id) {
       </div>
     </section>
     <div class="detail-body">
-      ${filmographyHTML(d, ready ? { ...p, films: p.acted } : null)}
+      ${roleTabs(role, id, name)}
+      ${filmographyHTML(d, ready ? { ...p, films: list } : null)}
       ${series.length ? `<h2 class="section-title">Series en tu biblioteca</h2><div class="grid">${series.map(card).join('')}</div>` : ''}
     </div>
   </div>`;
@@ -862,8 +894,8 @@ function viewActor(id) {
 async function loadActor(id) {
   if (S.people[id]?.acted || !S.lib.hasKey) return;
   const p = await window.api.getPerson(id).catch(() => null);
-  S.people[id] = p || { bio: '', acted: [] };
-  if (S.route.name === 'actor' && S.route.id === id) render(true);
+  S.people[id] = p || { bio: '', acted: [], written: [] };
+  if (['actor', 'writer'].includes(S.route.name) && S.route.id === id) render(true);
 }
 
 function fmtDate(iso) {
@@ -2809,6 +2841,7 @@ function viewSearch() {
     return { it, score };
   }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
   const people = peopleMatching(q);
+  loadFaces(people);
   // siempre se busca también en TMDB: lo que coincide en la biblioteca (otra película con esa palabra, un actor…)
   // no quiere decir que esté lo que buscas, y desde ahí se ve su ficha y se pide
   const local = scored.length > 0 || people.length > 0;
@@ -2867,9 +2900,10 @@ async function searchTmdb(q) {
   if (S.route.name === 'search' && S.query.trim() === q) render(true);
 }
 
-/** «Guion» debajo de la dirección, en su propia línea */
+/** «Guion» debajo de la dirección, en su propia línea; cada uno lleva a su página (a la de director, si también la dirige) */
 function writersLine(m) {
-  return m.writers?.length ? `<span class="credits-row"><b>Guion</b>${m.writers.map(w => esc(w.name)).join(', ')}</span>` : '';
+  const link = w => !w.id ? esc(w.name) : `<a class="credit-link" ${m.directors?.some(d => d.id === w.id) ? `data-director="p${w.id}"` : `data-writer="${w.id}" data-writer-name="${esc(w.name)}"`}>${esc(w.name)}</a>`;
+  return m.writers?.length ? `<span class="credits-row"><b>Guion</b>${m.writers.map(link).join(', ')}</span>` : '';
 }
 
 // ---------------------------------------------------------------- pistas de audio y subtítulos de la ficha
@@ -4301,6 +4335,7 @@ function render(keepScroll = false) {
     case 'directors': html = viewDirectors(); break;
     case 'director': html = viewDirector(r.id); break;
     case 'actor': html = viewActor(r.id); break;
+    case 'writer': html = viewActor(r.id, 'writer'); break;
     case 'settings': html = viewSettings(); break;
     case 'downloads': html = viewDownloads(); break;
     case 'requests': html = viewRequests(); break;
@@ -4337,7 +4372,7 @@ function render(keepScroll = false) {
   if (section === 'admin' && r.name !== 'user') S.adminTab = r.name;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
   if (r.name === 'director') loadPerson(r.id);
-  if (r.name === 'actor') loadActor(r.id);
+  if (r.name === 'actor' || r.name === 'writer') loadActor(r.id);
   if (r.name === 'detail') ensureFull(r.id);
   if (r.name === 'downloads') loadServers(true);
   if (r.name === 'access' && !keepScroll) loadAccess();
@@ -4348,7 +4383,7 @@ function render(keepScroll = false) {
   if (r.name === 'profile-ranking' && !keepScroll) loadRanking(profileName());
   if (r.name === 'home' && !keepScroll && typeof profileOn === 'function' && profileOn()) loadProfile(myName());
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
-  if (r.name !== 'director' && r.name !== 'actor') S.filters.filmo = 'all';
+  if (!['director', 'actor', 'writer'].includes(r.name)) S.filters.filmo = 'all';
 
   view.style.scrollBehavior = 'auto';
   view.scrollTop = keepScroll ? scroll : 0;
@@ -4403,7 +4438,7 @@ function pathFor(r) {
     case 'detail': return it ? `/${TYPE_SEG[it.type] || 'peliculas'}/${e(itemSlugs().ofId.get(it.id) || it.id)}` : `/ficha/${e(r.id)}`;
     case 'title': return `/${TYPE_SEG[r.type] || 'peliculas'}/tmdb/${r.id}`;
     case 'director': { const d = directorOf(r.id); return `/directores/${e(r.id)}${d?.name ? '/' + slug(d.name) : ''}`; }
-    case 'actor': { const n = S.people[r.id]?.name || r.who; return `/reparto/${r.id}${n ? '/' + slug(n) : ''}`; }
+    case 'actor': case 'writer': { const n = S.people[r.id]?.name || r.who; return `/${r.name === 'writer' ? 'guionistas' : 'reparto'}/${r.id}${n ? '/' + slug(n) : ''}`; }
     case 'list': return r.id ? '/listas/' + e(r.id) : '/listas';
     case 'list-edit': return r.id ? `/listas/${e(r.id)}/editar` : '/listas/nueva';
     case 'watchlist': return '/watchlist';
@@ -4444,7 +4479,7 @@ function routeFromPath(pathname, search) {
   }
   if (a === 'ficha' && b) return { name: 'detail', id: b };
   if (a === 'directores' && b) return { name: 'director', id: b };
-  if (a === 'reparto' && /^\d+$/.test(b || '')) return { name: 'actor', id: +b };
+  if ((a === 'reparto' || a === 'guionistas') && /^\d+$/.test(b || '')) return { name: a === 'reparto' ? 'actor' : 'writer', id: +b };
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
@@ -4461,7 +4496,7 @@ function routeFromPath(pathname, search) {
 function pageTitle(r) {
   const it = r.name === 'detail' && byId(r.id), d = r.name === 'director' && directorOf(r.id), c = r.name === 'collection' && collById(r.id);
   const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
-  const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
+  const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' || r.name === 'writer' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'profile-goals' ? 'Objetivos' : r.name === 'profile-ranking' ? 'Ranking' : r.name === 'profile-achievements' ? 'Logros' : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', wrapped: 'Wrapped' }[r.name];
@@ -4488,7 +4523,7 @@ function go(name, extra = {}) {
     if (name === 'profile') loadProfile(profileName(), true); $('#view').scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (WEB) saveScroll(); else S.history.push({ route: S.route, scroll: $('#view').scrollTop });
   S.route = { name, ...extra };
-  if (name === 'director' || name === 'actor') S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
+  if (['director', 'actor', 'writer'].includes(name)) S.filters.filmoSort = 'owned';   // cada director, con las disponibles primero
   if (S.filters[name]?.shown) S.filters[name].shown = 0;   // al entrar de nuevo, desde la primera tanda
   if (name !== 'search') { S.query = ''; $('#searchInput').value = ''; }
   render();
@@ -5000,7 +5035,7 @@ document.addEventListener('click', async (e) => {
       }
     }
     else if (a === 'bio-more') {
-      const d = S.route.name === 'actor' ? { id: S.route.id, name: S.route.who || '' } : directorOf(S.route.id);
+      const d = S.route.name !== 'director' ? { id: S.route.id, name: S.route.who || '' } : directorOf(S.route.id);
       const pp = d?.id ? S.people[d.id] : null;
       if (pp) modal(`<div class="modal-head"><h2>${esc(pp.name || d.name)}</h2><p>Biografía</p></div>
         <div class="modal-list" style="padding:0 24px 20px;line-height:1.65;color:var(--text-2);white-space:pre-line;user-select:text">${esc(pp.bio)}</div>
@@ -5189,17 +5224,23 @@ document.addEventListener('click', async (e) => {
   const playEl = t.closest('[data-play]');
   if (playEl) { play(playEl.dataset.play, playEl.dataset.ep, playEl.dataset.fromStart); return; }
 
-  // director ↔ actor de la misma persona: es la misma página, así que «Volver» sale de ella
+  // director, guionista o actor, de la misma persona: es la misma página, así que «Volver» sale de ella
   const role = t.closest('[data-role-tab]');
   if (role) {
     const name = role.dataset.roleTab, id = +role.dataset.id;
     if (S.route.name === name) return;
+    const top = role.getBoundingClientRect().top;
     S.route = { name, id: name === 'director' ? 'p' + id : id, who: role.dataset.who };
     render(true);
+    // la cabecera puede cambiar de alto: las pestañas se quedan donde estaban
+    const now = $(`[data-role-tab="${name}"]`);
+    if (now) window.scrollBy(0, now.getBoundingClientRect().top - top);
     if (WEB) replaceRoute();
     return;
   }
 
+  const wrEl = t.closest('[data-writer]');
+  if (wrEl) { go('writer', { id: +wrEl.dataset.writer, who: wrEl.dataset.writerName }); return; }
   const actEl = t.closest('[data-actor]');
   if (actEl) { openActor(+actEl.dataset.actor || null, actEl.dataset.actorName); return; }
 

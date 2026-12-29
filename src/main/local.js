@@ -109,6 +109,7 @@ class LocalServer extends EventEmitter {
     });
     route('POST', '/api/scan', async () => { await lib().scan(); return view(true); });
     route('POST', '/api/meta/refresh', () => { lib().fetchMissingMetadata(true); return true; });
+    route('POST', '/api/faces', ({ b }) => lib().faces(b?.people, USER));
     route('GET', '/api/person/:id', ({ p }) => lib().person(+p.id, USER));
     route('GET', '/api/calendar/:kind/:month', ({ p }) => lib().calendar(p.kind, p.month, USER));
     route('GET', '/api/discover/:kind/:year', ({ p }) => lib().discoverYear(p.kind, +p.year, USER));
