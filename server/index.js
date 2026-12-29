@@ -171,6 +171,7 @@ function indexHtml() {
     .replace('<script src="profile.js"></script>', '<script src="/profile.js"></script>')
     .replace('<link rel="stylesheet" href="ratings.css">', '<link rel="stylesheet" href="/ratings.css">')
     .replace('<script src="ratings.js"></script>', '<script src="/ratings.js"></script>')
+    .replace('<script src="awards.js"></script>', '<script src="/awards.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/app.js"></script>');
 }
 
@@ -454,6 +455,11 @@ route('POST', '/api/meta/refresh', (req, res, { user }) => { act(req, user, 'met
 route('GET', '/api/person-find', async (req, res, { q, user }) => json(res, 200, { id: await library.findPerson(q.get('name'), user, q.get('role')) }));
 route('POST', '/api/faces', async (req, res, { user }) => json(res, 200, await library.faces((await readBody(req))?.people, user)));
 route('GET', '/api/person/:id', async (req, res, { p, user }) => json(res, 200, await library.person(+p.id, user)));
+// premios de un título (src/main/awards.js)
+route('GET', '/api/awards/:type/:id', async (req, res, { p, q }) => {
+  try { json(res, 200, await library.awardsOf(p.type, p.id, q.get('year'))); }
+  catch (e) { throw e.status ? httpError(e.status, e.message) : e; }
+});
 // calendario de estrenos de un mes (pestaña «Estrenos» de Películas y de Series)
 route('GET', '/api/calendar/:kind/:month', async (req, res, { p, user }) => {
   if (!['movies', 'series'].includes(p.kind)) throw httpError(400, 'Calendario no válido');
@@ -1093,11 +1099,13 @@ server.listen(PORT, HOST, () => {
   library.start();
   amule.start();
   backups.start();
+  // los premios de la biblioteca: al poco de arrancar y, después, los nuevos y los que toque renovar
+  if (process.env.CINELOCAL_AWARDS !== 'off') { setTimeout(() => library.warmAwards(), 90e3).unref(); setInterval(() => library.warmAwards(), 6 * 3600e3).unref(); }
 });
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.awards.store, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   library.history.closeIdle(true);
   wrapped.store.flushSync();

@@ -15,6 +15,7 @@ const { applyListOp, cleanEntry, cleanItems, withWatchlist, WATCHLIST } = requir
 const { store } = require('./store');
 const { WatchHistory } = require('./history');
 const { Calendar } = require('./calendar');
+const { Awards } = require('../src/main/awards');
 const { Discover } = require('./discover');
 
 const DEFAULT_SETTINGS = {
@@ -145,6 +146,7 @@ class Library extends EventEmitter {
     // que la ficha principal (el emparejamiento y las correcciones van sólo en metadata.json)
     this.langStores = new Map();
     this.people = store(dataDir, 'people.json', {});
+    this.awards = new Awards(store(dataDir, 'awards.json', {}), { fetch });
     // título y carátula, en cada idioma, de lo que está en listas o colecciones sin estar en la biblioteca (localEntry):
     // { [idioma]: { 'movie:603': { title, poster, overview, at } } }
     this.entryLang = store(dataDir, 'entry-lang.json', {});
@@ -1604,6 +1606,18 @@ class Library extends EventEmitter {
       } catch {}
     }));
     return out;
+  }
+
+  /** Los premios de un título (src/main/awards.js), esté o no en la biblioteca */
+  awardsOf(type, id, year) {
+    id = Math.floor(+id);
+    if (!(id > 0) || !['movie', 'series'].includes(type)) throw Object.assign(new Error('Título no válido'), { status: 400 });
+    return this.awards.get(type, id, Math.floor(+year) || null);
+  }
+
+  /** Los de toda la biblioteca, para que salgan al momento */
+  warmAwards() {
+    return this.awards.warm(this.library.data.items.map(i => ({ type: i.type, id: this.metadata.data[i.id]?.meta?.tmdbId, year: +String(this.metadata.data[i.id]?.meta?.year || i.year || 0).slice(0, 4) || null })).filter(x => x.id));
   }
 
   /** El id de TMDB de un actor por su nombre (los repartos guardados antes no lo llevan) */

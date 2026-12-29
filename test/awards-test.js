@@ -1,0 +1,44 @@
+// Premios (src/main/awards.js) con Wikidata simulado: node test/awards-test.js
+const assert = require('assert');
+const { Awards, familyOf, categoryName } = require('../src/main/awards');
+const L = { Q1: { en: 'Academy Award for Best Director', es: 'Óscar al mejor director' }, Q2: { en: 'Academy Award for Best Picture', es: 'Óscar a la mejor película' }, Q179808: { en: "Palme d'Or", es: 'Palma de Oro' },
+  Q3: { en: 'Primetime Emmy Award for Outstanding Casting for a Drama Series' }, Q4: { en: 'International Submission to the Academy Awards' }, Q5: { en: 'MTV Movie Award' }, Q6: { en: 'Academy Awards' },
+  Q90: { mul: 'Ana Ruiz' }, Q91: { es: 'Luis Gil' } };
+const W = [ // título, propiedad, en la persona, premio, fecha, persona
+  ['10', 'P166', 0, 'Q2', '2020-02-09T00:00:00Z', 'Q90'], ['10', 'P166', 0, 'Q2', '2020-02-09T00:00:00Z', 'Q91'], ['10', 'P166', 1, 'Q1', null, 'Q90'], ['10', 'P166', 0, 'Q1', '2020-02-09T00:00:00Z', null],
+  ['10', 'P1411', 0, 'Q1', '2020-02-09T00:00:00Z', null], ['10', 'P1411', 0, 'Q179808', '2019-05-01T00:00:00Z', null], ['10', 'P166', 0, 'Q5', null, null], ['10', 'P1411', 0, 'Q4', null, null],
+  ['7', 'P166', 1, 'Q3', '2015-01-01T00:00:00Z', 'Q90'], ['7', 'P166', 0, 'Q3', '2016-01-01T00:00:00Z', null], ['7', 'P166', 0, 'Q3', null, null], ['7', 'P1411', 0, 'Q3', '2016-01-01T00:00:00Z', null], ['7', 'P1411', 0, 'Q3', '2017-01-01T00:00:00Z', null]];
+let calls = 0, down = false;
+const e = q => ({ value: 'http://www.wikidata.org/entity/' + q }), v = value => ({ value });
+const fetch = async (_u, o) => {
+  calls++;
+  if (down) return { ok: false, status: 503 };
+  const q = decodeURIComponent(o.body.slice(6)), ids = [...q.matchAll(/"(\d+)"/g)].map(m => m[1]);
+  const rows = q.includes('rdfs:label') ? [...q.matchAll(/wd:(Q\d+)/g)].flatMap(m => Object.entries(L[m[1]] || {}).map(([l, n]) => ({ a: e(m[1]), l: v(l), n: v(n) })))
+    : W.filter(w => ids.includes(w[0]) && q.includes(`ps:${w[1]} `) && q.includes('pq:P1686') === !!w[2] && q.includes(w[0] === '7' ? 'P4983' : 'P4947')).map(w => ({ t: v(w[0]), a: e(w[3]), ...(w[4] ? { d: v(w[4]) } : {}), ...(w[5] ? { p: e(w[5]) } : {}) }));
+  return { ok: true, json: async () => ({ results: { bindings: rows } }) };
+};
+const store = () => ({ data: {}, save() {} });
+(async () => {
+  const s = store(), a = new Awards(s, { fetch, pause: 0 });
+  assert.deepStrictEqual(await a.get('movie', 10, 2019), [
+    { k: 'oscar', won: [{ c: 'Mejor película', y: 2020, p: ['Ana Ruiz', 'Luis Gil'] }, { c: 'Mejor director', y: 2020, p: ['Ana Ruiz'] }], nom: [] },
+    { k: 'palma', won: [], nom: [{ c: '', y: 2019 }] }]);
+  const n = calls; await a.get('movie', 10, 2019); assert.strictEqual(calls, n, 'guardado');
+  assert.deepStrictEqual(await a.get('series', 7), [{ k: 'emmy', won: [{ c: 'Mejor reparto (casting) · drama', y: 2015, p: ['Ana Ruiz'] }, { c: 'Mejor reparto (casting) · drama', y: 2016 }], nom: [{ c: 'Mejor reparto (casting) · drama', y: 2017 }] }], 'en las series, una por año');
+  assert.deepStrictEqual(await a.get('movie', 99), [], 'sin premios');
+  // se renueva: antes si es reciente; si falla, se queda lo de antes y no se insiste
+  s.data['movie:10'].at -= 5 * 864e5; assert.ok(a.fresh('movie:10', 1990)); assert.ok(!a.fresh('movie:10', new Date().getFullYear()));
+  const err = console.error; console.error = () => {};
+  down = true; assert.strictEqual((await a.get('movie', 10, new Date().getFullYear())).length, 2);
+  assert.strictEqual(await a.get('movie', 11), null); const m = calls; assert.strictEqual(await a.get('movie', 12), null); assert.strictEqual(calls, m); console.error = err;
+  // toda la biblioteca, por tandas y sólo lo que falta
+  down = false; const b = new Awards(store(), { fetch, pause: 0 }); calls = 0;
+  await b.warm([...Array.from({ length: 260 }, (_, i) => ({ type: 'movie', id: i + 1 })), { type: 'series', id: 7 }]);
+  assert.strictEqual(Object.keys(b.store.data).length, 261); assert.strictEqual(b.store.data['movie:10'].d.length, 2);
+  calls = 0; await b.warm([{ type: 'movie', id: 10 }]); assert.strictEqual(calls, 0);
+  for (const [x, k] of [[{ en: 'Polish Academy Award for Best Film' }, null], [{ en: "BAFTA's Children & Young People Award - Feature Film" }, null], [{ en: 'Primetime Emmy Award' }, null], [{ es: 'Anexo:Primetime Emmy al mejor guion - Miniserie' }, 'emmy'], [{ es: 'Premio Goya al mejor sonido', en: 'Goya Award for Best Sound' }, 'goya']]) assert.strictEqual(familyOf('Q1', x), k, JSON.stringify(x));
+  assert.strictEqual(categoryName({ es: 'Anexo:Globo de Oro al mejor actor de serie de televisión - Drama' }), 'Mejor actor de serie de televisión · drama');
+  assert.strictEqual(categoryName({ es: 'Óscar honorífico' }), 'Honorífico');
+  console.log('awards-test: OK');
+})().catch(x => { console.error(x); process.exit(1); });

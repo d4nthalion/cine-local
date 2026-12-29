@@ -301,7 +301,7 @@ function sortItems(items, sort, seed = 0) {
 /** El año como enlace a las películas (o series) de ese año de la biblioteca */
 const yearLink = (type, y, text = y) => `<button class="year-link" data-year="${y}" data-year-type="${type}" title="${type === 'movie' ? 'Películas' : 'Series'} de ${y}">${text}</button>`;
 
-function metaLine(it, extra = '', { link = false } = {}) {
+function metaLine(it, extra = '', { link = false, awards = false } = {}) {
   const m = it.meta || {};
   const parts = [];
   if (m.rating) parts.push(`<span class="rating">${I.star}${m.rating.toFixed(1)}</span>`);
@@ -315,7 +315,7 @@ function metaLine(it, extra = '', { link = false } = {}) {
     parts.push(`<span>${it.episodes.length} episodios</span>`);
   }
   if (extra) parts.push(extra);
-  return `<div class="meta-line">${parts.join('<i class="dot"></i>')}</div>`;
+  return `<div class="meta-line">${parts.join('<i class="dot"></i>')}${awards ? awardsSlot(it.type, m.tmdbId, y) : ''}</div>`;
 }
 
 /** Carátula de un título: la elegida a mano (también sin ficha de TMDB) o la de la ficha */
@@ -3119,7 +3119,7 @@ function viewDetail(id) {
       <div class="content">
         <div class="kicker">${it.type === 'movie' ? 'Película' : 'Serie'}</div>
         ${m.logo ? `<img class="title-logo" src="${esc(m.logo)}" alt="${esc(T(it))}">` : `<h1 class="title-text">${esc(T(it))}</h1>`}
-        ${metaLine(it, '', { link: true })}
+        ${metaLine(it, '', { link: true, awards: true })}
         ${m.genres?.length ? `<div class="genres">${m.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
         ${it.tags?.length || canManage() ? `<div class="detail-tags">${(it.tags || []).map(t => `<span>${esc(t)}</span>`).join('')}${canManage() ? `<button data-action="tags" data-id="${it.id}">${it.tags?.length ? 'Editar' : '+ Etiquetas'}</button>` : ''}</div>` : ''}
         ${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ''}
@@ -3212,7 +3212,7 @@ function viewTitle(type, id) {
       <div class="content">
         <div class="kicker">${type === 'movie' ? 'Película' : 'Serie'} · ${soon ? `Próximamente en CineLocal${soon.date ? ' · ' + esc(fmtDay(soon.date)) : ''}` : 'No está en la biblioteca'}</div>
         ${m.logo ? `<img class="title-logo" src="${esc(m.logo)}" alt="${esc(m.title)}">` : `<h1 class="title-text">${esc(m.title)}</h1>`}
-        ${line.length ? `<div class="meta-line">${line.join('<i class="dot"></i>')}</div>` : ''}
+        ${line.length ? `<div class="meta-line">${line.join('<i class="dot"></i>')}${awardsSlot(type, id, m.year)}</div>` : ''}
         ${m.genres?.length ? `<div class="genres">${m.genres.map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
         ${(() => {
           // en una colección aunque no la tengas: sus etiquetas (las pone un administrador y pasan a ella cuando llegue)
@@ -4369,6 +4369,7 @@ function viewReleases(kind) {
 
 // ---------------------------------------------------------------- render y navegación
 function render(keepScroll = false) {
+  if (!keepScroll) closeAwards();
   const view = $('#view');
   const scroll = view.scrollTop;
   const rowScroll = {};
