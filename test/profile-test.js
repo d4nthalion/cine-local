@@ -58,6 +58,7 @@ assert.ok(!pf.canSee('luis', 'carlos'), 'sin permiso no ve a nadie');
 assert.ok(!pf.canSee('carlos', 'nadie'));
 assert.ok(!pf.canSee('carlos', 'carlos.letterboxd'));
 assert.deepStrictEqual(pf.people('carlos').map(p => p.user), ['ana']);
+assert.deepStrictEqual(pf.peopleNow('carlos').map(p => p.user), ['ana']);
 assert.deepStrictEqual(pf.people('luis'), []);
 assert.throws(() => pf.view('luis', 'carlos'), /no lo puedes ver/);
 

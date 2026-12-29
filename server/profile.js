@@ -120,6 +120,14 @@ class Profiles {
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }
 
+  /** Los mismos, con lo que está viendo cada uno, para la ventanita de la barra */
+  peopleNow(viewer) {
+    return this.people(viewer).map(p => {
+      const w = this.watching(this.library.history.read(p.user));
+      return w ? { ...p, watching: { key: w.key, type: w.type, item: w.item, title: w.title } } : p;
+    });
+  }
+
   /** El perfil para enseñar: lo elegido, las cifras y lo último visto */
   view(viewer, userName, now = Date.now()) {
     const name = String(userName).toLowerCase();

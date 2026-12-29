@@ -42,8 +42,39 @@ function paintProfileButton() {
   if (!b) return;
   b.classList.toggle('hidden', !profileOn());
   if (profileOn()) b.innerHTML = pfAvatar(S.me.profile || { user: S.me.user }, 'sm');
-  if (profileOn() && !PF.people) loadPeople().then(() => { if (Object.keys(PF.names).length > 1) render(true); });
+  paintPeople();
+  if (profileOn() && !PF.people) loadPeople().then(() => { paintPeople(); if (Object.keys(PF.names).length > 1) render(true); });
 }
+
+/** Los demás perfiles: el icono de personas de la barra (si hay alguien a quien ver) y su ventanita */
+let peopleOpen = false;
+function paintPeople() {
+  const people = profileOn() ? (PF.people || []).filter(x => x.user !== myName()) : [];
+  if (!people.length) peopleOpen = false;
+  $('#peopleWrap').classList.toggle('hidden', !people.length);
+  $('#btnPeople').setAttribute('aria-expanded', peopleOpen);
+  const box = $('#peoplePanel');
+  box.classList.toggle('hidden', !peopleOpen);
+  if (!peopleOpen) return;
+  const now = w => { const tmdb = (/^(?:movie|series):(\d+)$/.exec(w.key) || [])[1], it = (w.item && byId(w.item)) || (tmdb && ownedOf({ type: w.type, tmdb: +tmdb })); return it ? T(it) : w.title; };
+  box.innerHTML = `<div class="notif-h">Otros perfiles</div><div class="notif-list">${people.map(x => `<button class="notif-it" data-person="${esc(x.user)}">${pfAvatar(x, 'sm')}
+    <span class="nt"><span>${esc(x.name)}</span>${x.watching ? `<small>Viendo ${esc(now(x.watching))}</small>` : ''}</span></button>`).join('')}</div>`;
+}
+document.querySelector('#btnPeople').addEventListener('click', () => {
+  peopleOpen = !peopleOpen;
+  paintPeople();
+  if (peopleOpen) loadPeople().then(paintPeople);   // lo que están viendo, al día
+});
+document.querySelector('#peoplePanel').addEventListener('click', e => {
+  const b = e.target.closest('[data-person]');
+  if (!b) return;
+  peopleOpen = false;
+  paintPeople();
+  if (S.route.name !== 'profile' || b.dataset.person !== profileName()) go('profile', { id: b.dataset.person });
+});
+// se cierra al pulsar fuera (en la captura: la campana no deja pasar sus clics) o con Escape
+document.addEventListener('click', e => { if (peopleOpen && !e.target.closest('#peopleWrap')) { peopleOpen = false; paintPeople(); } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && peopleOpen) { peopleOpen = false; paintPeople(); $('#btnPeople').focus(); } });
 
 async function loadProfile(name, force = false) {
   const c = PF.cache[name];
@@ -105,7 +136,6 @@ function viewProfile() {
       </div>
       ${mine ? `<div class="pf-actions"><button class="btn btn-ghost btn-sm" data-pf="edit">Editar perfil</button><button class="btn btn-ghost btn-sm" data-pf="backdrop">${I.image}Fondo</button></div>` : ''}
     </div>
-    ${peopleStrip(p)}
     <div class="pf-stats">
       ${tile(st.movies, `películas en ${st.year}`, 'Lo visto en CineLocal y lo que tiene fecha en tu diario de Letterboxd')}
       ${tile(st.episodes, `episodios en ${st.year}`)}
@@ -181,14 +211,6 @@ function recentSection(p) {
   };
   const more = r.length > 4 ? `<button class="link-btn" data-pf="recent-more">Ver más</button>` : '';
   return `<section class="pf-sec pf-recent-sec"><div class="pf-sec-h"><h2 class="section-title">Actividad reciente</h2>${more}</div><div class="pf-recent">${r.map(cell).join('')}</div></section>`;
-}
-
-/** Arriba del todo, para saltar de un perfil a otro: el propio y los que se pueden ver (con el permiso social) */
-function peopleStrip(p) {
-  const people = (PF.people || []).filter(x => x.user !== myName());
-  if (!S.me?.profiles || !people.length) return '';
-  const chip = (x, label) => `<button class="pf-person ${x.user === p.user ? 'on' : ''}" ${x.user === p.user ? 'aria-current="page"' : ''} data-pf="open" data-user="${esc(x.user)}">${pfAvatar(x)}<span>${esc(label)}</span></button>`;
-  return `<nav class="pf-people" aria-label="Perfiles">${chip({ ...(S.me.profile || {}), user: myName(), name: S.me.profile?.name || S.me.user }, 'Tú')}${people.map(x => chip(x, x.name)).join('')}</nav>`;
 }
 
 // ---------- elegir una favorita: de la biblioteca o de TMDB (también lo que no tienes)

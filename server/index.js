@@ -576,7 +576,7 @@ route('POST', '/api/lists', async (req, res, { user }) => {
     : b.op === 'update' ? `${after?.items.length || 0} títulos` : null);
 });
 // perfil: el propio siempre; el de otro, si los dos tienen lo social (Profiles.canSee). Sin permiso, como si no existiera
-route('GET', '/api/profiles', (req, res, { user }) => json(res, 200, { people: profiles.people(user), me: profiles.card(user), names: profiles.names(user) }));
+route('GET', '/api/profiles', (req, res, { user }) => json(res, 200, { people: profiles.peopleNow(user), me: profiles.card(user), names: profiles.names(user) }));
 route('GET', '/api/profile/:name', async (req, res, { p, user }) => {
   let v;
   try { v = profiles.view(user, p.name); }

@@ -558,6 +558,12 @@ a.round-btn, a.check-btn { text-decoration: none; box-sizing: border-box; }
   .brand span { display: none; }
   .search { width: 130px; }
 }
+@media (max-width: 480px) {
+  .topbar { gap: 10px; }
+  .top-actions { gap: 0; }
+  .search { width: 84px; }
+  .search:focus-within { width: 120px; }
+}
 
 /* aviso de novedades */
 .toast.new-item { display: flex; gap: 12px; align-items: center; padding: 10px 16px 10px 10px; cursor: pointer; border-color: rgba(168,85,247,.45); min-width: 300px; white-space: normal; }
