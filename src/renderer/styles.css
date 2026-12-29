@@ -179,7 +179,8 @@ body.fullscreen #btnFullscreen .ico-enter { display: none; }
 .btn-ghost { background: rgba(110,110,130,.42); color: #fff; backdrop-filter: blur(6px); }
 .btn-ghost:hover { background: rgba(130,130,150,.6); }
 .btn-accent { background: var(--grad); color: #fff; }
-.btn-sm { height: 36px; padding: 0 16px; font-size: 14px; }
+.btn-sm { height: 36px; padding: 0 16px; font-size: 14px; gap: 6px; }
+.btn-sm svg { width: 18px; height: 18px; }
 .round-btn {
   width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
   border: 2px solid rgba(255,255,255,.45); background: rgba(20,20,28,.5); color: #fff; transition: border-color .15s, background .15s;
@@ -854,7 +855,6 @@ code.path, .set-row code { background: var(--bg-3); padding: 2px 7px; border-rad
 
 /* colecciones */
 .coll-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.coll-head .btn svg { width: 18px; height: 18px; fill: currentColor; margin-right: 4px; }
 .coll-admin { display: flex; gap: 8px; }
 .btn.danger { color: #f87171; }
 .coll-desc { max-width: 760px; color: var(--text-2); font-size: 15px; line-height: 1.6; margin: -4px 0 8px; white-space: pre-line; }
@@ -1097,7 +1097,6 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 
 /* Administración · usuarios */
 .page-tabs + .req-intro, .coll-desc + .req-intro { margin-top: 0; }   /* el margen negativo es para ir pegado a un título */
-.coll-head .btn svg { width: 16px; height: 16px; fill: currentColor; }
 .user-list { display: grid; gap: 8px; max-width: 900px; }
 .user-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: border-color .15s, background .15s; }
 .user-row:hover:not(:disabled) { border-color: var(--accent); background: var(--bg-3); }
@@ -1285,7 +1284,8 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 
 /* página de un año › «Descubrir» lo mejor de ese año que no tienes */
 .disc-cta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 34px 0 10px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(135deg, rgba(139,92,246,.12), rgba(236,72,153,.08)); }
-.disc-cta .btn svg { width: 18px; height: 18px; fill: currentColor; margin-right: 6px; vertical-align: -3px; }
+.disc-cta .btn { gap: 6px; }
+.disc-cta .btn svg { width: 18px; height: 18px; }
 .disc-cta span { color: var(--text-2); font-size: 14px; }
 .disc-title { margin-top: 38px; }
 .disc-bar { margin-bottom: 18px; }
@@ -1310,12 +1310,12 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .modal:has(.list-link) .modal-foot { order: 2; }
 .list-tabs .gchip .by { color: var(--text-3); font-weight: 400; }
 .list-tabs .gchip svg { width: 14px; height: 14px; fill: currentColor; }
-.list-actions .btn svg { width: 15px; height: 15px; fill: currentColor; margin-right: 6px; vertical-align: -2px; }
+.list-actions .btn svg { width: 15px; height: 15px; }
 
 /* Listas: mosaico de tarjetas (collage de carátulas) y página propia de cada lista */
 .list-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.list-top .btn { gap: 4px; padding-left: 11px; }
-.list-top .btn svg { width: 18px; height: 18px; }
+/* el «+» ya lleva aire dentro del dibujo */
+.list-top .btn, .coll-head .btn-accent { gap: 4px; padding-left: 11px; }
 .list-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 22px 18px; margin-bottom: 34px; }
 .list-card { position: relative; display: block; align-self: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lc-art { aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: var(--bg-3); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.35); transition: transform .18s, box-shadow .18s; }
