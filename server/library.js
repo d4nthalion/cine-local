@@ -146,7 +146,12 @@ class Library extends EventEmitter {
     // que la ficha principal (el emparejamiento y las correcciones van sólo en metadata.json)
     this.langStores = new Map();
     this.people = store(dataDir, 'people.json', {});
-    this.awards = new Awards(store(dataDir, 'awards.json', {}), { fetch });
+    this.awards = new Awards(store(dataDir, 'awards.json', {}), { fetch, title: async (type, id) => {
+      const api = this.tmdb();
+      if (!api.enabled) return null;
+      const d = await api.get(`/${type === 'series' ? 'tv' : 'movie'}/${id}`, { language: api.language });
+      return d.title || d.name || null;
+    } });
     // título y carátula, en cada idioma, de lo que está en listas o colecciones sin estar en la biblioteca (localEntry):
     // { [idioma]: { 'movie:603': { title, poster, overview, at } } }
     this.entryLang = store(dataDir, 'entry-lang.json', {});
@@ -1608,10 +1613,10 @@ class Library extends EventEmitter {
     return out;
   }
 
-  /** Los premios de un título (src/main/awards.js), esté o no en la biblioteca */
+  /** Los premios de un título o de una persona (src/main/awards.js), estén o no en la biblioteca */
   awardsOf(type, id, year) {
     id = Math.floor(+id);
-    if (!(id > 0) || !['movie', 'series'].includes(type)) throw Object.assign(new Error('Título no válido'), { status: 400 });
+    if (!(id > 0) || !['movie', 'series', 'person'].includes(type)) throw Object.assign(new Error('Título no válido'), { status: 400 });
     return this.awards.get(type, id, Math.floor(+year) || null);
   }
 

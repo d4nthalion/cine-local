@@ -706,7 +706,7 @@ ipcMain.handle('meta:search', (_e, { type, query, year }) => api().post('/api/me
 ipcMain.handle('meta:titleEs', (_e, { type, id }) => api().get(`/api/title-es/${type === 'series' ? 'series' : 'movie'}/${+id}`));
 ipcMain.handle('meta:title',(_e, { type, id }) => api().get(`/api/title/${type === 'series' ? 'series' : 'movie'}/${+id}`));
 ipcMain.handle('discover:year', (_e, { kind, year }) => api().get(`/api/discover/${kind === 'series' ? 'series' : 'movies'}/${+year}`));
-ipcMain.handle('awards', (_e, { type, id, year }) => api().get(`/api/awards/${type === 'series' ? 'series' : 'movie'}/${Math.floor(+id)}${+year ? '?year=' + Math.floor(+year) : ''}`).catch(() => null));
+ipcMain.handle('awards', (_e, { type, id, year }) => api().get(`/api/awards/${['series', 'person'].includes(type) ? type : 'movie'}/${Math.floor(+id)}${+year ? '?year=' + Math.floor(+year) : ''}`).catch(() => null));
 ipcMain.handle('calendar', (_e, { kind, month }) => api().get(`/api/calendar/${kind === 'series' ? 'series' : 'movies'}/${encodeURIComponent(month)}`));
 ipcMain.handle('meta:posters', (_e, id) => api().get(`/api/item/${encodeURIComponent(id)}/posters`));
 ipcMain.handle('meta:setPoster', async (_e, { id, poster }) => {

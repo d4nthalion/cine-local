@@ -24,7 +24,7 @@ const WHAT = [[/^art direction, black.and.white/i, 'dirección artística en bla
   [/^original music and lyrics/i, 'música y letra originales'], [/^(music composition|original.*score|score|original music)/i, 'música'], [/picture editing|^editing/i, 'montaje'], [/^sound editing/i, 'edición de sonido'], [/^sound mixing/i, 'mezcla de sonido'], [/^sound/i, 'sonido'],
   [/^special visual effects|^visual effects/i, 'efectos visuales'], [/^stunt/i, 'coordinación de especialistas'], [/voice.over/i, 'interpretación de voz'], [/^hairstyl/i, 'peluquería'], [/^(prosthetic )?make-?up/i, 'maquillaje'], [/^main title/i, 'diseño de los créditos'], [/^directing/i, 'dirección'], [/^writing/i, 'guion'],
   [/^supporting actress/i, 'actriz de reparto'], [/^supporting actor/i, 'actor de reparto'], [/^(lead )?actress/i, 'actriz'], [/^(lead )?actor/i, 'actor'], [/^miniseries or movie|^limited/i, 'miniserie o telefilme'], [/^drama series/i, 'serie dramática'], [/^comedy series/i, 'serie de comedia'],
-  [/^television movie/i, 'telefilme'], [/^international programme/i, 'programa internacional'], [/^single drama/i, 'telefilme'], [/^(mini-?series)/i, 'miniserie'], [/^interactive/i, 'programa interactivo']];
+  [/^television movie/i, 'telefilme'], [/^international programme/i, 'programa internacional'], [/^single drama/i, 'telefilme'], [/^(mini-?series)/i, 'miniserie'], [/^narrator/i, 'narración'], [/^interactive/i, 'programa interactivo']];
 const KIND = [[/miniseries|limited|anthology|movie/i, 'miniserie o telefilme'], [/comedy/i, 'comedia'], [/drama/i, 'drama']];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -70,9 +70,36 @@ function group(rows, labels, series) {
   }).sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
 }
 
+/**
+ * Las de una persona: [{ k: 'oscar', won: [{ c, y, w: { t, m | s } }], nom: [igual] }]. w: por qué título, con su número de
+ * TMDB (m, película; s, serie). Cada categoría cuenta una vez por película; con una serie, una por año.
+ */
+function groupPerson(rows, labels) {
+  const near = (a, b) => !a.y || !b.y || Math.abs(a.y - b.y) <= 1;
+  const same = (a, b) => a.a === b.a && (a.q && b.q ? a.q === b.q && (!(a.s || b.s) || !a.y || !b.y || a.y === b.y) : near(a, b));
+  const fams = new Map();
+  // primero lo que dice el título: lo que no lo dice se junta con ello si es del mismo año
+  for (const r of [...rows].sort((a, b) => !!b.q - !!a.q)) {
+    const l = labels[r.a], k = l && familyOf(r.a, { en: text(l, 'en'), es: text(l, 'es') });
+    if (!k) continue;
+    if (!fams.has(k)) fams.set(k, { won: [], nom: [] });
+    const list = fams.get(k)[r.won ? 'won' : 'nom'], x = list.find(y => same(y, r));
+    if (!x) list.push({ ...r });
+    else { x.y = x.y && r.y ? Math.min(x.y, r.y) : x.y || r.y; if (x.q === r.q) { x.m ||= r.m; x.s ||= r.s; } }
+  }
+  const out = x => {
+    const l = labels[x.a], t = x.q && text(labels[x.q], 'es', 'mul', 'en');
+    return { c: FIXED[x.a] ? '' : categoryName({ en: text(l, 'en'), es: text(l, 'es') }), y: x.y || null, ...(t && { w: { t, ...(x.m ? { m: x.m } : x.s ? { s: x.s } : {}) } }) };
+  };
+  const by = (a, b) => (b.y || 0) - (a.y || 0) || a.c.localeCompare(b.c, 'es');
+  return [...fams].map(([k, f]) => ({ k, won: f.won.map(out).sort(by), nom: f.nom.filter(x => !f.won.some(w => same(w, x))).map(out).sort(by) }))
+    .filter(f => f.won.length || f.nom.length).sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k));
+}
+
 class Awards {
-  /** st: el almacén (store) de awards.json; fetchFn: el de Electron en la app */
-  constructor(st, { fetch = globalThis.fetch, pause = 1500 } = {}) {
+  /** st: el almacén (store) de awards.json; fetch: el de Electron en la app; title: (tipo, id) => su título en TMDB */
+  constructor(st, { fetch = globalThis.fetch, pause = 1500, title = null } = {}) {
+    this.title = title;
     this.store = st; this.fetch = fetch; this.pause = pause;
     this.busy = new Map();   // «movie:680» → lo que se está pidiendo
     this.failed = 0;         // cuándo falló la última vez: mientras, no se insiste
@@ -85,6 +112,47 @@ class Awards {
     return (await r.json()).results.bindings.map(b => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, String(v.value).replace(/^https?:\/\/www\.wikidata\.org\/entity\//, '')])));
   }
 
+  /** Como ask, y si Wikidata da un error suelto (502, demasiadas a la vez…) lo intenta otra vez */
+  async askAgain(q) {
+    try { return await this.ask(q); }
+    catch (e) { if (!/^Wikidata: (429|5)/.test(e.message)) throw e; await this.wait(); return this.ask(q); }
+  }
+
+  /** Los nombres de las categorías, personas y títulos (Q…) que falten en labels */
+  async names(labels, list) {
+    const want = [...new Set(list)].filter(x => /^Q\d+$/.test(x || '') && !labels[x]);
+    for (let i = 0; i < want.length; i += 400) {
+      for (const r of await this.ask(`SELECT ?a ?l ?n { VALUES ?a { ${want.slice(i, i + 400).map(x => 'wd:' + x).join(' ')} } ?a rdfs:label ?n . BIND(LANG(?n) AS ?l) FILTER(?l IN ("es", "en", "mul")) }`)) (labels[r.a] ||= {})[r.l] = r.n;
+    }
+  }
+
+  /** Pide los de una persona: los suyos y los que están apuntados en la película con ella como ganadora */
+  async loadPerson(id) {
+    const ids = 'OPTIONAL { ?w wdt:P4947 ?m } OPTIONAL { ?w wdt:P4983 ?t }', who = `?p wdt:P4985 "${id}" .`;
+    const got = await Promise.all([
+      [true, `${who} ?p p:P166 ?s . ?s ps:P166 ?a . OPTIONAL { ?s pq:P1686 ?w . ${ids} }`],
+      [false, `${who} ?p p:P1411 ?s . ?s ps:P1411 ?a . OPTIONAL { ?s pq:P1686 ?w . ${ids} }`],
+      [true, `${who} ?s pq:P1346 ?p . ?w p:P166 ?s . ?s ps:P166 ?a . ${ids} FILTER(BOUND(?m) || BOUND(?t))`]   // sólo títulos: también se apunta en quien lo compartió
+    ].map(async ([won, q]) => (await this.askAgain(`SELECT ?a ?d ?w ?m ?t { hint:Query hint:optimizer "None" . ${q} OPTIONAL { ?s pq:P585 ?d } }`)).map(r => ({ a: r.a, y: +(/^(\d{4})/.exec(r.d || '')?.[1]) || null, q: /^Q\d+$/.test(r.w || '') ? r.w : null, m: +r.m || null, s: +r.t || null, won }))));
+    const rows = got.flat(), labels = {};
+    await this.names(labels, rows.map(r => r.a));
+    const shown = rows.filter(r => labels[r.a] && familyOf(r.a, { en: text(labels[r.a], 'en'), es: text(labels[r.a], 'es') }));
+    await this.names(labels, shown.map(r => r.q));
+    const d = groupPerson(shown, labels);
+    // en Wikidata muchos títulos están en inglés o como en América: se ponen los de TMDB
+    const works = new Map();
+    for (const { w } of d.flatMap(f => [...f.won, ...f.nom])) if (w?.m || w?.s) { const k = w.m ? 'movie:' + w.m : 'series:' + w.s; if (!works.has(k)) works.set(k, []); works.get(k).push(w); }
+    const queue = this.title ? [...works] : [];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (queue.length) {
+        const [k, l] = queue.pop(), [type, n] = k.split(':'), t = await Promise.resolve(this.title(type, +n)).catch(() => null);
+        if (t) for (const w of l) w.t = t;
+      }
+    }));
+    this.store.data[`person:${id}`] = { at: Date.now(), d };
+    this.store.save();
+  }
+
   /** Pide los de varios títulos del mismo tipo y los guarda (los que no tienen, también, para no volver a pedirlos) */
   async load(type, ids) {
     const prop = type === 'series' ? 'P4983' : 'P4947', rows = [];
@@ -95,12 +163,7 @@ class Awards {
       for (const r of await this.ask(q)) rows.push({ t: r.t, a: r.a, y: +(/^(\d{4})/.exec(r.d || '')?.[1]) || null, p: r.p || null, won });
     }
     const labels = {};
-    const name = async list => {
-      const want = [...new Set(list)].filter(x => /^Q\d+$/.test(x || '') && !labels[x]);
-      for (let i = 0; i < want.length; i += 400) {
-        for (const r of await this.ask(`SELECT ?a ?l ?n { VALUES ?a { ${want.slice(i, i + 400).map(x => 'wd:' + x).join(' ')} } ?a rdfs:label ?n . BIND(LANG(?n) AS ?l) FILTER(?l IN ("es", "en", "mul")) }`)) (labels[r.a] ||= {})[r.l] = r.n;
-      }
-    };
+    const name = list => this.names(labels, list);
     await name(rows.map(r => r.a));
     const shown = rows.filter(r => labels[r.a] && familyOf(r.a, { en: text(labels[r.a], 'en'), es: text(labels[r.a], 'es') }));
     await name(shown.filter(r => r.won).map(r => r.p));
@@ -119,7 +182,7 @@ class Awards {
     const key = `${type}:${id}`, have = () => this.store.data[key]?.d ?? null;
     if (this.fresh(key, year)) return have();
     if (Date.now() - this.failed < 10 * 60e3) return have();
-    if (!this.busy.has(key)) this.busy.set(key, this.load(type, [id]).catch(e => { this.failed = Date.now(); console.error('Premios:', e.message); }).finally(() => this.busy.delete(key)));
+    if (!this.busy.has(key)) this.busy.set(key, (type === 'person' ? this.loadPerson(id) : this.load(type, [id])).catch(e => { this.failed = Date.now(); console.error('Premios:', e.message); }).finally(() => this.busy.delete(key)));
     if (have()) return have();   // lo de antes, mientras se renueva
     await this.busy.get(key);
     return have();
@@ -154,4 +217,4 @@ class Awards {
   }
 }
 
-module.exports = { Awards, familyOf, categoryName, group };
+module.exports = { Awards, familyOf, categoryName, group, groupPerson };

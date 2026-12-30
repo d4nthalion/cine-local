@@ -459,7 +459,7 @@ route('POST', '/api/meta/refresh', (req, res, { user }) => { act(req, user, 'met
 route('GET', '/api/person-find', async (req, res, { q, user }) => json(res, 200, { id: await library.findPerson(q.get('name'), user, q.get('role')) }));
 route('POST', '/api/faces', async (req, res, { user }) => json(res, 200, await library.faces((await readBody(req))?.people, user)));
 route('GET', '/api/person/:id', async (req, res, { p, user }) => json(res, 200, await library.person(+p.id, user)));
-// premios de un título (src/main/awards.js)
+// premios de un título o de una persona (src/main/awards.js)
 route('GET', '/api/awards/:type/:id', async (req, res, { p, q }) => {
   try { json(res, 200, await library.awardsOf(p.type, p.id, q.get('year'))); }
   catch (e) { throw e.status ? httpError(e.status, e.message) : e; }

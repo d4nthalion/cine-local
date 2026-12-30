@@ -1,6 +1,6 @@
 // Premios (src/main/awards.js) con Wikidata simulado: node test/awards-test.js
 const assert = require('assert');
-const { Awards, familyOf, categoryName } = require('../src/main/awards');
+const { Awards, familyOf, categoryName, groupPerson } = require('../src/main/awards');
 const L = { Q1: { en: 'Academy Award for Best Director', es: 'Óscar al mejor director' }, Q2: { en: 'Academy Award for Best Picture', es: 'Óscar a la mejor película' }, Q179808: { en: "Palme d'Or", es: 'Palma de Oro' },
   Q3: { en: 'Primetime Emmy Award for Outstanding Casting for a Drama Series' }, Q4: { en: 'International Submission to the Academy Awards' }, Q5: { en: 'MTV Movie Award' }, Q6: { en: 'Academy Awards' },
   Q90: { mul: 'Ana Ruiz' }, Q91: { es: 'Luis Gil' } };
@@ -46,5 +46,26 @@ const store = () => ({ data: {}, save() {} });
   for (const [x, k] of [[{ en: 'Polish Academy Award for Best Film' }, null], [{ en: "BAFTA's Children & Young People Award - Feature Film" }, null], [{ en: 'Primetime Emmy Award' }, null], [{ es: 'Anexo:Primetime Emmy al mejor guion - Miniserie' }, 'emmy'], [{ es: 'Premio Goya al mejor sonido', en: 'Goya Award for Best Sound' }, 'goya']]) assert.strictEqual(familyOf('Q1', x), k, JSON.stringify(x));
   assert.strictEqual(categoryName({ es: 'Anexo:Globo de Oro al mejor actor de serie de televisión - Drama' }), 'Mejor actor de serie de televisión · drama');
   assert.strictEqual(categoryName({ es: 'Óscar honorífico' }), 'Honorífico');
+  // los de una persona: por cada título, una vez; lo que no dice el título se junta con lo del mismo año
+  const PL = { ...L, Q7: { en: 'Primetime Emmy Award for Outstanding Lead Actor in a Drama Series' }, Q50: { en: 'Work', es: 'Obra' }, Q51: { mul: 'Serie' } };
+  const pr = (a, y, q, won = true, x = {}) => ({ a, y, q, m: null, s: null, won, ...x });
+  const g = groupPerson([pr('Q1', 2020, null), pr('Q1', 2020, 'Q50', true, { m: 5 }), pr('Q1', 2019, 'Q50', true, { m: 5 }), pr('Q1', 2010, null), pr('Q6', 2020, null), pr('Q5', 2020, null),
+    pr('Q1', 2020, 'Q50', false, { m: 5 }), pr('Q2', 2020, 'Q50', false), pr('Q7', 2009, 'Q51', true, { s: 8 }), pr('Q7', 2010, 'Q51', true, { s: 8 }), pr('Q7', 2010, 'Q51', true, { s: 8 })], PL);
+  assert.deepStrictEqual(g.map(f => [f.k, f.won.length, f.nom.length]), [['oscar', 2, 1], ['emmy', 2, 0]]);
+  assert.deepStrictEqual(g[0].won, [{ c: 'Mejor director', y: 2019, w: { t: 'Obra', m: 5 } }, { c: 'Mejor director', y: 2010 }]);
+  assert.deepStrictEqual(g[0].nom, [{ c: 'Mejor película', y: 2020, w: { t: 'Obra' } }], 'lo ganado no sale también como nominación');
+  assert.deepStrictEqual(g[1].won.map(w => [w.y, w.w.s]), [[2010, 8], [2009, 8]], 'con una serie, una por año');
+  const uri = x => ({ value: 'http://www.wikidata.org/entity/' + x }), qs = [];
+  let first = true;
+  const pf = async (u, o) => {
+    const q = decodeURIComponent(o.body.slice(6)); qs.push(q);
+    if (first) { first = false; return { ok: false, status: 502 }; }
+    const rows = /rdfs:label/.test(q) ? Object.entries(PL).filter(([k]) => q.includes('wd:' + k + ' ')).flatMap(([k, l]) => Object.entries(l).map(([x, n]) => ({ a: uri(k), l: { value: x }, n: { value: n } })))
+      : /p:P1411/.test(q) ? [] : /P1346/.test(q) ? [{ a: uri('Q2'), w: uri('Q50'), m: { value: '5' }, d: { value: '2020-02-09T00:00:00Z' } }] : [{ a: uri('Q1'), w: uri('Q50'), m: { value: '5' }, d: { value: '2020-02-09T00:00:00Z' } }];
+    return { ok: true, json: async () => ({ results: { bindings: rows } }) };
+  };
+  const pa = new Awards(store(), { fetch: pf, pause: 0, title: async (t, id) => t === 'movie' && id === 5 ? 'Título de aquí' : null });
+  assert.deepStrictEqual(await pa.get('person', 7), [{ k: 'oscar', won: [{ c: 'Mejor película', y: 2020, w: { t: 'Título de aquí', m: 5 } }, { c: 'Mejor director', y: 2020, w: { t: 'Título de aquí', m: 5 } }].sort((x, y) => x.c.localeCompare(y.c, 'es')), nom: [] }], 'tras un error suelto lo intenta otra vez');
+  assert.ok(qs.filter(q => /P4985/.test(q)).every(q => q.includes('"7"'))); const nq = qs.length; await pa.get('person', 7); assert.strictEqual(qs.length, nq, 'se guarda');
   console.log('awards-test: OK');
 })().catch(x => { console.error(x); process.exit(1); });

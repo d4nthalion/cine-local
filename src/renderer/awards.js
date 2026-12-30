@@ -1,4 +1,4 @@
-// Premios en la ficha: los iconos junto a la nota y, al pulsarlos, el detalle (src/main/awards.js)
+// Premios en la ficha de un título o de una persona: los iconos junto a la nota (o a los datos) y, al pulsarlos, el detalle (src/main/awards.js)
 const AW_ICON = {
   oscar: '<circle cx="12" cy="3.6" r="2.1"/><path d="M8.6 6.6h6.8l.5 3.2-2 2.4.5 6.3H9.6l.5-6.3-2-2.4z"/><path d="M8.2 19.1h7.6v1.3H8.2zM7 21h10v2H7z"/>',
   goya: '<path d="M12.300 1.500c3.600 0 6 2.300 6 5.600 0 1.300-.3 2-.1 2.900l1.200 2.100c.2.500 0 .8-.5.900l-.8.200.1 1.700c0 1.300-.8 1.900-2.100 1.800l-1.300-.1.300 2.100 3.600 1.500V22H5.300v-1.800l3.200-1.600.2-3.200C6.500 13.700 5.300 11 5.300 8.100c0-4 2.900-6.600 7-6.600z"/>',
@@ -61,6 +61,26 @@ function awardsGroup(x) {
     ${nomText ? `<p>${esc(nomText)}</p>` : ''}</div></div>`;
 }
 
+/** El título por el que se lo dieron: con enlace a su ficha y, si está en la biblioteca, con el nombre que tiene aquí */
+function awardsWork(w) {
+  if (!w) return '';
+  const type = w.m ? 'movie' : 'series', tmdb = w.m || w.s, it = tmdb && ownedOf({ type, tmdb });
+  if (!tmdb) return `<span>${esc(w.t)}</span>`;
+  return `<button class="aw-work" ${it ? `data-open="${it.id}"` : `data-title-type="${type}" data-title-id="${tmdb}"`}>${esc(it ? T(it) : w.t)}</button>`;
+}
+/** Lo de una persona: cada premio con su año y su título, y las nominaciones por categorías */
+function awardsPersonGroup(x) {
+  const what = w => [w.c || AW_FEST[x.k], w.y].filter(Boolean).join(', ');
+  const cats = new Map();
+  for (const n of x.nom) { const c = n.c || 'En la competición'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(n); }
+  const noms = [...cats].map(([c, l]) => `<div class="aw-noms"><b>${esc(c)}</b>${l.map(n => `<div class="aw-line">${n.w ? `${awardsWork(n.w)}${n.y ? `<span>, ${n.y}</span>` : ''}` : `<span>${n.y || 'Sin fecha'}</span>`}</div>`).join('')}</div>`).join('');
+  const n = AW_FEST[x.k] ? '' : awNoms(x.nom.length);
+  return `<div class="aw-group ${x.won.length ? '' : 'nom'}">${awIcon(x.k)}<div>
+    <h3>${esc(x.won.length ? awCount(x.k, x.won.length) : AW_FEST[x.k] ? AW_NAME[x.k][0] : `${AW_NAME[x.k][0]} · ${n}`)}</h3>
+    ${x.won.map(w => `<div class="aw-line">${esc(what(w))}${w.w ? ` <span>·</span> ${awardsWork(w.w)}` : ''}</div>`).join('')}
+    ${noms ? x.won.length ? `<details><summary>${esc(n ? (x.nom.length === 1 ? '1 nominación más' : `${x.nom.length} nominaciones más`) : 'En la competición')}</summary>${noms}</details>` : noms : ''}</div></div>`;
+}
+
 let awFrom = null;
 function closeAwards(focus) {
   const p = document.querySelector('#awPanel');
@@ -77,7 +97,7 @@ function openAwards(btn) {
   p.id = 'awPanel'; p.className = 'aw-panel'; p.tabIndex = -1;
   p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Premios');
   p.innerHTML = `<div class="aw-head"><h2>Premios</h2><button class="aw-close" aria-label="Cerrar">${I.close}</button></div>
-    <div class="aw-body">${[...l.filter(x => x.won.length), ...l.filter(x => !x.won.length)].map(awardsGroup).join('')}</div>`;
+    <div class="aw-body">${[...l.filter(x => x.won.length), ...l.filter(x => !x.won.length)].map(key.startsWith('person:') ? awardsPersonGroup : awardsGroup).join('')}</div>`;
   document.body.append(p);
   awFrom = btn;
   p.focus({ preventScroll: true });
@@ -88,5 +108,6 @@ document.addEventListener('click', e => {
   if (b) { e.stopPropagation(); openAwards(b); return; }
   if (e.target.closest?.('.aw-close')) { closeAwards(true); return; }
   if (!e.target.closest?.('#awPanel')) closeAwards();
+  else if (e.target.closest('.aw-work')) setTimeout(closeAwards);   // lleva a otra ficha
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && closeAwards(true)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);

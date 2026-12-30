@@ -768,6 +768,7 @@ function viewDirector(key) {
             <span>${filmsLabel(d.films.length)} en tu biblioteca</span>
             ${yearsLabel(d) ? `<i class="dot"></i><span>${yearsLabel(d)}</span>` : ''}
             ${d.films.length ? `<i class="dot"></i><span>${d.watched === d.films.length ? 'Todas vistas' : `Vistas ${d.watched} de ${d.films.length}`}</span>` : ''}
+            ${awardsSlot('person', d.id)}
           </div>
           ${life ? `<div class="credits-line" style="margin:0 0 14px">${life}</div>` : ''}
           <p class="overview dir-bio" id="dirBio">${p?.bio ? esc(p.bio) : (d.id && S.lib.hasKey && !p ? '<span class="shimmer"></span><span class="shimmer short"></span>' : '')}</p>
@@ -875,6 +876,7 @@ function viewActor(id, role = 'actor') {
             ${series.length ? `<i class="dot"></i><span>${series.length} ${series.length === 1 ? 'serie' : 'series'}</span>` : ''}
             ${yearsLabel(d) ? `<i class="dot"></i><span>${yearsLabel(d)}</span>` : ''}
             ${films.length ? `<i class="dot"></i><span>${watched === films.length ? 'Todas vistas' : `Vistas ${watched} de ${films.length}`}</span>` : ''}
+            ${awardsSlot('person', id)}
           </div>
           ${life ? `<div class="credits-line" style="margin:0 0 14px">${life}</div>` : ''}
           <p class="overview dir-bio" id="dirBio">${p?.bio ? esc(p.bio) : (S.lib.hasKey && !p ? '<span class="shimmer"></span><span class="shimmer short"></span>' : '')}</p>

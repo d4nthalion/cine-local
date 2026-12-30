@@ -73,7 +73,7 @@ Se guardan 12 meses (`CINELOCAL_LOG_MONTHS` para cambiarlo).
 
 ## Premios
 
-La ficha enseña los Óscar, Goya, Palma, León y Oso de Oro, Globos de Oro, BAFTA y Emmy de cada título. Salen de Wikidata (gratis y sin clave), a la que sólo se le mandan los números de TMDB. Se guardan en `data/awards.json` y se renuevan solos: cada tres días los títulos recientes y cada mes los demás. `CINELOCAL_AWARDS=off` evita que se pidan de golpe los de toda la biblioteca.
+La ficha enseña los Óscar, Goya, Palma, León y Oso de Oro, Globos de Oro, BAFTA y Emmy de cada título. Salen de Wikidata (gratis y sin clave), a la que sólo se le mandan los números de TMDB. Se guardan en `data/awards.json` y se renuevan solos: cada tres días los títulos recientes y cada mes los demás. `CINELOCAL_AWARDS=off` evita que se pidan de golpe los de toda la biblioteca. En la ficha de una persona salen los suyos, con el título por el que se los dieron.
 
 El perfil tiene un mapa con los países de las películas vistas. El país de cada una es el de origen en TMDB (una coproducción cuenta en todos los suyos) y se guarda en `data/countries.json`: al arrancar, el servidor pide los que falten de la biblioteca y de lo visto por cada usuario.
 

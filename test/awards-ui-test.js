@@ -19,7 +19,9 @@ put('awards.json', { 'movie:496243': { at, d: [
   { k: 'oscar', won: [w('Mejor película', 2020), w('Mejor director', 2020, 'Bong Joon-ho'), w('Mejor guion original', 2020, 'Bong Joon-ho', 'Han Jin-won'), w('Mejor película de habla no inglesa', 2020)], nom: [w('Mejor diseño de producción', 2020), w('Mejor montaje', 2020)] },
   { k: 'palma', won: [w('', 2019, 'Bong Joon-ho')], nom: [] }, { k: 'globo', won: [w('Mejor película en lengua no inglesa', 2020)], nom: [w('Mejor director', 2020), w('Mejor guion', 2020)] },
   { k: 'bafta', won: [w('Mejor película de habla no inglesa', 2020), w('Mejor guion original', 2020)], nom: [w('Mejor película', 2020), w('Mejor director', 2020)] }] },
-  'movie:2': { at, d: [{ k: 'oscar', won: [], nom: [w('Mejor sonido', 2002), w('<b>Mejor</b> montaje', 2002)] }, { k: 'leon', won: [], nom: [w('', 2001)] }] }, 'movie:3': { at, d: [] } });
+  'movie:2': { at, d: [{ k: 'oscar', won: [], nom: [w('Mejor sonido', 2002), w('<b>Mejor</b> montaje', 2002)] }, { k: 'leon', won: [], nom: [w('', 2001)] }] }, 'movie:3': { at, d: [] },
+  'person:1': { at, d: [{ k: 'oscar', won: [{ c: 'Mejor director', y: 2020, w: { t: 'Parasite', m: 496243 } }, { c: 'Honorífico', y: 2024 }], nom: [{ c: 'Mejor guion', y: 2020, w: { t: 'Fuera <b>', m: 77 } }, { c: 'Mejor guion', y: 2010, w: { t: 'Sin ficha' } }, { c: 'Mejor montaje', y: 2010 }] },
+    { k: 'palma', won: [{ c: '', y: 2019, w: { t: 'Parasite', m: 496243 } }], nom: [] }, { k: 'goya', won: [], nom: [{ c: 'Mejor dirección', y: 2021, w: { t: 'Una serie', s: 9 } }] }] } });
 app.setPath('userData', path.join(ud, 'electron'));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let failed = false;
@@ -58,6 +60,17 @@ app.whenReady().then(async () => {
     await js("document.querySelector('.aw-btn').click()"); check(await js("document.querySelector('#awPanel p').textContent.includes('<b>') && document.querySelector('#awPanel').textContent.includes('En la competición, 2001')"), 'texto sin interpretar');
     await snap('premios-nominada');
     await open('Sin premios'); await wait(700); check(await js("S.route.name === 'detail' && !document.querySelector('.aw-btn') && document.querySelector('.aw-slot').innerHTML === ''"), 'sin premios, como antes');
+    // en la ficha de una persona
+    await js("go('director', { id: 'p1' })");
+    check(await until("document.querySelectorAll('.dir-info .aw-it').length === 3") && await js("[...document.querySelectorAll('.aw-it')].map(x => x.textContent).join() === '2,,' && document.querySelectorAll('.aw-it.nom').length === 1"), 'persona: sus iconos');
+    await snap('premios-persona'); await js("document.querySelector('.aw-btn').click()");
+    const txt = await js("document.querySelector('#awPanel').innerText.replace(/\\s+/g, ' ')");
+    check(/2 Óscar Honorífico, 2024 Mejor director, 2020 · Parásitos 3 nominaciones más Palma de Oro Festival de Cannes, 2019 · Parásitos/.test(txt.replace('Mejor director, 2020 · Parásitos Honorífico, 2024', 'Honorífico, 2024 Mejor director, 2020 · Parásitos')) && /Goya · 1 nominación Mejor dirección Una serie, 2021/.test(txt), 'persona, detalle: ' + txt);
+    await js("document.querySelector('#awPanel summary').click()"); await snap('premios-persona-detalle');
+    check(await js("!!document.querySelector('#awPanel details[open]') && [...document.querySelectorAll('#awPanel .aw-noms')].some(x => x.textContent.includes('Fuera <b>, 2020Sin ficha, 2010'))"), 'las nominaciones se despliegan');
+    await js("document.querySelector('#awPanel .aw-work[data-open]').click()"); await wait(400);
+    check(await js("S.route.name === 'detail' && !document.querySelector('#awPanel')"), 'el título abre su ficha');
+    await js("go('actor', { id: 1, who: 'Bong Joon-ho' })"); check(await until("document.querySelectorAll('.dir-info .aw-it').length === 3"), 'también como actor');
     check((await fetch(U + '/api/awards/otra/1')).status === 400, 'tipo no válido');
   } catch (e) { console.log('ERROR', e.message); failed = true; }
   srv.kill(); app.exit(failed ? 1 : 0);

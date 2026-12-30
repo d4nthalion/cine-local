@@ -1370,4 +1370,10 @@ body.login-mode .topbar, body.login-mode #view, body.login-mode #metaStatus { di
 .aw-line { font-size: 14px; line-height: 1.55; color: #d9d9e3; }
 .aw-line span { color: #8b8b9d; }
 .aw-group p { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: #8b8b9d; }
+.aw-work { padding: 0; border: 0; background: none; font: inherit; color: #d9d9e3; text-align: left; text-decoration: underline; text-decoration-color: rgba(255,255,255,.25); text-underline-offset: 3px; cursor: pointer; }
+.aw-work:hover, .aw-work:focus-visible { color: #fff; text-decoration-color: currentColor; }
+.aw-group summary { margin-top: 6px; font-size: 13px; color: #a3a3b5; cursor: pointer; }
+.aw-group summary:hover { color: #fff; }
+.aw-noms { margin-top: 8px; }
+.aw-noms b { font-size: 13px; font-weight: 600; color: #a3a3b5; }
 @media (max-width: 700px) { .aw-panel { right: 16px; left: 16px; width: auto; } }
