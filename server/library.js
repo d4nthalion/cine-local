@@ -16,6 +16,7 @@ const { store } = require('./store');
 const { WatchHistory } = require('./history');
 const { Calendar } = require('./calendar');
 const { Awards } = require('../src/main/awards');
+const { Galas, AWARDS: GALAS } = require('../src/main/galas');
 const { Discover } = require('./discover');
 
 const DEFAULT_SETTINGS = {
@@ -152,6 +153,7 @@ class Library extends EventEmitter {
       const d = await api.get(`/${type === 'series' ? 'tv' : 'movie'}/${id}`, { language: api.language });
       return d.title || d.name || null;
     } });
+    this.galas = new Galas(store(dataDir, 'galas.json', {}), { fetch, api: () => this.tmdb() });
     // título y carátula, en cada idioma, de lo que está en listas o colecciones sin estar en la biblioteca (localEntry):
     // { [idioma]: { 'movie:603': { title, poster, overview, at } } }
     this.entryLang = store(dataDir, 'entry-lang.json', {});
@@ -1611,6 +1613,14 @@ class Library extends EventEmitter {
       } catch {}
     }));
     return out;
+  }
+
+  /** Una gala de premios (src/main/galas.js): la del año pedido o, sin él, la última que tenga algo */
+  async gala(award, year) {
+    if (!GALAS[award] || (year && !/^\d{4}(-2)?$/.test(year))) throw Object.assign(new Error('Gala no válida'), { status: 400 });
+    const d = await this.galas.view(award, year || null);
+    if (!d) throw Object.assign(new Error('No se han podido pedir los datos de esta gala. Prueba dentro de un minuto.'), { status: 502 });
+    return d;
   }
 
   /** Los premios de un título o de una persona (src/main/awards.js), estén o no en la biblioteca */

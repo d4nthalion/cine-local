@@ -47,16 +47,19 @@ function awardsButton(key) {
 const awLower = s => s.replace(/^Mejor(es)? /, '').replace(/^director$/, 'dirección');
 const awJoin = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l[0] || '';
 
+/** El año de un premio: si tiene página, con enlace a su gala */
+const awYear = (k, y) => GALA_NAMES[k] ? `<button class="aw-work" data-gala="${k}:${y}" title="Ver la gala de ${y}">${y}</button>` : esc(y);
+
 function awardsGroup(x) {
   const years = [...new Set(x.won.map(w => w.y).filter(Boolean))], many = years.length > 1;
-  const one = years.length === 1 ? `, ${years[0]}` : '';
-  const line = w => `<div class="aw-line">${esc(w.c || AW_FEST[x.k] || '')}${many && w.y ? `<span>, ${w.y}</span>` : ''}${w.p?.length && !AW_FEST[x.k] ? ` <span>· ${esc(awJoin(w.p))}</span>` : ''}</div>`;
+  const one = years.length === 1 ? years[0] : null;
+  const line = w => `<div class="aw-line">${esc(w.c || AW_FEST[x.k] || '')}${many && w.y ? `<span>, </span>${awYear(x.k, w.y)}` : ''}${w.p?.length && !AW_FEST[x.k] ? ` <span>· ${esc(awJoin(w.p))}</span>` : ''}</div>`;
   // en las series, la misma categoría de varios años va en una línea
   const noms = [...new Set(x.nom.map(n => awLower(n.c)))];
   const nomText = AW_FEST[x.k] ? (x.won.length ? '' : `En la competición${x.nom[0]?.y ? `, ${x.nom[0].y}` : ''}`)
     : noms.length ? `${x.won.length ? 'También nominada' : 'Nominada'}: ${awJoin(noms)}` : '';
   return `<div class="aw-group ${x.won.length ? '' : 'nom'}">${awIcon(x.k)}<div>
-    <h3>${esc(x.won.length ? awCount(x.k, x.won.length) + one : AW_FEST[x.k] ? AW_NAME[x.k][0] : `${AW_NAME[x.k][0]} · ${awNoms(x.nom.length)}`)}</h3>
+    <h3>${esc(x.won.length ? awCount(x.k, x.won.length) : AW_FEST[x.k] ? AW_NAME[x.k][0] : `${AW_NAME[x.k][0]} · ${awNoms(x.nom.length)}`)}${one ? `, ${awYear(x.k, one)}` : ''}</h3>
     ${x.won.map(line).join('')}
     ${nomText ? `<p>${esc(nomText)}</p>` : ''}</div></div>`;
 }
@@ -70,14 +73,14 @@ function awardsWork(w) {
 }
 /** Lo de una persona: cada premio con su año y su título, y las nominaciones por categorías */
 function awardsPersonGroup(x) {
-  const what = w => [w.c || AW_FEST[x.k], w.y].filter(Boolean).join(', ');
+  const what = w => `${esc(w.c || AW_FEST[x.k] || '')}${w.y ? `${w.c || AW_FEST[x.k] ? ', ' : ''}${awYear(x.k, w.y)}` : ''}`;
   const cats = new Map();
   for (const n of x.nom) { const c = n.c || 'En la competición'; if (!cats.has(c)) cats.set(c, []); cats.get(c).push(n); }
   const noms = [...cats].map(([c, l]) => `<div class="aw-noms"><b>${esc(c)}</b>${l.map(n => `<div class="aw-line">${n.w ? `${awardsWork(n.w)}${n.y ? `<span>, ${n.y}</span>` : ''}` : `<span>${n.y || 'Sin fecha'}</span>`}</div>`).join('')}</div>`).join('');
   const n = AW_FEST[x.k] ? '' : awNoms(x.nom.length);
   return `<div class="aw-group ${x.won.length ? '' : 'nom'}">${awIcon(x.k)}<div>
     <h3>${esc(x.won.length ? awCount(x.k, x.won.length) : AW_FEST[x.k] ? AW_NAME[x.k][0] : `${AW_NAME[x.k][0]} · ${n}`)}</h3>
-    ${x.won.map(w => `<div class="aw-line">${esc(what(w))}${w.w ? ` <span>·</span> ${awardsWork(w.w)}` : ''}</div>`).join('')}
+    ${x.won.map(w => `<div class="aw-line">${what(w)}${w.w ? ` <span>·</span> ${awardsWork(w.w)}` : ''}</div>`).join('')}
     ${noms ? x.won.length ? `<details><summary>${esc(n ? (x.nom.length === 1 ? '1 nominación más' : `${x.nom.length} nominaciones más`) : 'En la competición')}</summary>${noms}</details>` : noms : ''}</div></div>`;
 }
 

@@ -176,6 +176,8 @@ function indexHtml() {
     .replace('<link rel="stylesheet" href="ratings.css">', '<link rel="stylesheet" href="/ratings.css">')
     .replace('<script src="ratings.js"></script>', '<script src="/ratings.js"></script>')
     .replace('<script src="awards.js"></script>', '<script src="/awards.js"></script>')
+    .replace('<link rel="stylesheet" href="galas.css">', '<link rel="stylesheet" href="/galas.css">')
+    .replace('<script src="galas.js"></script>', '<script src="/galas.js"></script>')
     .replace('<script src="app.js"></script>', '<script src="/web/api.js"></script><script src="/web/player.js"></script><script src="/app.js"></script>');
 }
 
@@ -462,6 +464,11 @@ route('GET', '/api/person/:id', async (req, res, { p, user }) => json(res, 200, 
 // premios de un título o de una persona (src/main/awards.js)
 route('GET', '/api/awards/:type/:id', async (req, res, { p, q }) => {
   try { json(res, 200, await library.awardsOf(p.type, p.id, q.get('year'))); }
+  catch (e) { throw e.status ? httpError(e.status, e.message) : e; }
+});
+// una gala de premios: categorías, nominados y ganadores (src/main/galas.js)
+route('GET', '/api/galas/:award', async (req, res, { p, q }) => {
+  try { json(res, 200, await library.gala(p.award, q.get('year'))); }
   catch (e) { throw e.status ? httpError(e.status, e.message) : e; }
 });
 // calendario de estrenos de un mes (pestaña «Estrenos» de Películas y de Series)
@@ -1121,6 +1128,11 @@ server.listen(PORT, HOST, () => {
   if (process.env.CINELOCAL_AWARDS !== 'off') {
     const warm = async () => { const ok = await library.warmAwards(); setTimeout(warm, ok === false ? 15 * 60e3 : 6 * 3600e3).unref(); };
     setTimeout(warm, 90e3).unref();
+    // las galas de esta temporada, al día; y las de otros años, una cada pocos minutos hasta tenerlas todas
+    const galas = () => library.galas.warm().catch(e => console.error('Galas:', e.message)).finally(() => setTimeout(galas, 3600e3).unref());
+    setTimeout(galas, 60e3).unref();
+    const fill = async () => { const more = await library.galas.fill().catch(() => true); setTimeout(fill, more ? 3 * 60e3 : 24 * 3600e3).unref(); };
+    setTimeout(fill, 5 * 60e3).unref();
   }
   // de qué país es cada película, para el mapa del perfil
   const places = async () => { const ok = await profiles.warmCountries().catch(() => false); setTimeout(places, ok ? 6 * 3600e3 : 15 * 60e3).unref(); };
@@ -1129,7 +1141,7 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.awards.store, profiles.countries.store, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.awards.store, library.galas.store, profiles.countries.store, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   library.history.closeIdle(true);
   wrapped.store.flushSync();

@@ -4401,6 +4401,7 @@ function render(keepScroll = false) {
     case 'announce': html = viewAnnounce(); break;
     case 'backups': html = viewBackups(); break;
     case 'wrapped': html = viewWrappedAdmin(); break;
+    case 'awards': html = viewGala(); break;
     case 'profile': html = viewProfile(); break;
     case 'profile-goals': html = viewProfileGoals(); break;
     case 'profile-ranking': html = viewProfileRanking(); break;
@@ -4441,6 +4442,7 @@ function render(keepScroll = false) {
   if (r.name === 'wrapped' && !keepScroll) loadWrappedAdmin();
   if (['profile', 'profile-goals', 'profile-achievements'].includes(r.name) && !keepScroll) loadProfile(profileName());
   if (r.name === 'profile-ranking' && !keepScroll) loadRanking(profileName());
+  if (r.name === 'awards' && !keepScroll) loadGala();
   if (r.name === 'profile-map' && !keepScroll) loadMap(profileName());
   if (r.name === 'home' && !keepScroll && typeof profileOn === 'function' && profileOn()) loadProfile(myName());
   if (r.name === 'user' && S.userEdit?.name !== r.id) loadUser(r.id);
@@ -4508,6 +4510,7 @@ function pathFor(r) {
     case 'sagas': return '/colecciones/sagas';
     case 'collection-edit': return '/colecciones/editar';
     case 'collection': { const c = collById(r.id); return `/colecciones/${e(r.id)}${c?.name ? '/' + slug(c.name) : ''}`; }
+    case 'awards': return `/premios${r.id ? '/' + galaSlug(r.id) + (r.y ? '/' + r.y : '') : ''}${r.v === 'films' ? '?ver=peliculas' : ''}`;
     case 'settings': return '/ajustes';
     case 'downloads': return '/descargas';
     case 'requests': return '/peticiones';
@@ -4545,6 +4548,7 @@ function routeFromPath(pathname, search) {
   if ((a === 'reparto' || a === 'guionistas') && /^\d+$/.test(b || '')) return { name: a === 'reparto' ? 'actor' : 'writer', id: +b };
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
+  if (a === 'premios') return { name: 'awards', ...galaFromPath(b, c), ...(new URLSearchParams(search).get('ver') === 'peliculas' && { v: 'films' }) };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
   if (a === 'perfil' && b === 'objetivo') return c && c !== 'nuevo' ? { name: 'goal-edit', id: c } : { name: 'goal-edit' };
   const sub = { objetivos: 'profile-goals', ranking: 'profile-ranking', logros: 'profile-achievements', mapa: 'profile-map' }, pais = new URLSearchParams(search).get('pais'), at = b === 'mapa' || c === 'mapa' ? { c: /^[A-Z]{2}$/.test(pais || '') ? pais : null } : {};
@@ -4561,6 +4565,7 @@ function pageTitle(r) {
   const lst = r.name === 'list' && r.id && (r.id === 'lb' ? { name: 'Watchlist de Letterboxd' } : allLists().find(x => x.id === r.id));
   const name = it ? T(it) : lst ? lst.name : d ? d.name : c ? c.name : r.name === 'actor' || r.name === 'writer' ? S.people[r.id]?.name || r.who : r.name === 'title' ? S.titles[`${r.type}:${r.id}`]?.data?.title
     : r.name === 'profile' ? (PF.cache[profileName()]?.data?.name || 'Perfil') : r.name === 'profile-goals' ? 'Objetivos' : r.name === 'profile-ranking' ? 'Ranking' : r.name === 'profile-achievements' ? 'Logros' : r.name === 'profile-map' ? 'Mapa del cine' : r.name === 'goal-edit' ? (r.id ? 'Editar objetivo' : 'Nuevo objetivo')
+    : r.name === 'awards' ? galaTitle(r)
     : r.name === 'search' ? `Buscar «${r.q}»` : r.name === 'year' ? `${r.type === 'series' ? 'Series' : 'Películas'} de ${r.year}`
     : { movies: 'Películas', series: 'Series', directors: 'Directores', 'movie-releases': 'Estrenos de cine', 'series-releases': 'Estrenos de series', list: 'Listas', watchlist: 'Watchlist', collections: 'Colecciones', sagas: 'Sagas', 'collection-edit': 'Editar colección', 'list-edit': 'Editar lista', settings: 'Ajustes', downloads: 'Descargas', requests: 'Peticiones', access: 'Registro', users: 'Usuarios', user: r.id, announce: 'Anuncios', backups: 'Copias de seguridad', wrapped: 'Wrapped' }[r.name];
   return name ? `${name} · CineLocal` : 'CineLocal';

@@ -110,6 +110,7 @@
     getTitleEs: q => get('/api/title-es/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),
     getTitle: q => get('/api/title/' + (q.type === 'series' ? 'series' : 'movie') + '/' + encodeURIComponent(q.id)),
     discoverYear: q => get('/api/discover/' + (q.kind === 'series' ? 'series' : 'movies') + '/' + (+q.year)),
+    getGala: q => get(`/api/galas/${q.award}${q.year ? '?year=' + q.year : ''}`),
     getAwards: q => get(`/api/awards/${q.type}/${q.id}${q.year ? '?year=' + q.year : ''}`),
     getCalendar: q => get('/api/calendar/' + (q.kind === 'series' ? 'series' : 'movies') + '/' + encodeURIComponent(q.month)),
     identify: q => post('/api/meta/identify', q),

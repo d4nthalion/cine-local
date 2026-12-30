@@ -59,7 +59,7 @@ class LocalServer extends EventEmitter {
 
   flush(lib = this.library) {
     if (!lib) return;
-    for (const s of [lib.settings, lib.library, lib.metadata, lib.people, lib.awards.store, lib.custom, lib.entryLang]) s.flushSync();
+    for (const s of [lib.settings, lib.library, lib.metadata, lib.people, lib.awards.store, lib.galas.store, lib.custom, lib.entryLang]) s.flushSync();
     for (const u of lib.users.values()) u.flushSync();
   }
 
@@ -112,6 +112,7 @@ class LocalServer extends EventEmitter {
     route('POST', '/api/faces', ({ b }) => lib().faces(b?.people, USER));
     route('GET', '/api/person/:id', ({ p }) => lib().person(+p.id, USER));
     route('GET', '/api/awards/:type/:id', ({ p, q }) => lib().awardsOf(p.type, p.id, q.get('year')));
+    route('GET', '/api/galas/:award', ({ p, q }) => lib().gala(p.award, q.get('year')));
     route('GET', '/api/calendar/:kind/:month', ({ p }) => lib().calendar(p.kind, p.month, USER));
     route('GET', '/api/discover/:kind/:year', ({ p }) => lib().discoverYear(p.kind, +p.year, USER));
     route('GET', '/api/title/:type/:id', ({ p }) => lib().title(p.type === 'series' ? 'series' : 'movie', +p.id, USER));
