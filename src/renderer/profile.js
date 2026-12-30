@@ -4,7 +4,7 @@
 // Los datos los da el servidor (server/profile.js). Usa lo de app.js (S, esc, modal…), que se carga después: aquí sólo
 // se llama a ello cuando ya está todo cargado.
 
-const PF = { cache: {}, rank: {}, people: null, names: {}, drag: null };
+const PF = { cache: {}, rank: {}, map: {}, people: null, names: {}, drag: null };
 /** El nombre visible de un usuario (el que eligió en su perfil) */
 const whoName = u => PF.names?.[String(u || '').toLowerCase()] || u;
 const PF_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -15,7 +15,7 @@ const myName = () => String(S.me?.user || '').toLowerCase();
 /** El perfil que se ve: el de la dirección o el propio */
 const profileName = () => String((onProfile() && S.route.id) || myName()).toLowerCase();
 /** El perfil o una de sus páginas (objetivos, ranking) */
-const onProfile = () => ['profile', 'profile-goals', 'profile-ranking', 'profile-achievements'].includes(S.route.name);
+const onProfile = () => ['profile', 'profile-goals', 'profile-ranking', 'profile-achievements', 'profile-map'].includes(S.route.name);
 
 /** Las iniciales, en un SVG: el texto normal se redondea a píxeles enteros y, según el tamaño, queda alto o bajo */
 function pfInitials(t) {
@@ -163,6 +163,7 @@ function viewProfile() {
     ${rankingSection(p)}
     ${showcaseSection(p)}
     ${yearSection(p)}
+    ${mapSection(p)}
     ${achievementsSection(p)}
     ${wrappedSection(p)}
   </div>`;
@@ -974,4 +975,105 @@ document.addEventListener('drop', ev => {
   const { key } = rkDrag;
   rkDrag = null;
   setRank(key, s.dataset.rk);
+});
+
+// ---------- mapa del cine: los países de las películas vistas (server/profile.js; el dibujo, en world.js) ----------
+const MAP_STEPS = [1, 3, 10, 25, 60];
+const MAP_LEGEND = ['1–2', '3–9', '10–24', '25–59', '60 o más'];
+const mapLevel = n => MAP_STEPS.filter(x => n >= x).length;
+const MAP_NAMES = { HK: 'Hong Kong', MO: 'Macao', PS: 'Palestina', XK: 'Kosovo', CZ: 'Chequia', CD: 'R. D. del Congo', CG: 'Congo' };
+const regionNames = new Intl.DisplayNames(['es'], { type: 'region' });
+const countryName = c => { try { return MAP_NAMES[c] || regionNames.of(c) || c; } catch { return c; } };
+const filmsN = n => `${n} ${n === 1 ? 'película' : 'películas'}`;
+
+/** El mapamundi con cada país más claro cuantas más películas; los que no se ven a esta escala, un punto */
+function mapSvg(countries, on = null) {
+  const n = Object.fromEntries(countries.map(x => [x.c, x.n]));
+  const attrs = c => `class="pf-land l${mapLevel(n[c] || 0)}${c === on ? ' on' : ''}" ${n[c] || c === on ? `data-country="${c}" tabindex="0" role="button" aria-label="${esc(countryName(c))}: ${filmsN(n[c] || 0)}"` : ''}`;
+  const tip = c => n[c] || c === on ? `<title>${esc(countryName(c))}: ${filmsN(n[c] || 0)}</title>` : '';
+  // el elegido, el último: así su borde queda por encima de los vecinos
+  const land = Object.keys(WORLD.land).sort((a, b) => (a === on) - (b === on));
+  return `<svg class="pf-map" viewBox="0 0 ${WORLD.w} ${WORLD.h}" role="group" aria-label="Mapa del mundo con los países de las películas vistas"><path class="pf-land l0" d="${WORLD.rest}"/>${
+    land.map(c => `<path d="${WORLD.land[c]}" ${attrs(c)}>${tip(c)}</path>`).join('')}${
+    Object.entries(WORLD.dots).filter(([c]) => n[c] || c === on).map(([c, [x, y]]) => `<circle cx="${x}" cy="${y}" r="4.5" ${attrs(c)}>${tip(c)}</circle>`).join('')}</svg>`;
+}
+const mapLegend = () => `<div class="pf-map-leg">${MAP_LEGEND.map((t, i) => `<span><i class="l${i + 1}"></i>${t}</span>`).join('')}<span>películas</span></div>`;
+const mapPending = m => m.pending ? `<p class="req-intro pf-map-wait">Aún no se sabe de qué país ${m.pending === 1 ? 'es 1 película' : `son ${m.pending} películas`}: se está mirando.</p>` : '';
+
+/** En el perfil: el mapa, cuántos países y de los que más ha visto */
+function mapSection(p) {
+  const m = p.map, l = m?.countries || [];
+  if (!l.length && !m?.pending) return '';
+  const max = Math.sqrt(l[0]?.n || 1);
+  return `<section class="pf-sec pf-map-sec"><div class="pf-sec-h"><h2 class="section-title">${p.mine ? 'Tu' : 'Su'} mapa del cine</h2><button class="link-btn" data-pf="sub" data-sub="profile-map">Ver más ›</button></div>
+    <div class="pf-map-grid"><div>${mapSvg(l)}${mapLegend()}${mapPending(m)}</div>
+      <div class="pf-map-top"><p><b>${l.length}</b> ${l.length === 1 ? 'país' : 'países'}</p>
+        ${l.slice(0, 8).map(x => `<button data-country="${x.c}"><span>${esc(countryName(x.c))}</span><span class="pf-map-bar"><i class="l${mapLevel(x.n)}" style="width:${Math.max(3, Math.round(Math.sqrt(x.n) / max * 100))}%"></i></span><b>${x.n}</b></button>`).join('')}
+        ${l.length > 8 ? `<small>y ${l.length === 9 ? 'otro país' : `otros ${l.length - 8} países`}</small>` : ''}</div></div></section>`;
+}
+
+let mapTimer = null;
+async function loadMap(name) {
+  const had = PF.map[name];
+  try { PF.map[name] = { data: await window.api.profile.map(name), all: had?.all }; }
+  catch (e) { PF.map[name] = had?.data ? had : { error: errText(e) }; }
+  if (S.route.name !== 'profile-map' || profileName() !== name) return;
+  if (JSON.stringify(PF.map[name].data) !== JSON.stringify(had?.data) || PF.map[name].error) render(true);
+  // mientras el servidor sigue preguntando de dónde es cada una, el mapa se va llenando
+  clearTimeout(mapTimer);
+  if (PF.map[name].data?.pending) mapTimer = setTimeout(() => { if (S.route.name === 'profile-map' && profileName() === name) loadMap(name); }, 8000);
+}
+
+function mapFilm(f) {
+  const it = f.item || ownedOf({ type: 'movie', tmdb: f.tmdb }), title = it ? T(it) : f.title, poster = (it && posterOf(it)) || f.poster;
+  return `<div class="pf-gcell" ${it ? `data-open="${it.id}"` : `data-title-type="movie" data-title-id="${f.tmdb}"`} tabindex="0" title="${esc(title)}">
+    <div class="art">${poster ? `<img loading="lazy" src="${esc(imgSrc(poster))}" alt="${esc(title)}">` : placeholder({ title, year: f.year, type: 'movie' })}</div></div>`;
+}
+
+/** /perfil/mapa: el mapa, las películas del país elegido y, en el propio, lo que hay en la biblioteca de cada país */
+function viewProfileMap() {
+  if (!profileOn()) return profileWait();
+  const m = PF.map[profileName()], d = m?.data;
+  if (!d) return m?.error ? `<div class="page"><div class="empty"><h2>${esc(m.error)}</h2></div></div>` : '<div class="page"><div class="loading"><div class="spinner"></div></div></div>';
+  const l = d.countries, count = Object.fromEntries(l.map(x => [x.c, x.n]));
+  const seen = new Set(d.films.map(f => f.tmdb)), left = {};
+  if (d.library) for (const it of S.lib.items) {
+    const id = it.type === 'movie' && it.meta?.tmdbId;
+    if (id && !seen.has(id) && ![it, ...(it.versions || [])].some(v => prog(v.path)?.watched)) for (const c of d.library[id] || []) (left[c] ||= []).push({ item: it, tmdb: id });
+  }
+  const fresh = Object.keys(left).filter(c => !count[c]).sort((a, b) => left[b].length - left[a].length);
+  const on = S.route.c && (count[S.route.c] || left[S.route.c]) ? S.route.c : l[0]?.c || fresh[0] || null;
+  if (!on) return `<div class="page">${subHead(d, 'Mapa del cine')}${mapPending(d) || '<p class="req-intro">Cuando haya películas vistas, saldrán aquí sus países.</p>'}</div>`;
+  const films = d.films.filter(f => f.c.includes(on)), un = left[on] || [], all = m.all === on;
+  const chip = (c, n, cls = '') => `<button class="pf-map-chip ${cls} ${c === on ? 'on' : ''}" data-country="${c}" aria-pressed="${c === on}">${esc(countryName(c))}<b>${n}</b></button>`;
+  return `<div class="page pf-map-page">${subHead(d, `Mapa del cine<span class="count">${l.length} ${l.length === 1 ? 'país' : 'países'}</span>`)}
+    <div class="pf-map-grid"><div>${mapSvg(l, on)}${mapLegend()}${mapPending(d)}
+        <div class="pf-map-chips">${l.map(x => chip(x.c, x.n)).join('')}</div>
+        ${fresh.length ? `<h2 class="section-title">Por descubrir</h2><p class="req-intro">Países de los que aún no has visto nada y hay películas en tu biblioteca.</p><div class="pf-map-chips">${fresh.map(c => chip(c, left[c].length, 'new')).join('')}</div>` : ''}</div>
+      <aside class="pf-map-side"><header><h2>${esc(countryName(on))}</h2><span>${films.length === 1 ? '1 vista' : `${films.length} vistas`}</span></header>
+        ${films.length ? `<div class="pf-map-films">${(all ? films : films.slice(0, 6)).map(mapFilm).join('')}</div>${films.length > 6 ? `<button class="link-btn pf-map-more" data-country-all="${on}">${all ? 'Ver menos' : `Ver las ${films.length}`}</button>` : ''}` : ''}
+        ${un.length ? `<h3>En tu biblioteca y sin ver <span class="count">${un.length}</span></h3><div class="pf-map-films">${(films.length && !all ? un.slice(0, 6) : un).map(mapFilm).join('')}</div>` : ''}</aside></div></div>`;
+}
+
+function pickCountry(c) {
+  if (S.route.name !== 'profile-map') { go('profile-map', { ...(profileName() === myName() ? {} : { id: profileName() }), c }); return; }
+  S.route.c = c;
+  if (PF.map[profileName()]) PF.map[profileName()].all = null;
+  if (WEB) replaceRoute();
+  render(true);
+  const side = $('.pf-map-side');
+  if (side && getComputedStyle(side).position === 'static') side.scrollIntoView({ behavior: 'smooth', block: 'start' });   // en el móvil queda debajo
+}
+document.addEventListener('click', e => {
+  if (!onProfile()) return;
+  const b = e.target.closest?.('[data-country], [data-country-all]');
+  if (!b) return;
+  if (b.dataset.country) return pickCountry(b.dataset.country);
+  const m = PF.map[profileName()];
+  m.all = m.all === b.dataset.countryAll ? null : b.dataset.countryAll;
+  render(true);
+});
+document.addEventListener('keydown', e => {
+  const b = (e.key === 'Enter' || e.key === ' ') && onProfile() && e.target.closest?.('.pf-map [data-country]');
+  if (b) { e.preventDefault(); pickCountry(b.dataset.country); }
 });

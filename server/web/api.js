@@ -133,6 +133,7 @@
       people: () => get('/api/profiles'),
       get: name => get('/api/profile/' + encodeURIComponent(name)),
       ranking: name => get(`/api/profile/${encodeURIComponent(name)}/ranking`),
+      map: name => get(`/api/profile/${encodeURIComponent(name)}/map`),
       set: q => post('/api/profile', q),
       image: q => post('/api/profile/image', q),
       goal: q => post('/api/profile/goal', q)

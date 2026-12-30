@@ -75,6 +75,8 @@ Se guardan 12 meses (`CINELOCAL_LOG_MONTHS` para cambiarlo).
 
 La ficha enseña los Óscar, Goya, Palma, León y Oso de Oro, Globos de Oro, BAFTA y Emmy de cada título. Salen de Wikidata (gratis y sin clave), a la que sólo se le mandan los números de TMDB. Se guardan en `data/awards.json` y se renuevan solos: cada tres días los títulos recientes y cada mes los demás. `CINELOCAL_AWARDS=off` evita que se pidan de golpe los de toda la biblioteca.
 
+El perfil tiene un mapa con los países de las películas vistas. El país de cada una es el de origen en TMDB (una coproducción cuenta en todos los suyos) y se guarda en `data/countries.json`: al arrancar, el servidor pide los que falten de la biblioteca y de lo visto por cada usuario.
+
 ## Copias de seguridad
 
 Cada día, a partir de las 5, el servidor guarda en un `.tar.gz` las listas, notas, perfiles e historial de todos, las peticiones y los ajustes. No van los vídeos, las sesiones abiertas, las claves de Firebase ni lo que se puede volver a descargar.

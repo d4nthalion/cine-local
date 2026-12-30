@@ -836,6 +836,7 @@ ipcMain.handle('lists:image', async (_e, q) => {
 ipcMain.handle('profile:people', () => api().get('/api/profiles'));
 ipcMain.handle('profile:get', (_e, name) => api().get('/api/profile/' + encodeURIComponent(name)));
 ipcMain.handle('profile:ranking', (_e, name) => api().get(`/api/profile/${encodeURIComponent(name)}/ranking`));
+ipcMain.handle('profile:map', (_e, name) => api().get(`/api/profile/${encodeURIComponent(name)}/map`));
 ipcMain.handle('profile:set', (_e, q) => api().post('/api/profile', q));
 ipcMain.handle('profile:image', (_e, q) => api().post('/api/profile/image', q));
 ipcMain.handle('profile:goal', (_e, q) => api().post('/api/profile/goal', q));

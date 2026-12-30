@@ -171,6 +171,7 @@ function indexHtml() {
     .replace('<link rel="stylesheet" href="wrapped.css">', '<link rel="stylesheet" href="/wrapped.css">')
     .replace('<script src="wrapped.js"></script>', '<script src="/wrapped.js"></script>')
     .replace('<link rel="stylesheet" href="profile.css">', '<link rel="stylesheet" href="/profile.css">')
+    .replace('<script src="world.js"></script>', '<script src="/world.js"></script>')
     .replace('<script src="profile.js"></script>', '<script src="/profile.js"></script>')
     .replace('<link rel="stylesheet" href="ratings.css">', '<link rel="stylesheet" href="/ratings.css">')
     .replace('<script src="ratings.js"></script>', '<script src="/ratings.js"></script>')
@@ -600,6 +601,10 @@ route('GET', '/api/profile/:name/ranking', async (req, res, { p, user }) => {
   try { v = profiles.fullRanking(user, p.name); }
   catch (e) { throw httpError(e.status || 400, e.message); }
   json(res, 200, await profiles.localize(user, v).catch(() => v));
+});
+route('GET', '/api/profile/:name/map', (req, res, { p, user }) => {
+  try { json(res, 200, profiles.fullMap(user, p.name)); }
+  catch (e) { throw httpError(e.status || 400, e.message); }
 });
 route('POST', '/api/profile', async (req, res, { user }) => {
   const b = await readBody(req, 256 * 1024);
@@ -1117,11 +1122,14 @@ server.listen(PORT, HOST, () => {
     const warm = async () => { const ok = await library.warmAwards(); setTimeout(warm, ok === false ? 15 * 60e3 : 6 * 3600e3).unref(); };
     setTimeout(warm, 90e3).unref();
   }
+  // de qué país es cada película, para el mapa del perfil
+  const places = async () => { const ok = await profiles.warmCountries().catch(() => false); setTimeout(places, ok ? 6 * 3600e3 : 15 * 60e3).unref(); };
+  setTimeout(places, 30e3).unref();
 });
 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   access.closeIdle(true);
-  for (const s of [library.settings, library.library, library.metadata, library.people, library.awards.store, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
+  for (const s of [library.settings, library.library, library.metadata, library.people, library.awards.store, profiles.countries.store, library.custom, library.entryLang, library.collections, library.rules, library.announcements, auth.store, requests.store, amule.store]) s.flushSync();
   for (const u of library.users.values()) u.flushSync();
   library.history.closeIdle(true);
   wrapped.store.flushSync();

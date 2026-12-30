@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { store } = require('./store');
+const { Countries } = require('./countries');
 const { compute, parts, dayStart, BULK_SIZE, BULK_GAP, playedEnough } = require('./wrapped');
 
 const DAY = 864e5;
@@ -48,6 +49,7 @@ class Profiles {
     this.library = library;
     this.lb = lb;
     this.data = store(dataDir, 'profiles.json', { users: {} });
+    this.countries = new Countries(store(dataDir, 'countries.json', {}), () => library.tmdb('es-ES'));
     this.titles = store(dataDir, 'profile-titles.json', {});   // { <idioma>: { 'movie:603': 'Matrix' } }
   }
 
@@ -151,7 +153,8 @@ class Profiles {
       ...this.goalsView(name, lb, now),
       ...this.extras(viewer, name, lb, now),
       ranking: this.shownRanking(name, lb), rankPicked: !!p.rankPicks?.length,
-      showcase: this.showcase(name, p)
+      showcase: this.showcase(name, p),
+      map: this.mapSummary(this.seenFilms(name, lb))
     };
   }
 
@@ -316,6 +319,49 @@ class Profiles {
     if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
     const mine = name === String(viewer).toLowerCase(), all = this.ranking(name, this.lbFilms(name), Infinity);
     return { ...this.card(name), mine, rankPicked: !!this.raw(name).rankPicks?.length, ranking: this.shownRanking(name, null, all), ...(mine && { all: all.slice(0, n) }) };
+  }
+
+  // ---------- mapa del cine: de qué países son las películas que ha visto (las mismas que «películas en total») ----------
+  /** Cada película vista (CineLocal y Letterboxd), una vez, la última primero; sin las que no se sabe cuáles son en TMDB */
+  seenFilms(userName, lb) {
+    const out = new Map();
+    const add = (tmdb, at, e) => { const o = out.get(tmdb); if (!o) out.set(tmdb, { tmdb, type: 'movie', title: e.title, year: e.year || null, poster: e.poster || null, at }); else if (at > o.at) o.at = at; };
+    for (const f of this.finishes(this.library.history.read(userName))) { const m = /^movie:(\d+)$/.exec(f.key || ''); if (m) add(+m[1], f.at, f); }
+    for (const f of lb) if (f.watched && f.tmdbId) add(+f.tmdbId, isDay(f.date) ? dayStart(f.date) : 0, { title: f.localTitle || f.title, year: f.year, poster: f.poster });
+    return [...out.values()].sort((a, b) => b.at - a.at);
+  }
+
+  /** Cuántas de cada país (una coproducción cuenta en todos los suyos) y cuántas faltan por situar */
+  mapSummary(films) {
+    const n = {};
+    let pending = 0;
+    for (const f of films) { const c = this.countries.of(f.tmdb); if (!c) pending++; else for (const x of c) n[x] = (n[x] || 0) + 1; }
+    if (pending) this.countries.warm(films.map(f => f.tmdb)).catch(() => {});
+    return { countries: Object.entries(n).map(([c, n]) => ({ c, n })).sort((a, b) => b.n - a.n || a.c.localeCompare(b.c)), pending };
+  }
+
+  /** Para su página: también las películas y, en la suya, los países de las de la biblioteca que puede ver */
+  fullMap(viewer, userName) {
+    const name = String(userName).toLowerCase();
+    if (!this.canSee(viewer, name)) throw Object.assign(new Error('Ese perfil no existe o no lo puedes ver'), { status: 404 });
+    const mine = name === String(viewer).toLowerCase(), films = this.seenFilms(name, this.lbFilms(name));
+    const titles = this.titles.data[this.library.langOf(viewer)] || {};
+    const out = {
+      ...this.card(name), mine, ...this.mapSummary(films),
+      films: films.map(({ at, ...f }) => ({ ...f, title: titles['movie:' + f.tmdb] || f.title, c: this.countries.of(f.tmdb) || [] })).filter(f => f.c.length)
+    };
+    if (mine) {
+      const ids = [...this.library.ownKeys(viewer)].filter(k => k.startsWith('movie:')).map(k => +k.slice(6));
+      out.library = Object.fromEntries(ids.map(id => [id, this.countries.of(id)]).filter(([, c]) => c?.length));
+    }
+    return out;
+  }
+
+  /** Los países de toda la biblioteca y de lo que ha visto cada uno, para que el mapa salga ya hecho */
+  warmCountries() {
+    const ids = [...this.library.tmdbIds().keys()].filter(k => k.startsWith('movie:')).map(k => +k.slice(6));
+    for (const u of new Set(this.library.knownUsers().map(u => u.toLowerCase()))) for (const f of this.seenFilms(u, this.lbFilms(u))) ids.push(f.tmdb);
+    return this.countries.warm(ids);
   }
 
   /** Las listas que enseña en su perfil (como mucho 3, con sus primeras carátulas) */

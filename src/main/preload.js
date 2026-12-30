@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('api', {
     people: () => ipcRenderer.invoke('profile:people'),
     get: (name) => ipcRenderer.invoke('profile:get', name),
     ranking: (name) => ipcRenderer.invoke('profile:ranking', name),
+    map: (name) => ipcRenderer.invoke('profile:map', name),
     set: (q) => ipcRenderer.invoke('profile:set', q),
     image: (q) => ipcRenderer.invoke('profile:image', q),
     goal: (q) => ipcRenderer.invoke('profile:goal', q)
