@@ -4630,9 +4630,19 @@ async function play(itemId, episodeId, fromStart) {
   if (!r.ok) {
     if (r.error === 'mpv-missing') mpvHelp();
     else toast(r.error, 'error');
-  } else if (!r.web) {
-    toast('Abriendo reproductor…');
+  } else {
+    S.playing = it?.id || null;
+    if (!r.web) toast('Abriendo reproductor…');
   }
+}
+/** Al salir del reproductor, a la ficha de lo que se estaba viendo, se empezara desde donde se empezara */
+function afterPlaying() {
+  const it = S.playing && byId(S.playing);
+  S.playing = null;
+  if (!it || (S.route.name === 'detail' && byId(S.route.id) === it)) { render(true); return; }
+  delete S.season[it.id];   // la temporada por la que se va, no la última que se miró
+  closeModal();
+  go('detail', { id: it.id });
 }
 
 function toast(text, type = '', onClick = null) {
@@ -5698,7 +5708,7 @@ window.api.onLibrary((lib) => {
 window.api.onProgress((p) => { S.lib.progress = p; });
 window.api.onPlayerClosed(({ error }) => {
   if (error) toast('mpv se cerró con un error:\n' + error, 'error');
-  render(true);
+  afterPlaying();
 });
 window.api.onFullscreen((fs) => document.body.classList.toggle('fullscreen', fs));
 window.api.onSessionExpired?.(async (msg) => { S.session = await window.api.session.get(); showLogin(msg); });
