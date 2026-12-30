@@ -1,7 +1,7 @@
-// Pestaña «Premios» de Películas: las galas de los Óscar, Goya, Globos de Oro y BAFTA año a año, por categorías o por películas.
+// Pestaña «Premios» de Películas: las galas de los Óscar, Globos de Oro y BAFTA año a año, por categorías o por películas.
 // Los datos los da src/main/galas.js. Como profile.js, usa lo de app.js cuando ya está todo cargado.
-const GALA_NAMES = { oscar: 'Óscar', goya: 'Goya', globo: 'Globos de Oro', bafta: 'BAFTA' };
-const GALA_SLUGS = { oscar: 'oscar', goya: 'goya', globo: 'globos-de-oro', bafta: 'bafta' };
+const GALA_NAMES = { oscar: 'Óscar', globo: 'Globos de Oro', bafta: 'BAFTA' };
+const GALA_SLUGS = { oscar: 'oscar', globo: 'globos-de-oro', bafta: 'bafta' };
 const GA = { data: {}, open: new Set(), all: {} };
 const galaSlug = id => GALA_SLUGS[id] || 'oscar';
 const galaFromPath = (b, c) => { const id = Object.keys(GALA_SLUGS).find(k => GALA_SLUGS[k] === b); return id ? { id, ...(/^\d{4}(-2)?$/.test(c || '') && { y: c }) } : {}; };

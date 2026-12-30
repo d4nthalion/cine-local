@@ -9,7 +9,8 @@ const data = path.join(ud, 'data'), media = path.join(ud, 'media');
 for (const d of [path.join(data, 'users'), media]) fs.mkdirSync(d, { recursive: true });
 const put = (f, v) => fs.writeFileSync(path.join(data, f), JSON.stringify(v));
 const G = require('./fixtures/galas.json'), day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('sv-SE');
-Object.assign(G['oscar:2027'], { noms: day(22), gala: day(74) }); Object.assign(G['goya:2027'], { gala: day(38) });
+G['bafta:2027'] = G['goya:2027']; delete G['goya:2027'];   // una gala con nominados y sin ganadores, para los BAFTA
+Object.assign(G['oscar:2027'], { noms: day(22), gala: day(74) }); Object.assign(G['bafta:2027'], { gala: day(38) });
 const store = Object.fromEntries(Object.entries(G).map(([k, d]) => [k, { at: Date.now(), d }]));
 // las que faltan, como si aún no tuvieran nada: así no se pide ninguna
 for (const a of Object.keys(AWARDS)) for (let y = 2025; y < 2060; y++) store[`${a}:${y}`] ||= { at: Date.now() + 4e11, d: { gala: null, noms: null, state: '', cats: [], works: [], count: [] } };
@@ -68,13 +69,14 @@ app.whenReady().then(async () => {
     await js("document.querySelector('.ga-film .ga-link').click()"); check(await until("location.pathname.startsWith('/peliculas/')"), 'un título abre su ficha');
     await js('history.back()'); check(await until("document.querySelectorAll('.ga-film').length > 0 && location.search === '?ver=peliculas'"), 'y atrás vuelve a lo mismo');
     await js("document.querySelector('[data-ga-view=\"\"]').click()");
-    await js("document.querySelector('[data-ga-award=goya]').click()"); await wait(400);
-    await win.loadURL(U + '/peliculas/premios/goya/2027'); check(await until("/Goya 2027/.test(document.querySelector('.ga-head h2')?.innerText)") && /Nominaciones Ya publicadas Gala/.test(await T('.ga-steps')), 'los Goya, con nominados y sin ganadores: ' + await T('.ga-steps'));
-    check(await js("document.querySelectorAll('.ga-main .ga-cell').length === 5 && !document.querySelector('.ga-won, .ga-top') && document.querySelectorAll('.ga-card')[0].querySelectorAll('li').length === 5"), 'los cinco de cada categoría'); await snap('premios-5-goya');
+    await js("document.querySelector('[data-ga-award=bafta]').click()"); await wait(400);
+    await win.loadURL(U + '/peliculas/premios/bafta/2027'); check(await until("/BAFTA 2027/.test(document.querySelector('.ga-head h2')?.innerText)") && /Nominaciones Ya publicadas Gala/.test(await T('.ga-steps')), 'los BAFTA, con nominados y sin ganadores: ' + await T('.ga-steps'));
+    check(await js("document.querySelectorAll('.ga-main .ga-cell').length === 5 && !document.querySelector('.ga-won, .ga-top') && document.querySelectorAll('.ga-card')[0].querySelectorAll('li').length === 5"), 'los cinco de cada categoría'); await snap('premios-5-nominados');
     await win.loadURL(U + '/premios/globos-de-oro/1993'); check(await until("document.querySelectorAll('.ga-main').length === 2"), 'los Globos: drama y comedia'); await snap('premios-6-globos');
     await win.loadURL(U + '/premios/oscar/1930-2'); check(await until("/1930 \\(2/.test(document.querySelector('.ga-head h2')?.innerText)"), 'el año con dos galas');
     await js("(() => { const s = document.querySelector('[data-ga-pick]'); s.value = '2026'; s.dispatchEvent(new Event('change', { bubbles: true })); })()"); check(await until("location.pathname === '/peliculas/premios/oscar/2026' && document.querySelectorAll('.ga-main .ga-cell').length === 10"), 'elegir el año en el desplegable');
     await js("document.querySelector('.ga-card [data-director]').click()"); check(await until("location.pathname.startsWith('/directores/p')"), 'una persona abre su página');
+    await win.loadURL(U + '/premios/goya/2026'); check(await until("/Óscar 2027/.test(document.querySelector('.ga-head h2')?.innerText)") && await js("[...document.querySelectorAll('.ga-tab')].map(b => b.dataset.gaAward).join() === 'oscar,globo,bafta'") && (await fetch(U + '/api/galas/goya')).status === 400, 'los Goya no están');
     await win.loadURL(U + '/premios/bafta/2026'); check(await until("/No hay datos/.test(document.querySelector('.ga-page .empty')?.innerText)"), 'una sin datos lo dice');
     const bad = await fetch(U + '/api/galas/otra'); check(bad.status === 400 && (await fetch(U + '/api/galas/oscar?year=../x')).status === 400, 'petición no válida');
     win.setMinimumSize(300, 300); win.setContentSize(390, 690); await win.loadURL(U + '/premios/oscar/2026'); await until("!!document.querySelector('.ga-card')");

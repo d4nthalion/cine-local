@@ -4,7 +4,7 @@ const { Galas, editionOf, yearsOf, lastYear, parseGala, datesOf, dateOf, catOf, 
 const cribas = require('../src/main/cribas.json');
 
 // ediciones y años
-assert.deepStrictEqual([['oscar', 2026], ['oscar', 1930], ['oscar', '1930-2'], ['oscar', 1933], ['goya', 1987], ['globo', 1993], ['bafta', 1949], ['bafta', '1949-2'], ['bafta', 2026], ['oscar', 1928], ['oscar', 'x'], ['nada', 2000]].map(([a, y]) => editionOf(a, y)), [98, 2, 3, 0, 1, 50, 1, 2, 79, 0, 0, 0]);
+assert.deepStrictEqual([['oscar', 2026], ['oscar', 1930], ['oscar', '1930-2'], ['oscar', 1933], ['goya', 1987], ['globo', 1993], ['bafta', 1949], ['bafta', '1949-2'], ['bafta', 2026], ['oscar', 1928], ['oscar', 'x'], ['nada', 2000]].map(([a, y]) => editionOf(a, y)), [98, 2, 3, 0, 0, 50, 1, 2, 79, 0, 0, 0]);
 assert.strictEqual(lastYear(new Date(2026, 7, 31)), 2026); assert.strictEqual(lastYear(new Date(2026, 8, 1)), 2027);
 assert.deepStrictEqual(yearsOf('oscar', new Date(1934, 0, 1)), ['1929', '1930', '1930-2', '1931', '1932', '1934']);
 for (const s of ['March 14, 2027', '14 March 2027', '{{Start date|2027|3|14}} 2027-03-14']) assert.strictEqual(dateOf(s), '2027-03-14');
@@ -103,12 +103,12 @@ const quiet = async f => { const e = console.error; console.error = () => {}; tr
 
   // de una en una, aunque se pidan a la vez
   most = 0; const h = new Galas(store(), { fetch, api, pause: 0, cribas: {} });
-  await Promise.all([h.get('goya', 2001), h.get('goya', 2002), h.get('bafta', 2003), h.get('goya', 2001)]);
+  await Promise.all([h.get('globo', 2001), h.get('globo', 2002), h.get('bafta', 2003), h.get('globo', 2001)]);
   assert.strictEqual(most, 1); assert.strictEqual(h.store.saved, 3);
   // sin año, la última que tenga algo; una sin página no sale en la lista de años
   text = null; const v = new Galas(store(), { fetch, api, pause: 0, cribas: {} }), last = lastYear();
-  v.store.data['goya:' + (last - 1)] = { at: Date.now(), d: { gala: null, noms: null, state: 'fin', cats: [{ c: 'x', n: [] }], works: [], count: [] } };
-  const w = await v.view('goya'); assert.strictEqual(w.year, String(last - 1)); assert.ok(!w.years.includes(String(last)));
+  v.store.data['globo:' + (last - 1)] = { at: Date.now(), d: { gala: null, noms: null, state: 'fin', cats: [{ c: 'x', n: [] }], works: [], count: [] } };
+  const w = await v.view('globo'); assert.strictEqual(w.year, String(last - 1)); assert.ok(!w.years.includes(String(last)));
   // se van llenando de la más reciente a la más antigua
   assert.strictEqual(await v.fill(), true); assert.ok(v.store.data['oscar:' + last]);
 

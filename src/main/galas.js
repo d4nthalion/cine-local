@@ -1,4 +1,4 @@
-// Las galas de premios (Óscar, Goya, Globos de Oro y BAFTA) año a año: categorías, nominados y ganadores, de Wikipedia
+// Las galas de premios (Óscar, Globos de Oro y BAFTA) año a año: categorías, nominados y ganadores, de Wikipedia
 // en inglés, que es donde están completas y al día. Los títulos y personas se reconocen por su artículo (Wikidata dice
 // cuál es en TMDB), no por el nombre; la carátula y el título en español, de TMDB. Se guardan en galas.json.
 const WIKI = 'https://en.wikipedia.org/w/api.php', SPARQL = 'https://query.wikidata.org/sparql';
@@ -10,7 +10,6 @@ const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', '
 // de qué año es cada edición; las que no siguen la cuenta, en «odd» (año → edición)
 const AWARDS = {
   oscar: { first: 1929, off: 1928, title: n => `${ord(n)} Academy Awards`, odd: { 1929: 1, 1930: 2, '1930-2': 3, 1931: 4, 1932: 5, 1933: 0 } },
-  goya: { first: 1987, off: 1986, title: n => `${ord(n)} Goya Awards`, odd: {} },
   globo: { first: 1944, off: 1943, title: n => `${ord(n)} Golden Globe Awards`, odd: {} },
   bafta: { first: 1949, off: 1947, title: n => `${ord(n)} British Academy Film Awards`, odd: { 1949: 1, '1949-2': 2 } }
 };
