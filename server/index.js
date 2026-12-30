@@ -18,6 +18,7 @@ const { Profiles } = require('./profile');
 const { Push } = require('./push');
 const { Backups } = require('./backup');
 const { IntroDB, flatten } = require('../src/main/introdb');
+const { SkipTimes } = require('./skip-times');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
 
@@ -68,6 +69,7 @@ library.profiles = profiles;
 const access = new AccessLog(DATA, { months: +env.CINELOCAL_LOG_MONTHS || 12 });
 const backups = new Backups(DATA, { dirs: list(env.CINELOCAL_BACKUP_DIRS), version: VERSION });
 const introDb = new IntroDB({ fetch: globalThis.fetch, store: store(DATA, 'introdb.json', { entries: {} }), userAgent: `CineLocal-Server/${VERSION}` });
+const skipTimes = new SkipTimes(DATA);
 // aMule en el NAS (otro contenedor): sólo con AMULE_URL y AMULE_PASSWORD; lo terminado se coloca en la biblioteca
 const amule = new AmuleService({
   client: env.AMULE_URL && env.AMULE_PASSWORD ? new AmuleClient({ url: env.AMULE_URL, password: env.AMULE_PASSWORD }) : null,
@@ -888,8 +890,11 @@ route('POST', '/api/downloads', async (req, res, { user }) => {
 route('GET', '/api/segments', async (req, res, { q }) => {
   const skip = { type: q.get('type'), tmdbId: +q.get('tmdbId'), ...(q.get('season') && { season: +q.get('season'), episode: +q.get('episode') }) };
   const dur = +q.get('dur') || 0;
-  const segs = skip.tmdbId ? await introDb.get(skip, { durationMs: dur * 1000 }).catch(() => null) : null;
-  json(res, 200, segs ? flatten(segs, dur) : []);
+  const own = skip.tmdbId ? skipTimes.get(skip, dur) : null;
+  const segs = skipTimes.apply(skip.tmdbId ? await introDb.get(skip, { durationMs: dur * 1000 }).catch(() => null) : null, own);
+  const list = segs ? flatten(segs, dur) : [];
+  // v=2 (la tele): dice también si los créditos están medidos aquí, para no preguntar a TheIntroDB por su cuenta
+  json(res, 200, q.get('v') === '2' ? { own: !!own, segments: list } : list);
 });
 
 route('GET', '/api/media/:id/info', async (req, res, { p, user }) => {

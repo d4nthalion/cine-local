@@ -1,0 +1,23 @@
+// Créditos medidos sobre los archivos: node test/skip-times-test.js
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+const { SkipTimes } = require('../server/skip-times');
+const { flatten } = require('../src/main/introdb');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-skip-'));
+const m = { type: 'tv', tmdbId: 456, season: 7, episode: 6 };
+const s = new SkipTimes(dir);
+assert.equal(s.get(m), null, 'sin archivo');
+const f = path.join(dir, 'skip-times.json');
+const put = (times, at) => { fs.writeFileSync(f, JSON.stringify({ times })); fs.utimesSync(f, at, at); };
+put({ 'tv:456:7:6': { credits: 1254.5, dur: 1313 } }, 1000);
+assert.equal(s.get(m).credits, 1254.5, 'se lee sin reiniciar');
+assert.equal(s.get(m, 1314).credits, 1254.5);
+assert.equal(s.get(m, 1500), null, 'otro archivo');
+assert.equal(s.get({ ...m, episode: 7 }), null);
+const db = { intro: [{ start: 5, end: 60 }], recap: [], credits: [{ start: 900, end: null }], preview: [{ start: 1290, end: null }] };
+assert.deepEqual(flatten(s.apply(db, s.get(m)), 1313), [{ kind: 'intro', start: 5, end: 60 }, { kind: 'credits', start: 1254.5, end: 1313 }]);
+assert.deepEqual(flatten(s.apply(null, s.get(m))), [{ kind: 'credits', start: 1254.5, end: null }]);
+put({ 'tv:456:7:6': { credits: null, dur: 1313 } }, 2000);
+assert.deepEqual(flatten(s.apply(db, s.get(m)), 1313).map(x => x.kind), ['intro'], 'sin créditos en el archivo');
+assert.equal(s.apply(db, null), db);
+fs.rmSync(dir, { recursive: true });
+console.log('skip-times: OK');

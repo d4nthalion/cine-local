@@ -23,7 +23,7 @@ Navegador ──HTTPS──► DSM (proxy inverso, certificado, bloqueo automát
   | `transcode` | El vídeo tampoco es compatible (HEVC en Chrome, H.264 de 10 bits…) | ffmpeg convierte a H.264 1080p con la gráfica Intel del NAS (`CINELOCAL_HWACCEL=vaapi`) |
 
   En `remux` y `transcode`, para saltar se vuelve a pedir el vídeo desde ese punto (`?start=`). Los subtítulos de texto (internos o `.srt`/`.ass` externos) se convierten a WebVTT y los pinta el propio reproductor. Los internos se extraen una vez y se guardan en `data/cache/subs`. Los de imagen (PGS) aún no.
-* **Saltar intro / resumen / créditos:** los tiempos de TheIntroDB, como en la app de escritorio.
+* **Saltar intro / resumen / créditos:** los tiempos de TheIntroDB, como en la app de escritorio. El inicio de los créditos se puede fijar por archivo en `data/skip-times.json` (ver `server/skip-times.js`), y manda sobre TheIntroDB.
 
 ## Grupos de DSM
 
