@@ -8,6 +8,7 @@ const KINDS = ['intro', 'recap', 'credits', 'preview'];
 const DAY = 864e5;
 const TTL_FOUND = 30 * DAY;
 const TTL_MISSING = 7 * DAY;
+const ENDING_FROM = 0.6;                // parte del vídeo desde la que pueden empezar los créditos finales
 const ERROR_RETRY = 10 * 60e3;          // fallo de red o del servidor: no se repite en 10 min (sólo en memoria)
 const WINDOW_MS = 10e3, WINDOW_MAX = 20; // por debajo del límite anónimo (25 cada 10 s)
 
@@ -41,7 +42,8 @@ const isEmpty = segs => !segs || KINDS.every(k => !segs[k]?.length);
 
 /**
  * Lista plana para el reproductor: [{kind, start, end}] ordenada; end null (hasta el final) se resuelve con dur
- * si se conoce. Se quitan los tramos que empiezan después del final del archivo.
+ * si se conoce. Se quitan los tramos que empiezan después del final del archivo y los créditos «hasta el final» que
+ * empiezan demasiado pronto: son de otra copia más corta (p. ej. el archivo trae dos capítulos).
  */
 function flatten(segs, dur = 0) {
   const out = [];
@@ -51,6 +53,7 @@ function flatten(segs, dur = 0) {
       let end = r.end;
       if (dur > 0) {
         if (r.start >= dur) continue;
+        if (end == null && r.start < dur * ENDING_FROM) continue;
         end = end == null ? dur : Math.min(end, dur);
       }
       if (end != null && end - r.start < 1) continue;
@@ -59,6 +62,12 @@ function flatten(segs, dur = 0) {
   }
   return out.sort((a, b) => a.start - b.start);
 }
+
+/**
+ * Sin créditos ni avance: en un archivo con dos capítulos seguidos (3x12 3x13), los de TheIntroDB son los del primero
+ * suelto y caen a mitad del vídeo.
+ */
+const withoutEnding = segs => segs && { ...segs, credits: [], preview: [] };
 
 /** Tramo activo en el segundo t (el mismo criterio que usa cinelocal-osc.lua); end null = hasta dur */
 function activeSegment(list, t, dur = 0) {
@@ -178,4 +187,4 @@ class IntroDB {
   }
 }
 
-module.exports = { IntroDB, normalize, flatten, activeSegment, cacheKey, fresh, isEmpty, TTL_FOUND, TTL_MISSING };
+module.exports = { IntroDB, normalize, flatten, withoutEnding, activeSegment, cacheKey, fresh, isEmpty, TTL_FOUND, TTL_MISSING };

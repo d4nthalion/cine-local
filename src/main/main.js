@@ -6,7 +6,9 @@ const { WinEmbed } = require('./winembed');
 const { LetterboxdService, keyOf: lbKey } = require('./letterboxd');
 const { Updater } = require('./updater');
 const { DiscordPresence, mediaInfo } = require('./discord');
-const { IntroDB, flatten: flattenSegments } = require('./introdb');
+const { IntroDB } = require('./introdb');
+const { segmentsFor } = require('./segments');
+const { isMultiEpisode } = require('./scanner');
 const { NasSession, cleanHost } = require('./nas');
 const { RemoteServer, normUrl } = require('./remote');
 const { LocalServer } = require('./local');
@@ -431,7 +433,7 @@ player.on('state', ({ path: p, pos, dur, paused }) => {
   discord.setPlayback(item?.discord ? { media: item.discord, pos, dur, paused } : null);
 });
 
-// ---------- saltar intro / resumen / créditos (TheIntroDB) ----------
+// ---------- saltar intro / resumen / créditos (de CineLocal Server; sin él, de TheIntroDB) ----------
 const introDb = new IntroDB({
   fetch: (u, o) => net.fetch(u, o),
   store: introStore,
@@ -448,19 +450,19 @@ player.on('loaded', async ({ path: p, mpvPath, dur }) => {
   const item = list[idx];
   clearTimeout(introPrefetch);
   if (!item?.skip) return;
-  const segs = await introDb.get(item.skip, { durationMs: dur * 1000 });
+  const segs = await segmentsFor(item, { remote: localOn() ? null : remote, introDb, dur });
   if (!player.playing || player.state.playlist !== list) return;
-  if (segs) {
+  if (segs.length) {
     player.sendSegments({
       path: mpvPath,
-      segments: flattenSegments(segs, dur),
+      segments: segs,
       autoIntro: false,
       autoRecap: false
     });
   }
-  // el siguiente capítulo, en segundo plano y sin prisa (si se sigue viendo este)
+  // el siguiente capítulo, en segundo plano y sin prisa (si se sigue viendo este); con servidor, los guarda él
   const next = list[idx + 1];
-  if (next?.skip && introDb.cached(next.skip) === undefined) {
+  if (localOn() && next?.skip && introDb.cached(next.skip) === undefined) {
     introPrefetch = setTimeout(() => {
       if (player.playing && player.state.playlist === list) introDb.get(next.skip, {}).catch(() => {});
     }, 60e3);
@@ -768,6 +770,7 @@ async function remotePlaylist(it, q) {
       subs: (e.subs || []).map(s => ({ path: src.abs(s.url), lang: s.lang, title: s.title })),
       discord: mediaInfo(it, ep, ep ? null : lbSlugOf(it)),
       skip: e.skip,
+      multi: isMultiEpisode(ep?.path),
       remoteId: e.id
     };
   });

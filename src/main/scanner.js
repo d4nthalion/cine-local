@@ -94,6 +94,17 @@ function seasonFromDir(name) {
   return null;
 }
 
+/**
+ * ¿El archivo trae varios capítulos? «3x12 3x13», «4x01 - 4x02», «2x10 y 2x11», «4x01-02», «S01E01-E02».
+ * «7x21 - 22 Cortometrajes…» no: con espacio tras el guion, el número es del título.
+ */
+function isMultiEpisode(fileName) {
+  const base = String(fileName || '').split(/[\\/]/).pop().replace(/[._]/g, ' ');
+  const m = base.match(/(?:^|\D)(\d{1,2})x(\d{2,3})(?:\s*[-y&+]?\s*\1x(\d{2,3})|\s*-(\d{2,3}))(?!\d)/i)
+        || base.match(/S(\d{1,2})\s*[-.]?\s*E(\d{1,3})\s*-?\s*E(\d{1,3})(?!\d)/i);
+  return !!m && +(m[3] || m[4]) === +m[2] + 1;
+}
+
 /** Intenta extraer temporada y episodio de un nombre de archivo */
 function parseEpisode(fileName, dirSeason) {
   const base = fileName.slice(0, -path.extname(fileName).length).replace(/[._]/g, ' ');
@@ -349,4 +360,4 @@ function scanLibraries(roots, options = {}) {
   return { ok: failed.length < roots.length, items, failed, scannedAt: Date.now() };
 }
 
-module.exports = { scanLibrary, scanLibraries, parseName, parseEpisode, isVideo, hashId, categoryDir };
+module.exports = { scanLibrary, scanLibraries, parseName, parseEpisode, isMultiEpisode, isVideo, hashId, categoryDir };

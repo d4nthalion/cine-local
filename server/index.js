@@ -17,8 +17,9 @@ const { Wrapped } = require('./wrapped');
 const { Profiles } = require('./profile');
 const { Push } = require('./push');
 const { Backups } = require('./backup');
-const { IntroDB, flatten } = require('../src/main/introdb');
+const { IntroDB, flatten, withoutEnding } = require('../src/main/introdb');
 const { SkipTimes } = require('./skip-times');
+const { isMultiEpisode } = require('../src/main/scanner');
 const { AmuleClient } = require('./amule/client');
 const { AmuleService } = require('./amule/service');
 
@@ -887,14 +888,21 @@ route('POST', '/api/downloads', async (req, res, { user }) => {
   catch (e) { throw e.status ? e : httpError(e.code === 'offline' || e.code === 'unconfigured' ? 503 : 400, e.message); }
 });
 
+/** ¿El archivo de este capítulo trae varios seguidos? (con alguno que los traiga, basta) */
+const multiEpisode = s => library.library.data.items.some(it => it.type === 'series' && library.metadata.data[it.id]?.tmdbId === s.tmdbId &&
+  it.episodes.some(e => e.season === s.season && e.episode === s.episode && isMultiEpisode(e.path)));
+
 route('GET', '/api/segments', async (req, res, { q }) => {
   const skip = { type: q.get('type'), tmdbId: +q.get('tmdbId'), ...(q.get('season') && { season: +q.get('season'), episode: +q.get('episode') }) };
   const dur = +q.get('dur') || 0;
   const own = skip.tmdbId ? skipTimes.get(skip, dur) : null;
-  const segs = skipTimes.apply(skip.tmdbId ? await introDb.get(skip, { durationMs: dur * 1000 }).catch(() => null) : null, own);
+  const db = skip.tmdbId ? await introDb.get(skip, { durationMs: dur * 1000 }).catch(() => null) : null;
+  const multi = !own && skip.season >= 0 && multiEpisode(skip);
+  const segs = skipTimes.apply(multi ? withoutEnding(db) : db, own);
   const list = segs ? flatten(segs, dur) : [];
-  // v=2 (la tele): dice también si los créditos están medidos aquí, para no preguntar a TheIntroDB por su cuenta
-  json(res, 200, q.get('v') === '2' ? { own: !!own, segments: list } : list);
+  // v=2 (la tele): dice también si manda lo de aquí (medido, o un archivo con dos capítulos), para no preguntar a
+  // TheIntroDB por su cuenta
+  json(res, 200, q.get('v') === '2' ? { own: !!own || multi, segments: list } : list);
 });
 
 route('GET', '/api/media/:id/info', async (req, res, { p, user }) => {
