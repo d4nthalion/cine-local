@@ -19,5 +19,12 @@ assert.deepEqual(flatten(s.apply(null, s.get(m))), [{ kind: 'credits', start: 12
 put({ 'tv:456:7:6': { credits: null, dur: 1313 } }, 2000);
 assert.deepEqual(flatten(s.apply(db, s.get(m)), 1313).map(x => x.kind), ['intro'], 'sin créditos en el archivo');
 assert.equal(s.apply(db, null), db);
+put({ 'tv:456:7:6': { intro: [46.7, 78.1], credits: 1254.5, dur: 1313 } }, 3000);
+assert.deepEqual(flatten(s.apply(db, s.get(m)), 1313)[0], { kind: 'intro', start: 46.7, end: 78.1 }, 'la intro medida manda');
+put({ 'tv:456:7:6': { intro: null, credits: 1254.5, dur: 1313 } }, 4000);
+assert.deepEqual(flatten(s.apply(db, s.get(m)), 1313).map(x => x.kind), ['credits'], 'sin intro en el archivo');
+put({ 'tv:456:7:6': [{ credits: 1163, dur: 1201 }, { credits: 1247, dur: 1284 }] }, 5000);
+assert.equal(s.get(m, 1284.4).credits, 1247, 'dos archivos: por la duración');
+assert.equal(s.get(m), null, 'dos archivos y duración desconocida');
 fs.rmSync(dir, { recursive: true });
 console.log('skip-times: OK');
