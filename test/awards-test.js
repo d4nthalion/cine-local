@@ -47,7 +47,7 @@ const store = () => ({ data: {}, save() {} });
   assert.strictEqual(categoryName({ es: 'Anexo:Globo de Oro al mejor actor de serie de televisión - Drama' }), 'Mejor actor de serie de televisión · drama');
   assert.strictEqual(categoryName({ es: 'Óscar honorífico' }), 'Honorífico');
   // los de una persona: por cada título, una vez; lo que no dice el título se junta con lo del mismo año
-  const PL = { ...L, Q7: { en: 'Primetime Emmy Award for Outstanding Lead Actor in a Drama Series' }, Q50: { en: 'Work', es: 'Obra' }, Q51: { mul: 'Serie' } };
+  const PL = { ...L, Q7: { en: 'Primetime Emmy Award for Outstanding Lead Actor in a Drama Series' }, Q50: { en: 'Work', es: 'Obra' }, Q51: { mul: 'Serie' }, Q52: { es: 'Dirigida y nominada' }, Q53: { es: 'Sólo dirigida' } };
   const pr = (a, y, q, won = true, x = {}) => ({ a, y, q, m: null, s: null, won, ...x });
   const g = groupPerson([pr('Q1', 2020, null), pr('Q1', 2020, 'Q50', true, { m: 5 }), pr('Q1', 2019, 'Q50', true, { m: 5 }), pr('Q1', 2010, null), pr('Q6', 2020, null), pr('Q5', 2020, null),
     pr('Q1', 2020, 'Q50', false, { m: 5 }), pr('Q2', 2020, 'Q50', false), pr('Q7', 2009, 'Q51', true, { s: 8 }), pr('Q7', 2010, 'Q51', true, { s: 8 }), pr('Q7', 2010, 'Q51', true, { s: 8 })], PL);
@@ -61,11 +61,16 @@ const store = () => ({ data: {}, save() {} });
     const q = decodeURIComponent(o.body.slice(6)); qs.push(q);
     if (first) { first = false; return { ok: false, status: 502 }; }
     const rows = /rdfs:label/.test(q) ? Object.entries(PL).filter(([k]) => q.includes('wd:' + k + ' ')).flatMap(([k, l]) => Object.entries(l).map(([x, n]) => ({ a: uri(k), l: { value: x }, n: { value: n } })))
+      : /wdt:P57/.test(q) ? (/p:P1411/.test(q) ? [['Q2', 'Q52', 6]] : [['Q2', 'Q50', 5], ['Q2', 'Q53', 9], ['Q1', 'Q53', 9]]).map(([x, w, m]) => ({ a: uri(x), w: uri(w), m: { value: String(m) }, d: { value: '2020-02-09T00:00:00Z' } }))
       : /p:P1411/.test(q) ? [] : /P1346/.test(q) ? [{ a: uri('Q2'), w: uri('Q50'), m: { value: '5' }, d: { value: '2020-02-09T00:00:00Z' } }] : [{ a: uri('Q1'), w: uri('Q50'), m: { value: '5' }, d: { value: '2020-02-09T00:00:00Z' } }];
     return { ok: true, json: async () => ({ results: { bindings: rows } }) };
   };
   const pa = new Awards(store(), { fetch: pf, pause: 0, title: async (t, id) => t === 'movie' && id === 5 ? 'Título de aquí' : null });
-  assert.deepStrictEqual(await pa.get('person', 7), [{ k: 'oscar', won: [{ c: 'Mejor película', y: 2020, w: { t: 'Título de aquí', m: 5 } }, { c: 'Mejor director', y: 2020, w: { t: 'Título de aquí', m: 5 } }].sort((x, y) => x.c.localeCompare(y.c, 'es')), nom: [] }], 'tras un error suelto lo intenta otra vez');
+  // mejor película cuenta también para quien la dirigió (una vez, si además la produjo); lo demás de sus películas, no
+  assert.deepStrictEqual(await pa.get('person', 7), [{ k: 'oscar', won: [{ c: 'Mejor director', y: 2020, w: { t: 'Título de aquí', m: 5 } }, { c: 'Mejor película', y: 2020, w: { t: 'Título de aquí', m: 5 } }, { c: 'Mejor película', y: 2020, w: { t: 'Sólo dirigida', m: 9 } }],
+    nom: [{ c: 'Mejor película', y: 2020, w: { t: 'Dirigida y nominada', m: 6 } }] }], 'tras un error suelto lo intenta otra vez');
   assert.ok(qs.filter(q => /P4985/.test(q)).every(q => q.includes('"7"'))); const nq = qs.length; await pa.get('person', 7); assert.strictEqual(qs.length, nq, 'se guarda');
+  let hung = true; const pt = new Awards(store(), { pause: 0, fetch: async (u, o) => { if (hung) { hung = false; throw new DOMException('colgada', 'TimeoutError'); } return pf(u, o); } });
+  assert.strictEqual((await pt.get('person', 7))?.[0].won.length, 3, 'si una se queda colgada, también');
   console.log('awards-test: OK');
 })().catch(x => { console.error(x); process.exit(1); });

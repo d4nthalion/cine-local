@@ -41,6 +41,9 @@ function categoryName({ en = '', es = '' } = {}) {
   return `Mejor${/^efectos/.test(w) ? 'es' : ''} ${w}${k ? ' · ' + k : ''}`;
 }
 
+/** ¿Es un premio a la película entera? Se lo dan a quien la produce, pero en la ficha de quien la dirigió también cuenta */
+const forFilm = l => !!l && /^Mejor (película|filme?|largometraje)\b/i.test(categoryName({ en: text(l, 'en'), es: text(l, 'es') }));
+
 const text = (o, ...langs) => { for (const l of langs) if (o?.[l]) return o[l]; return ''; };
 
 /**
@@ -105,17 +108,17 @@ class Awards {
     this.failed = 0;         // cuándo falló la última vez: mientras, no se insiste
   }
 
-  async ask(query) {
-    const r = await this.fetch(URL_, { method: 'POST', body: 'query=' + encodeURIComponent(query), signal: AbortSignal.timeout(30000),
+  async ask(query, limit = 30000) {
+    const r = await this.fetch(URL_, { method: 'POST', body: 'query=' + encodeURIComponent(query), signal: AbortSignal.timeout(limit),
       headers: { 'user-agent': 'media-library/1.0', 'content-type': 'application/x-www-form-urlencoded', accept: 'application/sparql-results+json' } });
     if (!r.ok) throw new Error('Wikidata: ' + r.status);
     return (await r.json()).results.bindings.map(b => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, String(v.value).replace(/^https?:\/\/www\.wikidata\.org\/entity\//, '')])));
   }
 
-  /** Como ask, y si Wikidata da un error suelto (502, demasiadas a la vez…) lo intenta otra vez */
+  /** Como ask, y si Wikidata da un error suelto (502, demasiadas a la vez…) o se queda colgada, lo intenta otra vez */
   async askAgain(q) {
-    try { return await this.ask(q); }
-    catch (e) { if (!/^Wikidata: (429|5)/.test(e.message)) throw e; await this.wait(); return this.ask(q); }
+    try { return await this.ask(q, 8000); }
+    catch (e) { if (e.name !== 'TimeoutError' && !/^Wikidata: (429|5)/.test(e.message)) throw e; await this.wait(); return this.ask(q); }
   }
 
   /** Los nombres de las categorías, personas y títulos (Q…) que falten en labels */
@@ -126,17 +129,18 @@ class Awards {
     }
   }
 
-  /** Pide los de una persona: los suyos y los que están apuntados en la película con ella como ganadora */
+  /** Pide los de una persona: los suyos, los apuntados en la película con ella como ganadora y los de mejor película de las que dirigió */
   async loadPerson(id) {
     const ids = 'OPTIONAL { ?w wdt:P4947 ?m } OPTIONAL { ?w wdt:P4983 ?t }', who = `?p wdt:P4985 "${id}" .`;
     const got = await Promise.all([
       [true, `${who} ?p p:P166 ?s . ?s ps:P166 ?a . OPTIONAL { ?s pq:P1686 ?w . ${ids} }`],
       [false, `${who} ?p p:P1411 ?s . ?s ps:P1411 ?a . OPTIONAL { ?s pq:P1686 ?w . ${ids} }`],
-      [true, `${who} ?s pq:P1346 ?p . ?w p:P166 ?s . ?s ps:P166 ?a . ${ids} FILTER(BOUND(?m) || BOUND(?t))`]   // sólo títulos: también se apunta en quien lo compartió
-    ].map(async ([won, q]) => (await this.askAgain(`SELECT ?a ?d ?w ?m ?t { hint:Query hint:optimizer "None" . ${q} OPTIONAL { ?s pq:P585 ?d } }`)).map(r => ({ a: r.a, y: +(/^(\d{4})/.exec(r.d || '')?.[1]) || null, q: /^Q\d+$/.test(r.w || '') ? r.w : null, m: +r.m || null, s: +r.t || null, won }))));
+      [true, `${who} ?s pq:P1346 ?p . ?w p:P166 ?s . ?s ps:P166 ?a . ${ids} FILTER(BOUND(?m) || BOUND(?t))`],   // sólo títulos: también se apunta en quien lo compartió
+      ...[[true, 'P166'], [false, 'P1411']].map(([won, pr]) => [won, `${who} ?w wdt:P57 ?p . ?w wdt:P4947 ?m . ?w p:${pr} ?s . ?s ps:${pr} ?a .`, true])
+    ].map(async ([won, q, film]) => (await this.askAgain(`SELECT ?a ?d ?w ?m ?t { hint:Query hint:optimizer "None" . ${q} OPTIONAL { ?s pq:P585 ?d } }`)).map(r => ({ a: r.a, y: +(/^(\d{4})/.exec(r.d || '')?.[1]) || null, q: /^Q\d+$/.test(r.w || '') ? r.w : null, m: +r.m || null, s: +r.t || null, won, film }))));
     const rows = got.flat(), labels = {};
     await this.names(labels, rows.map(r => r.a));
-    const shown = rows.filter(r => labels[r.a] && familyOf(r.a, { en: text(labels[r.a], 'en'), es: text(labels[r.a], 'es') }));
+    const shown = rows.filter(r => labels[r.a] && (!r.film || forFilm(labels[r.a])) && familyOf(r.a, { en: text(labels[r.a], 'en'), es: text(labels[r.a], 'es') }));
     await this.names(labels, shown.map(r => r.q));
     const d = groupPerson(shown, labels);
     // en Wikidata muchos títulos están en inglés o como en América: se ponen los de TMDB
