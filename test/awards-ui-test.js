@@ -71,7 +71,7 @@ app.whenReady().then(async () => {
     await js("document.querySelector('#awPanel .aw-work[data-open]').click()"); await wait(400);
     check(await js("S.route.name === 'detail' && !document.querySelector('#awPanel')"), 'el título abre su ficha');
     await js("go('actor', { id: 1, who: 'Bong Joon-ho' })"); check(await until("document.querySelectorAll('.dir-info .aw-it').length === 3"), 'también como actor');
-    await js("document.querySelector('.aw-btn').click(); document.querySelector('#awPanel [data-gala=\"oscar:2020\"]').click()"); check(await js("S.route.name === 'awards' && location.pathname === '/premios/oscar/2020' && !document.querySelector('#awPanel')"), 'el año abre su gala');
+    await js("document.querySelector('.aw-btn').click(); document.querySelector('#awPanel [data-gala=\"oscar:2020\"]').click()"); check(await js("S.route.name === 'awards' && location.pathname === '/peliculas/premios/oscar/2020' && !document.querySelector('#awPanel')"), 'el año abre su gala');
     check((await fetch(U + '/api/awards/otra/1')).status === 400, 'tipo no válido');
   } catch (e) { console.log('ERROR', e.message); failed = true; }
   srv.kill(); app.exit(failed ? 1 : 0);

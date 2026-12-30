@@ -1,4 +1,4 @@
-// Página «Premios»: las galas de los Óscar, Goya, Globos de Oro y BAFTA año a año, por categorías o por películas.
+// Pestaña «Premios» de Películas: las galas de los Óscar, Goya, Globos de Oro y BAFTA año a año, por categorías o por películas.
 // Los datos los da src/main/galas.js. Como profile.js, usa lo de app.js cuando ya está todo cargado.
 const GALA_NAMES = { oscar: 'Óscar', goya: 'Goya', globo: 'Globos de Oro', bafta: 'BAFTA' };
 const GALA_SLUGS = { oscar: 'oscar', goya: 'goya', globo: 'globos-de-oro', bafta: 'bafta' };
@@ -108,9 +108,10 @@ function gaFilms(d, W) {
 
 function viewGala() {
   const r = S.route, id = r.id || 'oscar', g = galaNow(), d = g?.d, y = d?.year || r.y;
+  const head = `<h1 class="page-title">Premios</h1>${movieTabs('awards')}`;
   const tabs = `<div class="ga-tabs">${Object.entries(GALA_NAMES).map(([k, n]) => `<button class="ga-tab ${k === id ? 'on' : ''}" data-ga-award="${k}" aria-pressed="${k === id}">${awIcon(k)}${n}</button>`).join('')}</div>`;
   const films = r.v === 'films' && d?.state !== 'criba', toggle = d?.cats.length && d.state !== 'criba' ? `<div class="cal-seg">${[['', 'Por categorías'], ['films', 'Por películas']].map(([v, t]) => `<button class="${(films ? 'films' : '') === v ? 'on' : ''}" data-ga-view="${v}">${t}</button>`).join('')}</div>` : '';
-  if (!d) return `<div class="page ga-page"><div class="ga-bar">${tabs}</div>${g?.error ? `<div class="empty"><h2>${esc(g.error)}</h2><button class="btn btn-ghost" data-ga-retry>Reintentar</button></div>` : `<div class="loading"><div class="spinner"></div></div>`}</div>`;
+  if (!d) return `<div class="page ga-page">${head}<div class="ga-bar">${tabs}</div>${g?.error ? `<div class="empty"><h2>${esc(g.error)}</h2><button class="btn btn-ghost" data-ga-retry>Reintentar</button></div>` : `<div class="loading"><div class="spinner"></div></div>`}</div>`;
   const at = d.years.indexOf(y), arrow = (k, icon, text) => `<button class="icon-btn ga-arrow" ${k ? `data-ga-year="${k}"` : 'disabled'} title="${k ? galaYear(k) : text}" aria-label="${text}">${icon}</button>`;
   const W = gaWorks(d), film = +y.slice(0, 4) - 1;
   const sub = [`${d.n}.ª edición`, d.gala && d.state === 'fin' ? gaDate(d.gala) : '', film >= 1934 ? `${id === 'globo' && film > 1955 ? 'cine y televisión' : 'cine'} de ${film}` : ''].filter(Boolean).join(' · ');
@@ -118,9 +119,9 @@ function viewGala() {
   const body = !d.cats.length ? `<div class="empty"><p>${d.gala && gaLeft(d.gala) > 0 ? 'Todavía no hay nominaciones. Saldrán aquí en cuanto se anuncien.' : 'No hay datos de esta gala.'}</p></div>`
     : films ? gaFilms(d, W)
     : `${d.state === 'criba' ? '<div class="ga-intro"><h2>Primera criba</h2><span>De aquí saldrán las nominadas. En las demás categorías no hay criba.</span></div>' : ''}${main.map(([c, i]) => gaMain(c, W, i)).join('')}<div class="ga-grid">${rest.map(([c, i]) => gaCard(c, W, d, i)).join('')}</div>`;
-  return `<div class="page ga-page"><div class="ga-bar">${tabs}${toggle}</div>
+  return `<div class="page ga-page">${head}<div class="ga-bar">${tabs}${toggle}</div>
     <div class="ga-head">${arrow(d.years[at - 1], I.left, 'Año anterior')}
-      <h1 class="page-title">${GALA_NAMES[id]} <span class="ga-pick">${galaYear(y)}<select data-ga-pick aria-label="Elegir año">${[...d.years].reverse().map(k => `<option value="${k}" ${k === y ? 'selected' : ''}>${galaYear(k)}</option>`).join('')}</select></span></h1>
+      <h2 class="page-title">${GALA_NAMES[id]} <span class="ga-pick">${galaYear(y)}<select data-ga-pick aria-label="Elegir año">${[...d.years].reverse().map(k => `<option value="${k}" ${k === y ? 'selected' : ''}>${galaYear(k)}</option>`).join('')}</select></span></h2>
       ${arrow(d.years[at + 1], I.right, 'Año siguiente')}<p class="ga-sub">${esc(sub)}</p>
       <div class="ga-legend"><span><i class="ga-mark seen">${I.check}</i>Vista</span><span><i class="ga-mark own">${I.play}</i>En tu biblioteca</span><span><i class="ga-mark add">${I.plus}</i>No la tienes</span></div></div>
     ${gaSteps(d)}${body}

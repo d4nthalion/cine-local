@@ -35,17 +35,18 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (_e, l, m) => { if (l >= 3) { console.log('[r]', m); if (/Error/.test(m) && !/Failed to load resource/.test(m)) failed = true; } });
   try {
     for (let i = 0; i < 40; i++) { try { await fetch(U); break; } catch { await wait(150); } }
-    await win.loadURL(U + '/'); await until("!!document.querySelector('#nav [data-nav=awards]')"); await wait(500);
-    await js("document.querySelector('#nav [data-nav=awards]').click()");
+    await win.loadURL(U + '/'); await until("!!document.querySelector('#nav [data-nav=movies]')"); await wait(500);
+    await js("document.querySelector('#nav [data-nav=movies]').click()"); check(await until("!!document.querySelector('.page-tabs [data-nav=awards]')") && await js("!document.querySelector('#nav [data-nav=awards]')"), 'es una pestaña de Películas');
+    await js("document.querySelector('.page-tabs [data-nav=awards]').click()");
     check(await until("document.querySelectorAll('.ga-card').length === 12"), 'del menú, a la última con algo: la criba, con sus 12 categorías');
-    check(/Óscar 2027/.test(await T('.ga-head h1')) && await js("location.pathname === '/premios' && document.querySelector('#nav .active').dataset.nav === 'awards'"), 'título y menú: ' + await T('.ga-head h1'));
+    check(/Óscar 2027/.test(await T('.ga-head h2')) && await js("location.pathname === '/peliculas/premios' && document.querySelector('#nav .active').dataset.nav === 'movies'"), 'título y menú: ' + await T('.ga-head h2'));
     check(/Primera criba.*Ya publicada: 12 categorías.*Nominaciones.*Faltan 22 días.*Gala.*Faltan 74 días/.test(await T('.ga-steps')), 'las fechas: ' + await T('.ga-steps'));
     check(await js("document.querySelectorAll('.ga-card')[0].querySelectorAll('.ga-cell').length === 6 && document.querySelector('.ga-arrow:last-of-type').disabled && !document.querySelector('.cal-seg')"), 'seis carátulas y no hay año siguiente');
     await snap('premios-1-criba');
     await js("document.querySelector('[data-ga-open]').click()");
     check(await js("document.querySelectorAll('.ga-card')[0].querySelectorAll('.ga-cell').length === 15 && /España/.test(document.querySelector('.ga-card.wide').innerText)"), 'ver las 15, con su país');
     await js("document.querySelector('.ga-arrow[title=\"2026\"]').click()");
-    check(await until("document.querySelectorAll('.ga-main .ga-cell').length === 10") && await js("location.pathname === '/premios/oscar/2026'"), 'año anterior, con su dirección');
+    check(await until("document.querySelectorAll('.ga-main .ga-cell').length === 10") && await js("location.pathname === '/peliculas/premios/oscar/2026'"), 'año anterior, con su dirección');
     check(await js("document.querySelectorAll('.ga-card').length === 23 && !document.querySelector('.ga-steps')"), 'las otras 23 categorías');
     check(/Ganadora Una batalla tras otra/.test(await T('.ga-cell.won')) && await js("!!document.querySelector('.ga-cell.won .ga-mark.own[data-open]')"), 'la ganadora, y la marca de la biblioteca');
     check(/Los pecadores \(mi título\)/.test(await T('.ga-main')), 'con el título que tiene aquí');
@@ -56,7 +57,7 @@ app.whenReady().then(async () => {
     await js("document.querySelectorAll('.ga-card')[4].scrollIntoView({ behavior: 'instant' })"); await snap('premios-3-categorias');
     // la Watchlist, sin salir de la página
     await js("document.querySelector('#view').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.ga-main .ga-mark.add').click()");
-    check(await until("!!document.querySelector('.ga-main .ga-mark.saved')") && await js("location.pathname === '/premios/oscar/2026'"), 'a la Watchlist');
+    check(await until("!!document.querySelector('.ga-main .ga-mark.saved')") && await js("location.pathname === '/peliculas/premios/oscar/2026'"), 'a la Watchlist');
     await js(`(async () => { const it = S.lib.items.find(i => /batalla/.test(i.title)); document.body.insertAdjacentHTML('beforeend', '<button id="x" data-action="mark-all" data-id="' + it.id + '" data-watched="1"></button>'); document.querySelector('#x').click(); })()`);
     check(await until("!!document.querySelector('.ga-cell.won .ga-mark.seen')"), 'al marcarla como vista, su marca');
     await js("document.querySelector('[data-ga-view=films]').click()");
@@ -68,11 +69,11 @@ app.whenReady().then(async () => {
     await js('history.back()'); check(await until("document.querySelectorAll('.ga-film').length > 0 && location.search === '?ver=peliculas'"), 'y atrás vuelve a lo mismo');
     await js("document.querySelector('[data-ga-view=\"\"]').click()");
     await js("document.querySelector('[data-ga-award=goya]').click()"); await wait(400);
-    await win.loadURL(U + '/premios/goya/2027'); check(await until("/Goya 2027/.test(document.querySelector('.ga-head h1')?.innerText)") && /Nominaciones Ya publicadas Gala/.test(await T('.ga-steps')), 'los Goya, con nominados y sin ganadores: ' + await T('.ga-steps'));
+    await win.loadURL(U + '/peliculas/premios/goya/2027'); check(await until("/Goya 2027/.test(document.querySelector('.ga-head h2')?.innerText)") && /Nominaciones Ya publicadas Gala/.test(await T('.ga-steps')), 'los Goya, con nominados y sin ganadores: ' + await T('.ga-steps'));
     check(await js("document.querySelectorAll('.ga-main .ga-cell').length === 5 && !document.querySelector('.ga-won, .ga-top') && document.querySelectorAll('.ga-card')[0].querySelectorAll('li').length === 5"), 'los cinco de cada categoría'); await snap('premios-5-goya');
     await win.loadURL(U + '/premios/globos-de-oro/1993'); check(await until("document.querySelectorAll('.ga-main').length === 2"), 'los Globos: drama y comedia'); await snap('premios-6-globos');
-    await win.loadURL(U + '/premios/oscar/1930-2'); check(await until("/1930 \\(2/.test(document.querySelector('.ga-head h1')?.innerText)"), 'el año con dos galas');
-    await js("(() => { const s = document.querySelector('[data-ga-pick]'); s.value = '2026'; s.dispatchEvent(new Event('change', { bubbles: true })); })()"); check(await until("location.pathname === '/premios/oscar/2026' && document.querySelectorAll('.ga-main .ga-cell').length === 10"), 'elegir el año en el desplegable');
+    await win.loadURL(U + '/premios/oscar/1930-2'); check(await until("/1930 \\(2/.test(document.querySelector('.ga-head h2')?.innerText)"), 'el año con dos galas');
+    await js("(() => { const s = document.querySelector('[data-ga-pick]'); s.value = '2026'; s.dispatchEvent(new Event('change', { bubbles: true })); })()"); check(await until("location.pathname === '/peliculas/premios/oscar/2026' && document.querySelectorAll('.ga-main .ga-cell').length === 10"), 'elegir el año en el desplegable');
     await js("document.querySelector('.ga-card [data-director]').click()"); check(await until("location.pathname.startsWith('/directores/p')"), 'una persona abre su página');
     await win.loadURL(U + '/premios/bafta/2026'); check(await until("/No hay datos/.test(document.querySelector('.ga-page .empty')?.innerText)"), 'una sin datos lo dice');
     const bad = await fetch(U + '/api/galas/otra'); check(bad.status === 400 && (await fetch(U + '/api/galas/oscar?year=../x')).status === 400, 'petición no válida');

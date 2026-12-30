@@ -641,7 +641,7 @@ function directorChip(d) {
 }
 
 /** Películas y Directores, como pestañas de la sección Películas */
-const movieTabs = on => `<div class="list-tabs page-tabs">${[['movies', 'Películas'], ['directors', 'Directores'], ['movie-releases', 'Estrenos']]
+const movieTabs = on => `<div class="list-tabs page-tabs">${[['movies', 'Películas'], ['directors', 'Directores'], ['movie-releases', 'Estrenos'], ['awards', 'Premios']]
   .map(([k, l]) => `<button class="gchip ${on === k ? 'on' : ''}" data-nav="${k}">${l}</button>`).join('')}</div>`;
 const seriesTabs = on => `<div class="list-tabs page-tabs">${[['series', 'Series'], ['series-releases', 'Estrenos']]
   .map(([k, l]) => `<button class="gchip ${on === k ? 'on' : ''}" data-nav="${k}">${l}</button>`).join('')}</div>`;
@@ -4424,11 +4424,11 @@ function render(keepScroll = false) {
   }
   view.innerHTML = html;
   if (WEB) document.title = pageTitle(r);
-  // Directores es una pestaña de Películas, y Sagas y cada colección, de Colecciones
+  // Directores y Premios son pestañas de Películas, y Sagas y cada colección, de Colecciones
   // y Peticiones, Usuarios, Registro y Descargas, de Administración
   const section = ADMIN_ROUTES.includes(r.name) && adminOn() ? 'admin'
     : r.name === 'year' ? (r.type === 'movie' ? 'movies' : 'series')
-    : { directors: 'movies', director: 'movies', actor: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections', 'list-edit': 'list' }[r.name] || r.name;
+    : { directors: 'movies', awards: 'movies', director: 'movies', actor: 'movies', 'movie-releases': 'movies', 'series-releases': 'series', sagas: 'collections', collection: 'collections', 'collection-edit': 'collections', 'list-edit': 'list' }[r.name] || r.name;
   if (section === 'admin' && r.name !== 'user') S.adminTab = r.name;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
   if (r.name === 'director') loadPerson(r.id);
@@ -4510,7 +4510,7 @@ function pathFor(r) {
     case 'sagas': return '/colecciones/sagas';
     case 'collection-edit': return '/colecciones/editar';
     case 'collection': { const c = collById(r.id); return `/colecciones/${e(r.id)}${c?.name ? '/' + slug(c.name) : ''}`; }
-    case 'awards': return `/premios${r.id ? '/' + galaSlug(r.id) + (r.y ? '/' + r.y : '') : ''}${r.v === 'films' ? '?ver=peliculas' : ''}`;
+    case 'awards': return `/peliculas/premios${r.id ? '/' + galaSlug(r.id) + (r.y ? '/' + r.y : '') : ''}${r.v === 'films' ? '?ver=peliculas' : ''}`;
     case 'settings': return '/ajustes';
     case 'downloads': return '/descargas';
     case 'requests': return '/peticiones';
@@ -4533,6 +4533,7 @@ function pathFor(r) {
 function routeFromPath(pathname, search) {
   const seg = pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   const [a, b, c] = seg, type = a === 'peliculas' ? 'movie' : a === 'series' ? 'series' : null;
+  if (a === 'premios' || (a === 'peliculas' && b === 'premios')) { const [x, y] = seg.slice(a === 'premios' ? 1 : 2); return { name: 'awards', ...galaFromPath(x, y), ...(new URLSearchParams(search).get('ver') === 'peliculas' && { v: 'films' }) }; }
   if (type) {
     const list = type === 'movie' ? 'movies' : 'series';
     if (!b) return { name: list };
@@ -4548,7 +4549,6 @@ function routeFromPath(pathname, search) {
   if ((a === 'reparto' || a === 'guionistas') && /^\d+$/.test(b || '')) return { name: a === 'reparto' ? 'actor' : 'writer', id: +b };
   if (a === 'buscar') { const q = new URLSearchParams(search).get('q') || ''; return q ? { name: 'search', q } : { name: 'home' }; }
   if (a === 'colecciones') return b === 'sagas' ? { name: 'sagas' } : b && b !== 'editar' ? { name: 'collection', id: b } : { name: 'collections' };
-  if (a === 'premios') return { name: 'awards', ...galaFromPath(b, c), ...(new URLSearchParams(search).get('ver') === 'peliculas' && { v: 'films' }) };
   if (a === 'usuarios') return b ? { name: 'user', id: b } : { name: 'users' };
   if (a === 'perfil' && b === 'objetivo') return c && c !== 'nuevo' ? { name: 'goal-edit', id: c } : { name: 'goal-edit' };
   const sub = { objetivos: 'profile-goals', ranking: 'profile-ranking', logros: 'profile-achievements', mapa: 'profile-map' }, pais = new URLSearchParams(search).get('pais'), at = b === 'mapa' || c === 'mapa' ? { c: /^[A-Z]{2}$/.test(pais || '') ? pais : null } : {};
