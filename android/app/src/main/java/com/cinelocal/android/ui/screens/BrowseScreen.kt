@@ -129,11 +129,12 @@ fun BrowseScreen(kind: BrowseKind, nav: Nav, header: (@Composable () -> Unit)? =
         ScreenTitle(kind.title, if (header != null) null else base.size)
         if (header != null) header()
         else {
-            val tabs = if (movies) listOf("Todas", "Estrenos", "Por año", "Directores", "Sagas") else listOf("Todas", "Estrenos", "Por año", "Animación")
+            val tabs = if (movies) movieTabs() else listOf("Todas", "Estrenos", "Por año", "Animación")
             TextTabs(tabs, view, { i ->
                 when {
                     movies && i == 3 -> nav.directors()
                     movies && i == 4 -> nav.sagas()
+                    movies && i == 5 -> nav.awards()
                     else -> view = i
                 }
             }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp))

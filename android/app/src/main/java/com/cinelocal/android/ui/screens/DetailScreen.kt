@@ -127,6 +127,11 @@ import com.cinelocal.android.ui.components.DlActions
 import com.cinelocal.android.ui.components.DlMenuItems
 import com.cinelocal.android.ui.components.DlTarget
 import com.cinelocal.android.ui.components.DownloadRing
+import com.cinelocal.android.core.MediaInfo
+import com.cinelocal.android.core.TrackPick
+import com.cinelocal.android.core.Tracks
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.ExpandMore
 import com.cinelocal.android.ui.components.EpisodeDownloadIcon
 import com.cinelocal.android.ui.components.dlStatusText
 import com.cinelocal.android.ui.components.rememberDlActions
@@ -209,7 +214,21 @@ fun DetailScreen(id: String, nav: Nav) {
     var versionId by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val version = t.item.versions.firstOrNull { it.id == versionId } ?: Versions.current(t.item, progress)
     val tv = remember(t, version) { Versions.only(t, version) }
-    val playFromStart = { nav.play(t.id, st?.ep?.id, fromStart = true, version = version?.id) }
+    // las pistas del vídeo elegido (con el servidor), para escoger audio y subtítulos antes de reproducir
+    val videoId = version?.id ?: t.item.id
+    val tracksInfo by androidx.compose.runtime.produceState<MediaInfo?>(null, videoId, t.isMovie, offline) {
+        value = null
+        if (t.isMovie && server && !offline) value = repo.mediaInfo(videoId)?.let { i ->
+            // los archivos de al lado que la app no conoce no se pueden poner
+            i.copy(subs = i.subs.filter { s -> !s.key.startsWith("x") || (s.key.drop(1).toIntOrNull() ?: 99) < tv.item.subs.size })
+        }
+    }
+    var audioPick by rememberSaveable(id, videoId) { mutableStateOf<Int?>(null) }
+    var subPick by rememberSaveable(id, videoId) { mutableStateOf<String?>(null) }
+    val tracks = TrackPick(audioPick, subPick).takeIf { audioPick != null || subPick != null }
+    val playFromStart = { nav.play(t.id, st?.ep?.id, fromStart = true, version = version?.id, tracks = tracks) }
+    val recs = repo.social.collectAsStateWithLifecycle().value.recs.filter { it.entry.key in Lists.keysOf(t) }
+    var recommending by remember { mutableStateOf(false) }
 
     val dla = rememberDlActions()
 
@@ -239,7 +258,11 @@ fun DetailScreen(id: String, nav: Nav) {
                         t.item.tags.forEach { TagPill(it) }
                         if (server && canFix) AddTagPill { tagging = true }
                     }
-                    MetaLine(t)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        MetaLine(t)
+                        m?.tmdbId?.let { AwardsButton(if (t.isMovie) "movie" else "series", it, t.year, nav) }
+                    }
+                    if (recs.isNotEmpty()) RecommendedLine(recs)
                     lbOf(t, lbById)?.let { LbLine(it, nav) }
                     ratings.all[Lists.entryOf(t).key]?.takeIf { server }?.let { r -> MyRating(r.show(ratings.scale)) { rating = true } }
 
@@ -247,7 +270,8 @@ fun DetailScreen(id: String, nav: Nav) {
                         if (t.item.versions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             t.item.versions.forEach { v -> PillChip(v.label, v.id == version?.id) { versionId = v.id } }
                         }
-                        PlayButtons(tv, progress, st, nav, version = version?.id)
+                        tracksInfo?.let { i -> TrackPickers(i, audioPick, subPick, { audioPick = it }) { subPick = it } }
+                        PlayButtons(tv, progress, st, nav, version = version?.id, tracks = tracks)
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             ActionIcon(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Watchlist", on = inWl) { repo.toggleWatchlist(t) }
                             ActionIcon(if (inLists) Icons.Rounded.Check else Icons.Rounded.Add, "Lista", on = inLists) { showLists = true }
@@ -344,6 +368,7 @@ fun DetailScreen(id: String, nav: Nav) {
                     if (canFix) add(SheetAction(SheetIcons.fix, "Corregir emparejamiento", "Si TMDB ha puesto la que no es") { menu = false; identifying = true })
                     if (server && canFix) add(SheetAction(SheetIcons.poster, "Cambiar carátula") { menu = false; nav.posters(t.id) })
                     if (server && me?.admin == true) add(SheetAction(SheetIcons.collection, "Añadir a una colección") { menu = false; collecting = true })
+                    if (server && me?.social == true) add(SheetAction(Icons.AutoMirrored.Rounded.Send, "Recomendar…", "A otros usuarios de CineLocal") { menu = false; recommending = true })
                     if (canPlayFromStart) add(SheetAction(SheetIcons.fromStart, "Reproducir desde el principio") { menu = false; playFromStart() })
                     if (!t.isMovie) {
                         add(SheetAction(SheetIcons.watched, if (watched) "Marcar la serie como no vista" else "Marcar la serie como vista") {
@@ -369,6 +394,7 @@ fun DetailScreen(id: String, nav: Nav) {
     if (identifying) IdentifyDialog(version?.let { tv.copy(item = tv.item.copy(id = it.id)) } ?: t) { identifying = false }
     if (rating) RatingDialog(t) { rating = false }
     if (collecting) CollectionPickSheet(t) { collecting = false }
+    if (recommending) RecommendSheet(Lists.entryOf(t)) { recommending = false }
     if (tagging) TagsDialog(t.id, t.item.tags) { tagging = false }
 }
 
@@ -416,8 +442,15 @@ private fun About(t: Title, nav: Nav, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Overview(m?.overview ?: "Sin sinopsis.", Modifier.padding(top = 4.dp))
         val cast = m?.cast.orEmpty().take(3).map { it.name }
-        if (m?.director != null || m?.creators != null || cast.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (m?.director != null || m?.creators != null || !m?.writers.isNullOrEmpty() || cast.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             m?.director?.let { Credit("Dirección", it.split(",").map(String::trim)) { name -> nav.director(name) } }
+            // quien también la dirige, a su página de director
+            m?.writers?.takeIf { it.isNotEmpty() }?.let { ws ->
+                Credit("Guion", ws.map { it.name }) { name ->
+                    val w = ws.first { it.name == name }
+                    if (m.directors.any { it.id == w.id && w.id != null }) nav.director(name, w.id) else nav.writer(name, w.id)
+                }
+            }
             m?.creators?.let { Credit("Creada por", it.split(",").map(String::trim), null) }
             if (cast.isNotEmpty()) Credit("Reparto", cast) { name -> nav.person(name) }
         }
@@ -482,12 +515,12 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
 }
 
 @Composable
-private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav, bar: Boolean = true, version: String? = null) {
+private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesState?, nav: Nav, bar: Boolean = true, version: String? = null, tracks: TrackPick? = null) {
     if (t.isMovie) {
         val p = if (version != null) Versions.own(progress[t.item.path]) else progress[t.item.path]
         val resume = p != null && !p.watched && p.pos > 30
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PrimaryButton(if (resume) "Continuar · " + fmtLeft(p!!.dur - p.pos).replaceFirstChar { it.lowercase() } else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id, version = version) }
+            PrimaryButton(if (resume) "Continuar · " + fmtLeft(p!!.dur - p.pos).replaceFirstChar { it.lowercase() } else "Reproducir", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow) { nav.play(t.id, version = version, tracks = tracks) }
             if (resume && bar) ProgressLine(fraction(p))
         }
     } else if (st != null) {
@@ -500,6 +533,38 @@ private fun PlayButtons(t: Title, progress: Map<String, Progress>, st: SeriesSta
         PrimaryButton(label, Modifier.fillMaxWidth(), if (st.mode == SeriesMode.DONE) Icons.Rounded.Replay else Icons.Rounded.PlayArrow) {
             nav.play(t.id, st.ep.id, fromStart = st.mode == SeriesMode.DONE)
         }
+    }
+}
+
+/** «Audio: Español · 5.1» y «Subtítulos: Desactivados»: las pistas del vídeo, con lo que se pondrá marcado, para elegir otra */
+@Composable
+private fun TrackPickers(info: MediaInfo, audio: Int?, sub: String?, onAudio: (Int) -> Unit, onSub: (String) -> Unit) {
+    if (info.audio.size < 2 && info.subs.isEmpty()) return
+    val s = LocalContext.current.repo.settings.flow.collectAsStateWithLifecycle().value
+    val auto = Tracks.auto(info, s.audioLang, s.subLang, s.subMode, audio)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (info.audio.isNotEmpty()) TrackMenu("Audio", remember(info) { Tracks.audioLabels(info.audio) }, audio ?: auto.audio ?: 0, Modifier.weight(1f), onAudio)
+        val keys = listOf(Tracks.OFF) + info.subs.map { it.key }
+        TrackMenu("Subtítulos", remember(info) { listOf("Desactivados") + Tracks.subLabels(info.subs) }, keys.indexOf(sub ?: auto.sub).coerceAtLeast(0), Modifier.weight(1f)) { onSub(keys[it]) }
+    }
+}
+
+@Composable
+private fun TrackMenu(title: String, options: List<String>, selected: Int, modifier: Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxWidth().tapFade(enabled = options.size > 1) { open = true }.background(CL.bg2, RoundedCornerShape(10.dp)).border(1.dp, CL.line, RoundedCornerShape(10.dp))
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp), color = CL.text3)
+                Text(options.getOrElse(selected) { "" }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (options.size > 1) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = CL.text2)
+        }
+        AppMenu(open, { open = false }) { options.forEachIndexed { i, o -> AppMenuItem(o, i == selected) { open = false; onPick(i) } } }
     }
 }
 

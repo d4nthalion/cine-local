@@ -13,6 +13,16 @@ import com.cinelocal.android.core.Rating
 import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.UserList
+import com.cinelocal.android.core.AwardGroup
+import com.cinelocal.android.core.FullMap
+import com.cinelocal.android.core.FullRanking
+import com.cinelocal.android.core.Gala
+import com.cinelocal.android.core.MediaInfo
+import com.cinelocal.android.core.SegKind
+import com.cinelocal.android.core.SegRequest
+import com.cinelocal.android.core.Segment
+import com.cinelocal.android.core.SkipSegments
+import com.cinelocal.android.core.Social
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.nullable
@@ -88,7 +98,9 @@ class CineServer(url: String, private val token: String = "", private val http: 
         /** el último Wrapped publicado en el que sale (server/wrapped.js) */
         val wrapped: WrappedInfo? = null,
         /** anunciadas que aún no han llegado */
-        val upcoming: List<Upcoming> = emptyList()
+        val upcoming: List<Upcoming> = emptyList(),
+        /** lo que le recomiendan y las listas que comparten con él (sólo con el permiso) */
+        val social: JsonObject? = null
     )
 
     // ---------------------------------------------------------------- Wrapped (el resumen de la temporada)
@@ -155,7 +167,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         val upcoming: List<Upcoming> = emptyList(),
         val contHidden: Map<String, Long> = emptyMap(),
         val hidden: Map<String, Long> = emptyMap(),
-        val ratings: Ratings = Ratings()
+        val ratings: Ratings = Ratings(),
+        val social: Social = Social()
     )
 
     /** Sus notas (clave «movie:603») y la escala en la que puntúa */
@@ -209,7 +222,8 @@ class CineServer(url: String, private val token: String = "", private val http: 
         }.toMap()
         // las imágenes subidas a una colección vienen como /api/collection-image/…: con el dominio del servidor
         val colls = v.collections.map { c -> c.copy(poster = c.poster?.let(::abs), backdrop = c.backdrop?.let(::abs)) }
-        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) }, v.contHidden, v.hidden, ratingsOf(v.ratings, v.ratingScale))
+        return Library(items, meta, links, v.progress, v.favorites, v.lists, v.error, colls, v.collectionsSeenAt, v.news.map(::absNotif), v.wrapped, v.upcoming.map { it.copy(poster = it.poster?.let(::abs)) }, v.contHidden, v.hidden, ratingsOf(v.ratings, v.ratingScale),
+            v.social?.let { s -> runCatching { json.decodeFromJsonElement(Social.serializer(), s) }.getOrNull() } ?: Social())
     }
 
     fun reportProgress(id: String, pos: Double, dur: Double) {
@@ -265,6 +279,63 @@ class CineServer(url: String, private val token: String = "", private val http: 
         return json.decodeFromString(ListSerializer(UserList.serializer()), request(post("/api/lists", body)))
     }
 
+    /** Sólo las listas, tal como están ahora en el servidor */
+    fun lists(): List<UserList> = json.decodeFromString<ListsOnly>(get("/api/library?client=app")).lists
+    @Serializable private data class ListsOnly(val lists: List<UserList> = emptyList())
+
+    /** Cambiar una lista entera (para las notas). Una nota vacía la quita; las imágenes de la lista no se tocan */
+    fun updateList(l: UserList): List<UserList> = json.decodeFromString(ListSerializer(UserList.serializer()), request(post("/api/lists", buildJsonObject {
+        put("op", "update"); put("id", l.id); put("name", l.name); put("description", l.description); put("ranked", l.ranked); put("items", noted(l.items))
+    }.toString())))
+    private fun noted(items: List<ListEntry>) = json.encodeToJsonElement(ListSerializer(ListEntry.serializer()), items.map { it.copy(note = it.note ?: "") })
+
+    // ---------------------------------------------------------------- lo social: recomendar y compartir listas (Library.socialOp)
+
+    @Serializable private data class Names(val people: List<String> = emptyList())
+    /** Con quién puede compartir y a quién recomendar */
+    fun socialPeople(): List<String> = json.decodeFromString<Names>(get("/api/social/people")).people
+    private fun social(o: JsonObject) = json.parseToJsonElement(request(post("/api/social", o.toString()))) as JsonObject
+    private fun names(l: List<String>) = json.encodeToJsonElement(ListSerializer(String.serializer()), l)
+    private fun entry(e: ListEntry) = json.encodeToJsonElement(ListEntry.serializer(), e)
+
+    fun recommend(e: ListEntry, to: List<String>, text: String) { social(buildJsonObject { put("op", "recommend"); put("to", names(to)); put("entry", entry(e.copy(note = null))); put("text", text) }) }
+    fun hideRecommendation(id: String) { social(buildJsonObject { put("op", "rec-hide"); put("id", id) }) }
+    /** [to] vacío: deja de compartirla */
+    fun shareList(id: String, to: List<String>, edit: Boolean) { social(buildJsonObject { put("op", "share"); put("id", id); put("to", names(to)); put("edit", edit) }) }
+    /** Crea o quita el enlace público de una lista; devuelve su clave */
+    fun linkList(id: String, on: Boolean): String? = social(buildJsonObject { put("op", "link"); put("id", id); put("on", on) })["link"]?.jsonPrimitive?.contentOrNull
+    /** La dirección que se pasa: cualquiera que la tenga ve la lista */
+    fun listUrl(link: String) = "$base/l/$link"
+    fun sharedToggle(owner: String, id: String, e: ListEntry) { social(buildJsonObject { put("op", "shared-toggle"); put("owner", owner); put("id", id); put("entry", entry(e)) }) }
+    fun sharedUpdate(owner: String, id: String, items: List<ListEntry>) { social(buildJsonObject { put("op", "shared-update"); put("owner", owner); put("id", id); put("items", noted(items)) }) }
+    fun sharedLeave(owner: String, id: String) { social(buildJsonObject { put("op", "shared-leave"); put("owner", owner); put("id", id) }) }
+    /** Las listas compartidas y las recomendaciones, tal como están ahora */
+    fun social(): Social = json.decodeFromString<SocialOnly>(get("/api/library?client=app")).social
+    @Serializable private data class SocialOnly(val social: Social = Social())
+
+    // ---------------------------------------------------------------- premios, pistas y tramos
+
+    /** type: movie, series o person. Vacío si no tiene; lanza si no se han podido pedir */
+    fun awards(type: String, id: Int, year: Int?): List<AwardGroup> =
+        json.decodeFromString(ListSerializer(AwardGroup.serializer()).nullable, get("/api/awards/$type/$id" + (year?.let { "?year=$it" } ?: ""))) ?: throw IOException("Sin datos de premios")
+    /** La gala de un año («1930-2» la segunda) o, sin él, la última */
+    fun gala(award: String, year: String?): Gala = json.decodeFromString(get("/api/galas/$award" + (year?.let { "?year=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))
+    /** Las pistas de audio y subtítulos de un vídeo */
+    fun mediaInfo(id: String): MediaInfo = json.decodeFromString(get("/api/media/" + java.net.URLEncoder.encode(id, "UTF-8") + "/info"))
+
+    @Serializable private data class SegJson(val kind: String = "", val start: Double = 0.0, val end: Double? = null)
+    @Serializable private data class SegsJson(val own: Boolean = false, val segments: List<SegJson> = emptyList())
+    /** Intro, resumen y créditos medidos en los archivos del servidor; null si de este vídeo no los tiene */
+    fun segments(r: SegRequest): List<Segment>? {
+        val q = if (r.isEpisode) "type=tv&tmdbId=${r.tmdbId}&season=${r.season}&episode=${r.episode}" else "type=movie&tmdbId=${r.tmdbId}"
+        val o = json.decodeFromString<SegsJson>(get("/api/segments?v=2&$q"))
+        if (!o.own) return null
+        return o.segments.mapNotNull { s ->
+            val kind = SegKind.entries.firstOrNull { it.name.equals(s.kind, ignoreCase = true) } ?: return@mapNotNull null
+            SkipSegments.normalize(kind, (s.start * 1000).toLong(), s.end?.let { (it * 1000).toLong() })
+        }
+    }
+
     /**
      * Pide una película que no está en la biblioteca: llega a Peticiones del servidor y a los administradores
      * (server/requests.js). Si otro usuario ya la pidió, se suma a esa petición.
@@ -310,7 +381,9 @@ class CineServer(url: String, private val token: String = "", private val http: 
     /** mod: carpetas de los NAS en los que, sin ser administrador, puede corregir coincidencias (moderador) */
     @Serializable data class Me(val user: String = "", val admin: Boolean = false, val mod: List<String> = emptyList(), val downloads: Boolean = false, val tvLink: Boolean = false,
         /** puede ver los perfiles de otros (y ellos el suyo); su nombre visible y su foto */
-        val profiles: Boolean = false, val profile: ProfileCard? = null)
+        val profiles: Boolean = false, val profile: ProfileCard? = null,
+        /** puede compartir listas y recomendar */
+        val social: Boolean = false)
     fun me(): Me = json.decodeFromString(get("/api/me"))
 
     // ---------------------------------------------------------------- perfil (server/profile.js)
@@ -318,8 +391,11 @@ class CineServer(url: String, private val token: String = "", private val http: 
     @Serializable data class People(val people: List<ProfileCard> = emptyList())
     /** Los perfiles de los demás que puede ver */
     fun people(): List<ProfileCard> = json.decodeFromString<People>(get("/api/profiles")).people
-    fun profile(user: String): Profile = json.decodeFromString(get("/api/profile/" + java.net.URLEncoder.encode(user, "UTF-8").replace("+", "%20")))
-    /** Cambiar lo que venga en [patch] (name, bio, letterboxd, photo, backdrop, movies, series, movies5, series5, showcase); lo demás queda igual */
+    private fun profilePath(user: String) = "/api/profile/" + java.net.URLEncoder.encode(user, "UTF-8").replace("+", "%20")
+    fun profile(user: String): Profile = json.decodeFromString(get(profilePath(user)))
+    fun ranking(user: String): FullRanking = json.decodeFromString(get(profilePath(user) + "/ranking"))
+    fun map(user: String): FullMap = json.decodeFromString(get(profilePath(user) + "/map"))
+    /** Cambiar lo que venga en [patch] (name, bio, letterboxd, photo, backdrop, movies, series, movies5, series5, showcase, rankPicks, rankTie); lo demás queda igual */
     fun setProfile(patch: JsonObject): Profile = json.decodeFromString(request(post("/api/profile", patch.toString())))
     /** kind: photo (cuadrada) o backdrop (16:9), ya encuadrada, en JPEG */
     fun setProfileImage(kind: String, jpeg: ByteArray): Profile {
@@ -416,11 +492,11 @@ class CineServer(url: String, private val token: String = "", private val http: 
         /** estreno (AAAA-MM-DD) y minutos: para dejar fuera lo que no ha salido y los cortos */
         val date: String? = null, val runtime: Int? = null
     )
-    /** Ficha de una persona: biografía y lo que ha dirigido (films), interpretado (acted) y los ids de sus series (shows) */
+    /** Ficha de una persona: biografía y lo que ha dirigido (films), escrito sin dirigirlo (written), interpretado (acted) y los ids de sus series (shows) */
     @Serializable data class PersonInfo(
         val id: Int, val name: String = "", val bio: String? = null, val photo: String? = null,
         val birthday: String? = null, val deathday: String? = null, val place: String? = null, val department: String? = null, val gender: Int = 0,
-        val films: List<Credit> = emptyList(), val acted: List<Credit> = emptyList(), val shows: List<Int> = emptyList()
+        val films: List<Credit> = emptyList(), val written: List<Credit> = emptyList(), val acted: List<Credit> = emptyList(), val shows: List<Int> = emptyList()
     )
     @Serializable private data class FoundId(val id: Int? = null)
 

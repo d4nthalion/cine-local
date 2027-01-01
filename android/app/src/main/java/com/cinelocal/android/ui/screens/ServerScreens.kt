@@ -106,12 +106,17 @@ fun ago(ts: Long): String {
 
 // ---------------------------------------------------------------- Directores (pestaña de Películas)
 
+/** Las pestañas de Películas; los premios los da CineLocal Server */
+@Composable
+fun movieTabs(): List<String> = listOf("Todas", "Estrenos", "Por año", "Directores", "Sagas") +
+    if (LocalContext.current.repo.settings.flow.collectAsStateWithLifecycle().value.server) listOf("Premios") else emptyList()
+
 /** Pestañas Películas · Directores, arriba de las dos pantallas */
 @Composable
 fun MovieTabs(selected: Int, nav: Nav) {
-    TextTabs(listOf("Todas", "Estrenos", "Por año", "Directores", "Sagas"), selected, { i ->
-        if (i != selected) when (i) { 3 -> nav.directors(); 4 -> nav.sagas(); else -> nav.back() }
-    }, Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp))
+    TextTabs(movieTabs(), selected, { i ->
+        if (i != selected) when (i) { 3 -> nav.directors(); 4 -> nav.sagas(); 5 -> nav.awards(); else -> nav.section("movies") }
+    }, Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState(if (selected > 3) Int.MAX_VALUE else 0)).padding(horizontal = 16.dp))
 }
 
 data class Director(val name: String, val photo: String?, val films: List<Title>)

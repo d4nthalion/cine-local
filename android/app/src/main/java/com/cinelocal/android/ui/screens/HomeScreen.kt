@@ -133,7 +133,9 @@ fun HomeScreen(nav: Nav) {
     val lbEntries by repo.lbEntries.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
     val soon by repo.upcoming.collectAsStateWithLifecycle()
-    val plan = repo.profile.flow.collectAsStateWithLifecycle().value.plan
+    val profile by repo.profile.flow.collectAsStateWithLifecycle()
+    val plan = profile.plan
+    val social by repo.social.collectAsStateWithLifecycle()
 
     // sin biblioteca: Entrar (con CineLocal Server) o, desde ahí, la carpeta de red en Ajustes
     if (!settings.configured) { LoginScreen(nav); return }
@@ -251,6 +253,15 @@ fun HomeScreen(nav: Nav) {
                 }
             }
             section("Añadidas recientemente", { nav.tab("movies") }, first = isFirst(), gap = 10.dp) { items(recent, key = { "rec-" + it.id }) { poster(it) } }
+            // lo que te han recomendado y aún no has visto, una vez cada título
+            val recs = social.recs.groupBy { it.entry.key }.values.map { l -> Triple(l.first().entry, l.map { repo.nameOf(it.from) }.distinct().joinToString(", "), Lists.owned(l.first().entry, titles)) }
+                .filter { (e, _, t) -> if (t != null) !isWatched(t, progress) else e.tmdb != null && !(e.type == "movie" && lbById[e.tmdb]?.film?.watched == true) }.take(30)
+            if (recs.isNotEmpty()) section("Te han recomendado") {
+                items(recs, key = { "rc-" + it.first.key }) { (e, from, t) ->
+                    if (t != null) PosterCard(t, false, movieProgress(t), CARD_W, lbOf(t, lbById), sub = "De $from") { nav.detail(t.id) }
+                    else Lists.asLbEntry(e).let { lb -> MissingCard(lb, CARD_W, lb.key in user.requested, sub = "De $from", entry = e) { sheet = lb } }
+                }
+            }
             // lo que un administrador ha anunciado que llegará (cuando salga en digital), por fecha
             if (soon.isNotEmpty()) section("Próximamente") {
                 items(soon, key = { "up-" + it.id }) { u ->
@@ -264,7 +275,7 @@ fun HomeScreen(nav: Nav) {
             }
             // lo que toca ver este mes según los objetivos del perfil
             if (settings.server) plan?.takeIf { it.items.isNotEmpty() }?.let { p ->
-                section(Profiles.planTitle(p, home = true), { nav.tab("profile") }) {
+                section(Profiles.planTitle(p, home = true), { nav.goals(profile.user) }) {
                     items(p.items, key = { "plan-" + it.key }) { e ->
                         val l = e.asList()
                         val t = Lists.owned(l, titles)

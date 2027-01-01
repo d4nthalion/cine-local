@@ -9,6 +9,8 @@ import com.cinelocal.android.core.Letterboxd
 import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.Lists
 import com.cinelocal.android.core.UserList
+import com.cinelocal.android.core.SharedList
+import com.cinelocal.android.core.Social
 import com.cinelocal.android.core.LibraryData
 import com.cinelocal.android.core.LibraryItem
 import com.cinelocal.android.core.LibraryScanner
@@ -105,7 +107,7 @@ class Repository(private val context: Context) {
     // ---------------------------------------------------------------- saltar intro (TheIntroDB)
 
     /** Tramos de intro, resumen y créditos, con caché en skip.json */
-    val introDb = IntroDb(dir, scope, version = { updater.installed })
+    val introDb = IntroDb(dir, scope, version = { updater.installed }, own = { r -> if (settings.value.server) server().segments(r) else null })
 
     /** Qué preguntar a TheIntroDB por una película ([e] null) o un episodio; null si el título no está identificado en TMDB */
     fun segRequest(t: Title, e: Episode?): SegRequest? {
@@ -215,7 +217,7 @@ class Repository(private val context: Context) {
         CineServer(url).login(user, password, otp)
     }
 
-    suspend fun serverLogout() = withContext(Dispatchers.IO) { Push.unregister(context, server()); server().logout(); profile.set(Profile()); people.value = emptyList(); others.value = emptyMap(); me.value = null }
+    suspend fun serverLogout() = withContext(Dispatchers.IO) { Push.unregister(context, server()); server().logout(); profile.set(Profile()); people.value = emptyList(); others.value = emptyMap(); me.value = null; social.value = Social(); awardsCache.clear(); rankings.value = emptyMap(); maps.value = emptyMap() }
 
     // La biblioteca, los metadatos, el progreso y las listas de la carpeta de red se guardan aparte mientras se usa
     // el servidor (y al revés), para que cambiar de origen no mezcle ni pierda nada
@@ -282,6 +284,7 @@ class Repository(private val context: Context) {
         news.value = r.news
         wrapped.value = r.wrapped
         upcoming.value = r.upcoming
+        social.value = r.social
         Push.sync(context)   // apunta el móvil para los avisos push (sólo la primera vez o si algo cambia)
         val now = System.currentTimeMillis()
         val lastSync = library.value.scannedAt
@@ -523,6 +526,74 @@ class Repository(private val context: Context) {
     }
 
     /**
+     * La nota de un título en una lista propia. Se manda la lista entera, así que antes se pide la de ahora: si no, se
+     * llevaría por delante lo añadido desde otro sitio
+     */
+    suspend fun noteOp(id: String, key: String, note: String) {
+        if (!settings.value.server) { userState.update { it.copy(lists = Lists.setNote(it.lists, id, key, note)) }; return }
+        val seq = listSeq.incrementAndGet()
+        val lists = withContext(Dispatchers.IO) {
+            val l = server().lists().firstOrNull { it.id == id } ?: throw IOException("Esa lista ya no existe")
+            server().updateList(l.copy(items = Lists.withNote(l.items, key, note)))
+        }
+        if (seq == listSeq.get()) userState.update { it.copy(lists = lists) }
+    }
+
+    // ---------------------------------------------------------------- recomendar y compartir listas (sólo con el permiso)
+
+    /** Lo que te recomiendan y las listas que comparten contigo */
+    val social = MutableStateFlow(Social())
+    suspend fun socialPeople() = withContext(Dispatchers.IO) { server().socialPeople() }
+    /** El nombre que se ve de un usuario */
+    fun nameOf(user: String) = people.value.firstOrNull { it.user == user }?.name?.ifEmpty { null } ?: user
+    suspend fun recommend(e: ListEntry, to: List<String>, text: String) = withContext(Dispatchers.IO) { server().recommend(e, to, text) }
+    suspend fun hideRecommendations(ids: List<String>) = withContext(Dispatchers.IO) {
+        val sv = server()
+        ids.forEach(sv::hideRecommendation)
+        social.update { s -> s.copy(recs = s.recs.filter { it.id !in ids }) }
+    }
+    private fun changeList(id: String, f: (UserList) -> UserList) = userState.update { st -> st.copy(lists = st.lists.map { if (it.id == id) f(it) else it }) }
+    suspend fun shareList(id: String, to: List<String>, edit: Boolean) = withContext(Dispatchers.IO) {
+        server().shareList(id, to, edit)
+        changeList(id) { it.copy(share = if (to.isEmpty()) null else com.cinelocal.android.core.ListShare(to, edit)) }
+    }
+    suspend fun linkList(id: String, on: Boolean): String? = withContext(Dispatchers.IO) {
+        val link = server().linkList(id, on)
+        changeList(id) { it.copy(link = link) }
+        link
+    }
+    fun listUrl(link: String) = server().listUrl(link)
+    /** Añadir o quitar un título de una lista de otro (si te deja); si falla, vuelve a como estaba */
+    suspend fun sharedToggle(l: SharedList, e: ListEntry) {
+        val before = social.value
+        social.update { s -> s.copy(shared = s.shared.map { x -> if (x.key != l.key) x else x.copy(items = if (x.items.any { it.key == e.key }) x.items.filter { it.key != e.key } else listOf(e) + x.items) }) }
+        try { withContext(Dispatchers.IO) { server().sharedToggle(l.owner, l.id, e) } } catch (ex: Exception) { social.value = before; throw ex }
+    }
+    suspend fun sharedNote(l: SharedList, key: String, note: String) = withContext(Dispatchers.IO) {
+        val now = server().social().shared.firstOrNull { it.key == l.key } ?: throw IOException("Esa lista ya no está compartida contigo")
+        val items = Lists.withNote(now.items, key, note)
+        server().sharedUpdate(l.owner, l.id, items)
+        social.update { s -> s.copy(shared = s.shared.map { if (it.key == l.key) it.copy(items = items) else it }) }
+    }
+    suspend fun sharedLeave(l: SharedList) = withContext(Dispatchers.IO) {
+        server().sharedLeave(l.owner, l.id)
+        social.update { s -> s.copy(shared = s.shared.filter { it.key != l.key }) }
+    }
+
+    // ---------------------------------------------------------------- premios y pistas
+
+    private val awardsCache = java.util.concurrent.ConcurrentHashMap<String, List<com.cinelocal.android.core.AwardGroup>>()
+    /** Los premios que ya se han pedido, para que salgan al momento */
+    fun knownAwards(type: String, id: Int) = awardsCache["$type:$id"]
+    /** Los de un título o una persona (sólo con el servidor); null si no se han podido pedir */
+    suspend fun awards(type: String, id: Int, year: Int?) = knownAwards(type, id) ?: if (!settings.value.server) null else withContext(Dispatchers.IO) {
+        runCatching { com.cinelocal.android.core.Awards.sorted(server().awards(type, id, year)) }.getOrNull()?.also { awardsCache["$type:$id"] = it }
+    }
+    suspend fun gala(award: String, year: String?) = withContext(Dispatchers.IO) { server().gala(award, year) }
+    /** Las pistas de un vídeo; null sin servidor o si no se puede leer */
+    suspend fun mediaInfo(id: String) = if (!settings.value.server) null else withContext(Dispatchers.IO) { runCatching { server().mediaInfo(id) }.getOrNull() }
+
+    /**
      * Quitar un título de «Continuar viendo» (undo: volver a ponerlo). Se ve al momento; con servidor se guarda allí
      * (vale también en la web y el escritorio) y, si falla, se deshace con el motivo
      */
@@ -714,6 +785,14 @@ class Repository(private val context: Context) {
         else if (before == profileSeq.get()) gotProfile(p)
         p
     }
+
+    /** El ranking y el mapa de cada perfil que se ha abierto */
+    val rankings = MutableStateFlow<Map<String, com.cinelocal.android.core.FullRanking>>(emptyMap())
+    val maps = MutableStateFlow<Map<String, com.cinelocal.android.core.FullMap>>(emptyMap())
+    suspend fun loadRanking(user: String) = withContext(Dispatchers.IO) { server().ranking(user).let { r -> rankings.update { it + (r.user to r) } } }
+    suspend fun loadMap(user: String) = withContext(Dispatchers.IO) { server().map(user).let { r -> maps.update { it + (r.user to r) } } }
+    /** Los demás, con lo que está viendo cada uno ahora */
+    suspend fun loadPeople() = withContext(Dispatchers.IO) { if (me.value?.profiles == true) people.value = server().people() }
 
     /** Lo último que ha confirmado el servidor: a lo que se vuelve si un cambio falla */
     @Volatile private var profileSaved = Profile()

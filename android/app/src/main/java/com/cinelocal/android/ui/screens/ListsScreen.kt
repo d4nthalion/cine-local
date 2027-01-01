@@ -28,7 +28,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +51,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinelocal.android.Nav
 import com.cinelocal.android.core.LbEntry
+import com.cinelocal.android.core.ListEntry
 import com.cinelocal.android.core.Lists
+import com.cinelocal.android.core.SharedList
 import com.cinelocal.android.core.Title
 import com.cinelocal.android.core.UserList
 import com.cinelocal.android.repo
@@ -57,7 +61,10 @@ import com.cinelocal.android.ui.components.AppMenu
 import com.cinelocal.android.ui.components.AppMenuItem
 import com.cinelocal.android.ui.components.Artwork
 import com.cinelocal.android.ui.components.BarIcon
+import com.cinelocal.android.ui.components.CardNote
+import com.cinelocal.android.ui.components.CardTarget
 import com.cinelocal.android.ui.components.EmptyState
+import com.cinelocal.android.ui.components.LocalCardMenu
 import com.cinelocal.android.ui.components.ListNameDialog
 import com.cinelocal.android.ui.components.MainTopBar
 import com.cinelocal.android.ui.components.MissingCard
@@ -122,12 +129,18 @@ fun ListsScreen(nav: Nav) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<UserList?>(null) }
     var deleting by remember { mutableStateOf<UserList?>(null) }
+    var sharing by remember { mutableStateOf<UserList?>(null) }
+    var leaving by remember { mutableStateOf<SharedList?>(null) }
+    val me by repo.me.collectAsStateWithLifecycle()
+    val socialOn = me?.social == true
+    val shared = repo.social.collectAsStateWithLifecycle().value.shared.takeIf { socialOn }.orEmpty()
     var error by remember { mutableStateOf<String?>(null) }
     val watchlist = Lists.watchlist(user.lists) ?: UserList(Lists.WATCHLIST, "Watchlist")
     val mine = user.lists.filter { it.id != Lists.WATCHLIST }
     val tab = ListsTab.value.let { if (it == ListsTab.LETTERBOXD && !lbOn) ListsTab.WATCHLIST else it }
     val opened = mine.firstOrNull { it.id == open }.takeIf { tab == ListsTab.MINE }
-    BackHandler(opened != null) { open = null }
+    val openedShared = shared.firstOrNull { it.key == open }.takeIf { tab == ListsTab.MINE }
+    BackHandler(opened != null || openedShared != null) { open = null }
     LaunchedEffect(ListsTab.pending) {
         val id = ListsTab.pending ?: return@LaunchedEffect
         ListsTab.value = if (id == Lists.WATCHLIST) ListsTab.WATCHLIST else ListsTab.MINE
@@ -146,25 +159,36 @@ fun ListsScreen(nav: Nav) {
         error?.let { Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = CL.error) }
         when {
             tab == ListsTab.LETTERBOXD -> WatchlistBody(nav)
-            opened != null -> ListBody(opened, nav, header = {
-                Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver a tus listas") { open = null }
-                    Text(opened.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        BarIcon(Icons.Rounded.MoreVert, "Opciones de la lista") { menu = true }
-                        AppMenu(menu, { menu = false }) {
-                            AppMenuItem("Renombrar") { menu = false; renaming = opened }
-                            AppMenuItem("Eliminar") { menu = false; deleting = opened }
-                        }
-                    }
+            opened != null -> ListBody(opened, nav, onNote = { e, n -> repo.noteOp(opened.id, e.key, n) }, header = {
+                ListHead(opened.name, shareState(opened, repo::nameOf), opened.description, { open = null }) { close ->
+                    if (socialOn) AppMenuItem("Compartir…") { close(); sharing = opened }
+                    AppMenuItem("Renombrar") { close(); renaming = opened }
+                    AppMenuItem("Eliminar") { close(); deleting = opened }
                 }
             })
-            tab == ListsTab.MINE -> MyLists(mine, nav, onOpen = { open = it.id }, onCreate = { creating = true })
-            else -> ListBody(watchlist, nav, footer = mine to { l: UserList -> ListsTab.value = ListsTab.MINE; open = l.id }, onCreate = { creating = true })
+            openedShared != null -> ListBody(
+                openedShared.asList(), nav, onNote = if (openedShared.edit) ({ e, n -> repo.sharedNote(openedShared, e.key, n) }) else null,
+                header = {
+                    ListHead(
+                        openedShared.name, "De " + repo.nameOf(openedShared.owner) + if (openedShared.edit) " · puedes añadir y quitar títulos" else "", openedShared.description, { open = null }
+                    ) { close -> AppMenuItem("Dejar de verla") { close(); leaving = openedShared } }
+                }
+            )
+            tab == ListsTab.MINE -> MyLists(mine, shared, onOpen = { open = it }, onCreate = { creating = true })
+            else -> ListBody(watchlist, nav, onNote = { e, n -> repo.noteOp(Lists.WATCHLIST, e.key, n) }, footer = mine to { l: UserList -> ListsTab.value = ListsTab.MINE; open = l.id }, onCreate = { creating = true })
         }
     }
 
+    sharing?.let { s -> ShareListSheet(user.lists.firstOrNull { it.id == s.id } ?: s) { sharing = null } }
+    leaving?.let { l ->
+        AlertDialog(
+            onDismissRequest = { leaving = null }, containerColor = CL.bg2,
+            title = { Text("¿Dejar de ver «${l.name}»?", color = CL.text) },
+            text = { Text("Desaparece de tus listas. La de ${repo.nameOf(l.owner)} no se toca y puede volver a compartirla contigo.", color = CL.text2) },
+            confirmButton = { TextButton({ leaving = null; open = null; op { repo.sharedLeave(l) } }) { Text("Dejar de verla", color = CL.error) } },
+            dismissButton = { TextButton({ leaving = null }) { Text("Cancelar", color = CL.text2) } }
+        )
+    }
     if (creating) ListNameDialog("Nueva lista", onDismiss = { creating = false }) { name ->
         creating = false
         op { repo.listOp("create", name = name); ListsTab.value = ListsTab.MINE; open = repo.userState.value.lists.lastOrNull()?.id }
@@ -187,6 +211,28 @@ fun ListsScreen(nav: Nav) {
     }
 }
 
+/** «Compartida con ana · con enlace», o nada */
+private fun shareState(l: UserList, name: (String) -> String): String? =
+    listOfNotNull(Lists.sharedWith(l.share, name)?.let { "Compartida $it" }, if (l.link != null) (if (l.share == null) "Con enlace para compartir" else "con enlace") else null).joinToString(" · ").ifEmpty { null }
+
+/** La cabecera de una lista abierta: volver, su nombre, con quién se comparte, el menú y su descripción */
+@Composable
+private fun ListHead(name: String, state: String?, description: String, onBack: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) = Column {
+    Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver a tus listas", onClick = onBack)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state != null) Text(state, style = MaterialTheme.typography.bodySmall, color = CL.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        var on by remember { mutableStateOf(false) }
+        Box {
+            BarIcon(Icons.Rounded.MoreVert, "Opciones de la lista") { on = true }
+            AppMenu(on, { on = false }) { menu { on = false } }
+        }
+    }
+    if (description.isNotBlank()) Text(description, Modifier.padding(horizontal = 4.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = CL.text2)
+}
+
 private enum class Have(val label: String) { ALL("Todo"), OWNED("Disponibles"), MISSING("Por pedir") }
 
 /**
@@ -196,6 +242,8 @@ private enum class Have(val label: String) { ALL("Todo"), OWNED("Disponibles"), 
 @Composable
 private fun ListBody(
     l: UserList, nav: Nav, header: (@Composable () -> Unit)? = null,
+    /** guardar la nota de un título (sólo en las que se pueden cambiar): se escribe desde el menú de su carátula */
+    onNote: (suspend (ListEntry, String) -> Unit)? = null,
     footer: Pair<List<UserList>, (UserList) -> Unit>? = null, onCreate: (() -> Unit)? = null
 ) {
     val repo = LocalContext.current.repo
@@ -204,6 +252,8 @@ private fun ListBody(
     val user by repo.userState.flow.collectAsStateWithLifecycle()
     val lbById by repo.lbById.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
+    var noting by remember { mutableStateOf<ListEntry?>(null) }
+    val cardMenu = LocalCardMenu.current
     var have by rememberSaveable(l.id) { mutableStateOf(Have.ALL) }
     val entries = l.items.map { it to Lists.owned(it, titles) }.filter { (e, t) -> t != null || e.tmdb != null }
     val owned = entries.count { it.second != null }
@@ -236,8 +286,23 @@ private fun ListBody(
             )
         }
         items(shown, key = { it.first.key }) { (e, t) ->
-            if (t != null) PosterCard(t, isWatched(t, progress), if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f, null, lbOf(t, lbById)) { nav.detail(t.id) }
-            else Lists.asLbEntry(e).let { lb -> MissingCard(lb, null, lb.key in user.requested, entry = e) { sheet = lb } }
+            val menu: (CardTarget) -> Unit = if (onNote == null) cardMenu else { c ->
+                val note = CardNote(e.note) { noting = e }
+                cardMenu(when (c) { is CardTarget.Owned -> c.copy(note = note); is CardTarget.Missing -> c.copy(note = note) })
+            }
+            CompositionLocalProvider(LocalCardMenu provides menu) {
+                Column {
+                    if (t != null) PosterCard(t, isWatched(t, progress), if (t.isMovie) fraction(progress[t.item.path]?.takeIf { !it.watched }) else 0f, null, lbOf(t, lbById)) { nav.detail(t.id) }
+                    else Lists.asLbEntry(e).let { lb -> MissingCard(lb, null, lb.key in user.requested, entry = e) { sheet = lb } }
+                    e.note?.let { n ->
+                        var all by rememberSaveable(e.key) { mutableStateOf(false) }
+                        Text(
+                            n, Modifier.padding(top = 4.dp).tapFade { all = !all }, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = Color(0xFFC9B8E8), maxLines = if (all) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
         if (footer != null) {
             item(key = "mineH", span = { GridItemSpan(maxLineSpan) }) { MyListsHeader(Modifier.padding(top = 8.dp), onCreate) }
@@ -245,6 +310,7 @@ private fun ListBody(
         }
     }
     sheet?.let { RequestSheet(it, nav) { sheet = null } }
+    noting?.let { e -> NoteDialog(e, { noting = null }) { n -> attempt { onNote?.invoke(e, n) } } }
 }
 
 @Composable
@@ -260,21 +326,28 @@ private fun MyListsHeader(modifier: Modifier = Modifier, onCreate: (() -> Unit)?
 
 /** Mis listas: una fila por lista y «+ Nueva lista» */
 @Composable
-private fun MyLists(lists: List<UserList>, nav: Nav, onOpen: (UserList) -> Unit, onCreate: () -> Unit) {
-    val titles by LocalContext.current.repo.titles.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+private fun MyLists(lists: List<UserList>, shared: List<SharedList>, onOpen: (String) -> Unit, onCreate: () -> Unit) {
+    val repo = LocalContext.current.repo
+    val titles by repo.titles.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         MyListsHeader(onCreate = onCreate)
         if (lists.isEmpty()) Text(
             "Aún no tienes listas. Crea una y añade títulos desde su ficha («Lista») o desde los que no tienes («Guardar en lista»).",
             Modifier.padding(horizontal = 4.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = CL.text3
         )
-        lists.forEach { ListRow(it, titles) { onOpen(it) } }
+        lists.forEach { ListRow(it, titles) { onOpen(it.id) } }
+        if (shared.isNotEmpty()) {
+            Text("Compartidas contigo", Modifier.padding(start = 4.dp, top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = CL.text)
+            shared.forEach { ListRow(it.asList(), titles, "de " + repo.nameOf(it.owner)) { onOpen(it.key) } }
+        }
     }
 }
 
 /** Fila de una lista: dos carátulas superpuestas, el nombre y cuántos títulos tiene */
 @Composable
-private fun ListRow(l: UserList, titles: List<Title>, onClick: () -> Unit) {
+private fun ListRow(l: UserList, titles: List<Title>, extra: String? = null, onClick: () -> Unit) {
+    val repo = LocalContext.current.repo
+    val more = extra ?: shareState(l, repo::nameOf)?.replaceFirstChar { it.lowercase() }
     Row(Modifier.fillMaxWidth().tapRow(onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 54.dp, height = 51.dp)) {
             l.items.take(2).forEachIndexed { i, e ->
@@ -287,7 +360,7 @@ private fun ListRow(l: UserList, titles: List<Title>, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (l.items.size == 1) "1 título" else "${l.items.size} títulos", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C))
+            Text((if (l.items.size == 1) "1 título" else "${l.items.size} títulos") + (more?.let { " · $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp), color = Color(0xFF8A8A9C))
         }
     }
 }

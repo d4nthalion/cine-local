@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Info
@@ -118,6 +119,7 @@ fun RequestSheet(
     val entry = Lists.entryOf(e)
     val kind = if (e.series) "series" else "movie"
     var showLists by remember { mutableStateOf(false) }
+    var recommending by remember { mutableStateOf(false) }
     val meta by produceState<Meta?>(null, e.tmdbId) { value = e.tmdbId?.let { repo.tmdbTitle(kind, it) } }
     // quién más la ha pedido (con el servidor)
     var askedBy by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -163,7 +165,12 @@ fun RequestSheet(
                             withStyle(SpanStyle(color = CL.text, fontWeight = FontWeight.SemiBold)) { append("★ " + String.format(Locale.forLanguageTag("es-ES"), "%.1f", it)) }
                         }
                     }
-                    Text(line, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = Color(0xFFB4B4C3))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text(line, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp), color = Color(0xFFB4B4C3))
+                        if (e.tmdbId != null) com.cinelocal.android.ui.screens.AwardsButton(kind, e.tmdbId, e.film.year, nav, onLeave = close)
+                    }
+                    val recs = repo.social.collectAsStateWithLifecycle().value.recs.filter { it.entry.key == entry?.key }
+                    if (recs.isNotEmpty()) com.cinelocal.android.ui.screens.RecommendedLine(recs)
                     LbBadge(e)
                     if (tags.isNotEmpty() || onEditTags != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         tags.forEach { com.cinelocal.android.ui.screens.TagPill(it) }
@@ -208,6 +215,7 @@ fun RequestSheet(
                         val saved = Lists.contains(state.lists.filter { it.id != Lists.WATCHLIST }, entry.key)
                         SecondaryButton(if (saved) "En tus listas" else "Guardar en lista", Modifier.weight(1f), if (saved) Icons.Rounded.Check else Icons.Rounded.Add) { showLists = true }
                     }
+                    if (entry != null && settings.server && me?.social == true) SecondaryButton("Recomendar", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Send) { recommending = true }
                     error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CL.error) }
 
                     // quién la ha pedido
@@ -234,8 +242,15 @@ fun RequestSheet(
                         Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp), color = Color(0xFFD4D4DE))
                     }
                     val directors = m?.directors?.map { it.name }?.ifEmpty { null } ?: m?.director?.split(",")?.map { it.trim() }.orEmpty()
-                    if (directors.isNotEmpty() || m?.cast?.isNotEmpty() == true) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (directors.isNotEmpty() || m?.writers?.isNotEmpty() == true || m?.cast?.isNotEmpty() == true) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (directors.isNotEmpty()) PeopleLine("Dirección", directors) { close(); nav.director(it) }
+                        m?.writers?.takeIf { it.isNotEmpty() }?.let { ws ->
+                            PeopleLine("Guion", ws.map { it.name }) { n ->
+                                val w = ws.first { it.name == n }
+                                close()
+                                if (w.id != null && m.directors.any { it.id == w.id }) nav.director(n, w.id) else nav.writer(n, w.id)
+                            }
+                        }
                         m?.cast?.take(4)?.map { it.name }?.takeIf { it.isNotEmpty() }?.let { cast -> PeopleLine("Reparto", cast) { close(); nav.person(it) } }
                     }
                     e.film.url?.let { url ->
@@ -272,6 +287,7 @@ fun RequestSheet(
             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", Modifier.size(22.dp), tint = Color.White) }
         }
         if (showLists && entry != null) ListSheet(entry, null) { showLists = false }
+        if (recommending && entry != null) com.cinelocal.android.ui.screens.RecommendSheet(entry) { recommending = false }
     }
 }
 

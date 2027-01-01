@@ -175,10 +175,12 @@ fun isNew(t: Title) = System.currentTimeMillis() - t.item.added < 86_400_000L
 /** De qué tarjeta se pide el menú al mantenerla pulsada (ui/screens/CardMenu.kt) */
 sealed interface CardTarget {
     /** image: la que enseña la tarjeta, si no es la carátula */
-    data class Owned(val title: Title, val image: String? = null, val fromContinue: Boolean = false) : CardTarget
+    data class Owned(val title: Title, val image: String? = null, val fromContinue: Boolean = false, val note: CardNote? = null) : CardTarget
     /** entry: para guardarla en listas (sin ella no se puede) · onTags: sus etiquetas en una colección (administradores) */
-    data class Missing(val lb: LbEntry, val entry: ListEntry?, val onOpen: () -> Unit, val onTags: (() -> Unit)? = null) : CardTarget
+    data class Missing(val lb: LbEntry, val entry: ListEntry?, val onOpen: () -> Unit, val onTags: (() -> Unit)? = null, val note: CardNote? = null) : CardTarget
 }
+/** En una lista que se puede cambiar: la nota del título (null: no tiene) y cómo cambiarla */
+data class CardNote(val text: String?, val edit: () -> Unit)
 val LocalCardMenu = staticCompositionLocalOf<(CardTarget) -> Unit> { {} }
 
 /** Tarjeta vertical (póster) con el título y el año debajo ([caption]), como las del mockup */

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.PeopleAlt
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
@@ -107,6 +108,7 @@ import com.cinelocal.android.core.Title
 import com.cinelocal.android.data.Tmdb
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.components.Artwork
+import com.cinelocal.android.ui.components.BarIcon
 import com.cinelocal.android.ui.components.CardTarget
 import com.cinelocal.android.ui.components.EmptyState
 import com.cinelocal.android.ui.components.LbDots
@@ -134,7 +136,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.roundToInt
 
-private val SIDE = 20.dp
+internal val SIDE = 20.dp
 private val grey = Color(0xFF8A8A9C)
 private val art = RoundedCornerShape(8.dp)
 
@@ -180,6 +182,7 @@ fun ProfileScreen(user: String?, nav: Nav) {
     LifecycleResumeEffect(name) { load(); onPauseOrDispose {} }
 
     var sheet by remember { mutableStateOf<LbEntry?>(null) }
+    var peopleOpen by remember { mutableStateOf(false) }
     val owned = rememberOwned()
     val list = rememberLazyListState()
     val density = LocalDensity.current
@@ -199,31 +202,24 @@ fun ProfileScreen(user: String?, nav: Nav) {
             item(key = "stats") { Stats(p) }
             for (type in listOf("movie", "series")) if (p.mine || p.favs(type).any { it != null }) item(key = "fav-$type") { Favorites(p, type, owned, open) }
             item(key = "recent") { Recent(p, owned, open) }
-            if (p.mine || p.goals.isNotEmpty()) item(key = "goals") { Goals(p, owned, nav, open) }
-            if (p.ranking.isNotEmpty()) item(key = "rank") { Ranking(p, owned, open) }
+            if (p.mine || p.goals.isNotEmpty()) item(key = "goals") { Goals(p, owned, nav) }
+            if (p.ranking.isNotEmpty()) item(key = "rank") { Ranking(p, owned, nav, open) }
             if (p.mine || p.showcase.isNotEmpty()) item(key = "show") { Showcase(p, owned, nav, open) }
+            if (p.map?.let { it.countries.isNotEmpty() || it.pending > 0 } == true) item(key = "map") { MapSection(p, nav) }
             item(key = "year") { Year(p, nav) }
-            if (p.achievements.isNotEmpty()) item(key = "ach") { Achievements(p.achievements) }
+            if (p.achievements.isNotEmpty()) item(key = "ach") { Achievements(p, nav) }
             if (p.mine && p.wrapped.isNotEmpty()) item(key = "wrapped") { Wrappeds(p, nav) }
-            val rest = people.filter { it.user != p.user }
-            if (rest.isNotEmpty()) item(key = "people") {
-                Head2(if (p.mine) "Otros perfiles" else "Más perfiles")
-                LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(rest, key = { it.user }) { x ->
-                        Column(Modifier.width(72.dp).tapScale { nav.profile(x.user) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            UserAvatar(x.name, x.photo, 60.dp)
-                            Text(x.name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
         }
     }
+    val rest = people.filter { it.user != p?.user }
     Box(Modifier.fillMaxSize()) {
         if (user == null) {
             // deslizar hacia abajo: la biblioteca y, con ella, el perfil
             ScanRefreshBox(indicatorTop = top + 56.dp) { page() }
-            MainTopBar(nav, bgAlpha = if (p == null) 1f else solid, compactLogo = true) { MenuIcon(nav) }
+            MainTopBar(nav, bgAlpha = if (p == null) 1f else solid, compactLogo = true) {
+                if (rest.isNotEmpty()) BarIcon(Icons.Rounded.PeopleAlt, "Otros perfiles") { peopleOpen = true }
+                MenuIcon(nav)
+            }
         } else {
             page()
             Box(
@@ -231,16 +227,48 @@ fun ProfileScreen(user: String?, nav: Nav) {
                     .clip(CircleShape).background(CL.bg.copy(alpha = .6f)).tapFade { nav.back() },
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", Modifier.size(22.dp), tint = Color.White) }
+            if (rest.isNotEmpty()) Box(
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(end = 6.dp, top = 8.dp).size(44.dp)
+                    .clip(CircleShape).background(CL.bg.copy(alpha = .6f)).tapFade { peopleOpen = true },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.PeopleAlt, "Otros perfiles", Modifier.size(22.dp), tint = Color.White) }
         }
     }
+    if (peopleOpen) PeopleSheet(rest, nav) { peopleOpen = false }
     sheet?.let { RequestSheet(it, nav) { sheet = null } }
+}
+
+/** Los demás perfiles, con lo que está viendo cada uno ahora */
+@Composable
+private fun PeopleSheet(people: List<com.cinelocal.android.core.ProfileCard>, nav: Nav, onDismiss: () -> Unit) {
+    val repo = LocalContext.current.repo
+    LaunchedEffect(Unit) { attempt { repo.loadPeople() } }
+    ProfileSheet(onDismiss) {
+        Text("Otros perfiles", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.titleLarge, color = CL.text)
+        LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            items(people, key = { it.user }) { x ->
+                Row(Modifier.fillMaxWidth().tapRow { onDismiss(); nav.profile(x.user) }.padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    UserAvatar(x.name.ifEmpty { x.user }, x.photo, 44.dp)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(x.name.ifEmpty { x.user }, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        x.watching?.let { w ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).background(CL.ok, CircleShape))
+                                Text("Viendo ${w.title}" + (w.label?.let { " · $it" } ?: ""), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, color = CL.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- piezas
 
 /** Título de un apartado, con algo pequeño al lado y una acción a la derecha */
 @Composable
-private fun Head2(text: String, note: String? = null, action: String? = null, onAction: () -> Unit = {}) {
+internal fun Head2(text: String, note: String? = null, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE - 8.dp, top = 26.dp, bottom = 10.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp), color = CL.text)
         if (note != null) Text(note, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = CL.text3)
@@ -250,12 +278,12 @@ private fun Head2(text: String, note: String? = null, action: String? = null, on
 }
 
 @Composable
-private fun LinkText(text: String, onClick: () -> Unit) = Box(Modifier.heightIn(min = 40.dp).tapFade(onClick = onClick).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+internal fun LinkText(text: String, onClick: () -> Unit) = Box(Modifier.heightIn(min = 40.dp).tapFade(onClick = onClick).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
     Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp), color = CL.accentText)
 }
 
 @Composable
-private fun Note(text: String) = Text(text, Modifier.padding(horizontal = SIDE), style = MaterialTheme.typography.bodyMedium, color = CL.text3)
+internal fun Note(text: String) = Text(text, Modifier.padding(horizontal = SIDE), style = MaterialTheme.typography.bodyMedium, color = CL.text3)
 
 /** Una carátula del perfil: tocarla abre su ficha (o la de lo que no tienes) y mantenerla pulsada, su menú */
 @Composable
@@ -501,7 +529,7 @@ internal fun entryOf(t: Title): ProfileEntry = Lists.entryOf(t).let { l ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProfileSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) = ModalBottomSheet(
+internal fun ProfileSheet(onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) = ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = Color(0xFF15151E), scrimColor = CL.veil(0.6f),
@@ -538,60 +566,26 @@ private fun Recent(p: Profile, owned: OwnedIndex, open: (ProfileEntry) -> Unit) 
     }
 }
 
+/** Los 5 primeros de los que ha elegido o, si no ha elegido, sus 5 mejores notas; el resto, en su página */
 @Composable
-private fun Ranking(p: Profile, owned: OwnedIndex, open: (ProfileEntry) -> Unit) {
-    val repo = LocalContext.current.repo
-    val scale = repo.ratings.collectAsStateWithLifecycle().value.scale
-    var all by rememberSaveable { mutableStateOf(false) }
-    Column {
-        Head2("Ranking", if (p.mine) "tus mejores notas" else "sus mejores notas")
-        p.ranking.take(if (all) 20 else 5).forEachIndexed { i, r ->
-            val e = r.entry()
-            val t = owned.of(e)
-            Row(Modifier.fillMaxWidth().tapRow { open(e) }.padding(horizontal = SIDE, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${i + 1}", Modifier.width(30.dp), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = TNUM), color = if (i < 3) CL.accentText else CL.text3)
-                Box(Modifier.size(width = 36.dp, height = 54.dp).clip(RoundedCornerShape(5.dp)).background(CL.bg3)) {
-                    Artwork(t?.meta?.poster ?: repo.profileImage(r.poster), r.title, null, Modifier.fillMaxSize(), placeholderSize = 8)
-                }
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(t?.name ?: r.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), color = CL.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(r.year?.toString(), "Serie".takeIf { r.type == "series" }, "Letterboxd".takeIf { r.from == "letterboxd" }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = grey
-                    )
-                }
-                Text(Rating(v = r.v).show(scale), style = MaterialTheme.typography.titleMedium, color = if (scale == "stars") Color(0xFFFBBF24) else CL.text, maxLines = 1)
-            }
-        }
-        if (p.ranking.size > 5) Box(Modifier.padding(start = SIDE - 8.dp)) { LinkText(if (all) "Ver menos" else "Ver más") { all = !all } }
-    }
+private fun Ranking(p: Profile, owned: OwnedIndex, nav: Nav, open: (ProfileEntry) -> Unit) = Column {
+    val more = if (p.rankPicked) "Ver más ›".takeIf { p.ranking.size > 5 || p.mine } else "Elegir cuáles salen ›".takeIf { p.mine }
+    Head2("Ranking", if (p.rankPicked) null else if (p.mine) "tus mejores notas" else "sus mejores notas", more) { nav.ranking(p.user) }
+    p.ranking.take(5).forEachIndexed { i, r -> RankRow(i, r, owned, open) }
 }
 
 // ---------------------------------------------------------------- objetivos
 
+/** En el perfil, sólo el reto del año; los demás objetivos y el plan del mes, en su página */
 @Composable
-private fun Goals(p: Profile, owned: OwnedIndex, nav: Nav, open: (ProfileEntry) -> Unit) {
-    val (done, going) = p.goals.partition { it.progress.status == "done" }
+private fun Goals(p: Profile, owned: OwnedIndex, nav: Nav) {
+    val g = Profiles.mainGoal(p.goals)
     Column {
-        Head2("Objetivos", action = if (p.mine) "+ Nuevo" else null) { nav.editGoal() }
-        p.plan?.takeIf { it.quota > 0 || it.items.isNotEmpty() }?.let { plan ->
-            Text(Profiles.planTitle(plan), Modifier.padding(start = SIDE, end = SIDE, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, color = CL.text2)
-            if (plan.items.isEmpty()) Note("Hecho este mes.")
-            else LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(plan.items) { e ->
-                    Column(Modifier.width(92.dp)) {
-                        ProfilePoster(e, owned, open, Modifier.fillMaxWidth()) { if (owned.of(e) == null) Missing() }
-                        Text(e.goalTitle.orEmpty(), Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-        }
-        if (p.goals.isEmpty()) Note("Marca lo que quieres ver: un reto de películas al año, la filmografía de un director, una lista o las que elijas. Aquí verás cómo vas y qué te toca cada mes.")
-        Column(Modifier.padding(horizontal = SIDE), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            going.forEach { GoalCard(it, owned) { nav.goal(p.user, it.id) } }
-            if (done.isNotEmpty()) Text("Cumplidos", Modifier.padding(top = if (going.isEmpty()) 0.dp else 8.dp), style = MaterialTheme.typography.titleMedium, color = CL.text2)
-            done.sortedByDescending { it.progress.doneAt ?: 0 }.forEach { GoalCard(it, owned) { nav.goal(p.user, it.id) } }
+        Head2(if (g?.kind == "count") "Reto de ${g.year}" else "Objetivos", action = if (p.goals.isEmpty()) "+ Nuevo" else "Ver más ›") { if (p.goals.isEmpty()) nav.editGoal() else nav.goals(p.user) }
+        when {
+            g != null -> Box(Modifier.padding(horizontal = SIDE)) { GoalCard(g, owned) { nav.goal(p.user, g.id) } }
+            p.goals.isEmpty() -> Note("Marca lo que quieres ver: un reto de películas al año, la filmografía de un director, una lista o las que elijas.")
+            else -> Note((if (p.goals.size == 1) "1 objetivo" else "${p.goals.size} objetivos") + (if (p.mine) ". Crea un reto de películas para verlo aquí." else "."))
         }
     }
 }
@@ -605,7 +599,7 @@ internal fun BoxScope.Missing() = Text(
 internal fun statusColor(g: Goal) = when (g.progress.status) { "done", "ahead" -> Color(0xFF4ADE80); "late" -> Color(0xFFFBBF24); else -> CL.text2 }
 
 @Composable
-private fun GoalCard(g: Goal, owned: OwnedIndex, onClick: () -> Unit) {
+internal fun GoalCard(g: Goal, owned: OwnedIndex, onClick: () -> Unit) {
     val repo = LocalContext.current.repo
     val pr = g.progress
     val shape = RoundedCornerShape(12.dp)
@@ -743,7 +737,7 @@ private fun Year(p: Profile, nav: Nav) {
 }
 
 @Composable
-private fun Sub(text: String) = Text(text, Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, color = CL.text2)
+internal fun Sub(text: String) = Text(text, Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, color = CL.text2)
 
 @Composable
 private fun Bars(title: String, rows: List<Pair<String, Float>>) {
@@ -763,39 +757,44 @@ private fun icon(a: ProfileAch) = when (a.icon) {
     "goal" -> Icons.Rounded.Flag; "clock" -> Icons.Rounded.History; "moon" -> Icons.Rounded.Bedtime; else -> Icons.Rounded.Star
 }
 
+/** Un logro; [bar]: el que da la barra (el que falta o, en los conseguidos, el siguiente nivel) */
 @Composable
-private fun Achievements(all: List<ProfileAch>) {
-    // los conseguidos delante; de los que faltan, el siguiente de cada tipo
-    val shown = remember(all) { Profiles.shown(all).sortedByDescending { it.got } }
-    var open by rememberSaveable { mutableStateOf(false) }
+internal fun AchCard(a: ProfileAch, bar: ProfileAch?, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 70.dp).background(if (a.got) Color(0x1FA855F7) else Color(0x08FFFFFF), shape)
+            .border(1.dp, if (a.got) Color(0x40A855F7) else CL.line, shape).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(32.dp).then(if (a.got) Modifier.background(BrandGradient, CircleShape) else Modifier.background(CL.bg4, CircleShape)), contentAlignment = Alignment.Center) {
+            Icon(icon(a), if (a.got) "Conseguido" else "Sin conseguir", Modifier.size(18.dp), tint = if (a.got) Color.White else CL.text3)
+        }
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(a.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = if (a.got) CL.text else CL.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (bar != null && bar.need > 0) {
+                Bar(bar.have.toFloat() / bar.need, Modifier.padding(top = 6.dp, bottom = 3.dp))
+                Text((if (a.got) "Siguiente: " else "") + "${bar.have} de ${bar.need}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = CL.text3)
+            }
+        }
+    }
+}
+
+/** En el perfil, sólo los conseguidos: de cada tipo el más alto (hasta 8), con lo que falta para el siguiente */
+@Composable
+private fun Achievements(p: Profile, nav: Nav) {
+    val all = p.achievements
+    val best = remember(all) { Profiles.best(all) }
     Column {
-        Head2("Logros", "${all.count { it.got }} de ${all.size}")
+        Head2("Logros", "${all.count { it.got }} de ${all.size}", "Ver más ›") { nav.achievements(p.user) }
+        if (best.isEmpty()) Note("Todavía ninguno.")
         Column(Modifier.padding(horizontal = SIDE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (if (open) shown else shown.take(6)).chunked(2).forEach { pair ->
+            best.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { a ->
-                        Row(
-                            Modifier.weight(1f).heightIn(min = 62.dp).background(if (a.got) Color(0x1FA855F7) else Color(0x08FFFFFF), RoundedCornerShape(10.dp))
-                                .border(1.dp, if (a.got) Color(0x40A855F7) else CL.line, RoundedCornerShape(10.dp)).padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(32.dp).then(if (a.got) Modifier.background(BrandGradient, CircleShape) else Modifier.background(CL.bg4, CircleShape)), contentAlignment = Alignment.Center) {
-                                Icon(icon(a), if (a.got) "Conseguido" else "Sin conseguir", Modifier.size(18.dp), tint = if (a.got) Color.White else CL.text3)
-                            }
-                            Column(Modifier.padding(start = 10.dp)) {
-                                Text(a.name, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = if (a.got) CL.text else CL.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                if (!a.got && a.need > 0) {
-                                    Bar(a.have.toFloat() / a.need, Modifier.padding(top = 6.dp, bottom = 3.dp))
-                                    Text("${a.have} de ${a.need}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = CL.text3)
-                                }
-                            }
-                        }
-                    }
+                    pair.forEach { (a, next) -> AchCard(a, next, Modifier.weight(1f)) }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        if (shown.size > 6) Box(Modifier.padding(start = SIDE - 8.dp)) { LinkText(if (open) "Ver menos" else "Ver todos") { open = !open } }
     }
 }
 

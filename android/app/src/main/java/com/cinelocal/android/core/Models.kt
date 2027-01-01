@@ -96,6 +96,8 @@ data class Meta(
     val collection: MetaCollection? = null,
     /** directores con su foto (Directores) */
     val directors: List<Person> = emptyList(),
+    /** guionistas, con su número de TMDB (sólo las películas) */
+    val writers: List<Person> = emptyList(),
     /** series en emisión: la temporada que viene, con las fechas de sus episodios (lo pone el servidor) */
     val coming: ComingSeason? = null
 )
@@ -137,11 +139,40 @@ data class ListEntry(
     val type: String = "movie",
     val title: String = "",
     val year: Int? = null,
-    val poster: String? = null
+    val poster: String? = null,
+    val backdrop: String? = null,
+    /** por qué está en la lista (la ve también con quien se comparte) */
+    val note: String? = null
 )
 
+/** Con quién comparte una lista y si pueden cambiarla */
 @Serializable
-data class UserList(val id: String, val name: String, val items: List<ListEntry> = emptyList(), val created: Long = 0)
+data class ListShare(val to: List<String> = emptyList(), val edit: Boolean = false)
+
+@Serializable
+data class UserList(
+    val id: String, val name: String, val items: List<ListEntry> = emptyList(), val created: Long = 0,
+    val description: String = "", val ranked: Boolean = false, val share: ListShare? = null,
+    /** la clave de su enlace público, si lo tiene */
+    val link: String? = null
+)
+
+/** Una lista que otro comparte contigo; [edit]: puedes añadir y quitar títulos */
+@Serializable
+data class SharedList(
+    val owner: String, val id: String, val name: String, val items: List<ListEntry> = emptyList(), val edit: Boolean = false,
+    val description: String = "", val ranked: Boolean = false
+) {
+    val key get() = "$owner/$id"
+    fun asList() = UserList(id, name, items, description = description, ranked = ranked)
+}
+
+/** Algo que te ha recomendado otro */
+@Serializable
+data class Recommendation(val id: String, val from: String = "", val text: String = "", val at: Long = 0, val entry: ListEntry, val itemId: String? = null)
+
+@Serializable
+data class Social(val recs: List<Recommendation> = emptyList(), val shared: List<SharedList> = emptyList())
 
 @Serializable
 data class UserState(

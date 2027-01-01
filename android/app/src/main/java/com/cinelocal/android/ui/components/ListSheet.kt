@@ -61,6 +61,8 @@ fun ListSheet(entry: ListEntry, itemId: String?, onDismiss: () -> Unit) {
     val repo = LocalContext.current.repo
     val scope = rememberCoroutineScope()
     val user by repo.userState.flow.collectAsStateWithLifecycle()
+    val me by repo.me.collectAsStateWithLifecycle()
+    val shared = repo.social.collectAsStateWithLifecycle().value.shared.filter { it.edit && me?.social == true }
     var newName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -99,6 +101,13 @@ fun ListSheet(entry: ListEntry, itemId: String?, onDismiss: () -> Unit) {
                         scope.launch {
                             error = try { repo.listOp("toggle", id = l.id, entry = e); null } catch (ex: Exception) { ex.message ?: ex.javaClass.simpleName }
                         }
+                    }
+                }
+                // las de otros en las que te dejan añadir
+                shared.forEach { l ->
+                    val had = l.items.firstOrNull { it.key in keys }
+                    CheckRow("${l.name} · de ${repo.nameOf(l.owner)}", l.items.size, had != null) {
+                        scope.launch { error = try { repo.sharedToggle(l, had ?: entry); null } catch (ex: Exception) { ex.message ?: ex.javaClass.simpleName } }
                     }
                 }
                 if (user.lists.none { it.id != Lists.WATCHLIST }) Text(

@@ -24,7 +24,8 @@ data class ProfileEntry(
     fun asList() = ListEntry(tmdbId?.let { "$type:$it" } ?: key, tmdbId, id, type, title, year, poster)
 }
 
-@Serializable data class ProfileCard(val user: String = "", val name: String = "", val photo: String? = null)
+/** [watching]: lo que está viendo ahora (sólo en la lista de los demás) */
+@Serializable data class ProfileCard(val user: String = "", val name: String = "", val photo: String? = null, val watching: ProfileRecent? = null)
 @Serializable data class ProfileStats(val year: Int = 0, val movies: Int = 0, val episodes: Int = 0, val series: Int = 0, val hours: Int = 0, val streak: Int = 0, val total: Int = 0)
 
 /** Algo visto hace poco (los episodios seguidos de un día van juntos: [label] «T2 · E3–E6») */
@@ -37,7 +38,9 @@ data class ProfileEntry(
 
 @Serializable data class ProfileRank(
     val key: String = "", val type: String = "movie", val tmdb: Int? = null, val id: String? = null, val title: String = "", val year: Int? = null,
-    val poster: String? = null, val v: Double = 0.0, val from: String = "cinelocal"
+    val poster: String? = null, val v: Double = 0.0, val from: String = "cinelocal",
+    /** con qué empata: los del mismo se ordenan a mano */
+    val g: String = ""
 ) { fun entry() = ProfileEntry(key, tmdb, id, type, title, year, poster) }
 
 @Serializable data class ProfileShow(val id: String = "", val name: String = "", val count: Int = 0, val ranked: Boolean = false, val items: List<ProfileEntry> = emptyList())
@@ -75,13 +78,23 @@ data class Profile(
     val since: Long? = null, val stats: ProfileStats = ProfileStats(), val recent: List<ProfileRecent> = emptyList(),
     val goals: List<Goal> = emptyList(), val plan: GoalPlan? = null, val yearStats: ProfileYear? = null, val days: ProfileDays? = null,
     val achievements: List<ProfileAch> = emptyList(), val watching: ProfileRecent? = null, val wrapped: List<ProfileWrapped> = emptyList(),
-    val affinity: ProfileAffinity? = null, val ranking: List<ProfileRank> = emptyList(), val showcase: List<ProfileShow> = emptyList()
+    val affinity: ProfileAffinity? = null, val ranking: List<ProfileRank> = emptyList(), val showcase: List<ProfileShow> = emptyList(),
+    /** el ranking son los títulos que ha elegido (si no, sus mejores notas) */
+    val rankPicked: Boolean = false,
+    /** de qué países es lo que ha visto */
+    val map: MapSummary? = null
 ) {
     val card get() = ProfileCard(user, name.ifEmpty { user }, photo)
     fun favs(type: String) = if (type == "movie") movies else series
     fun slots(type: String) = if (if (type == "movie") movies5 else series5) 5 else 4
     fun withFavs(type: String, list: List<ProfileEntry?>) = if (type == "movie") copy(movies = list) else copy(series = list)
 }
+
+/** El ranking en su página; [all]: en el propio, todo lo que tiene nota, para elegir */
+@Serializable data class FullRanking(
+    val user: String = "", val name: String = "", val photo: String? = null, val mine: Boolean = false, val rankPicked: Boolean = false,
+    val ranking: List<ProfileRank> = emptyList(), val all: List<ProfileRank> = emptyList()
+)
 
 object Profiles {
     val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
@@ -170,6 +183,33 @@ object Profiles {
         fun fam(a: ProfileAch) = a.id.replace(Regex("-\\d+$"), "")
         val next = all.filter { !it.got }.distinctBy(::fam).toSet()
         return all.filter { it.got || it in next }
+    }
+
+    /** De cada familia, el logro más alto que ha conseguido y el siguiente (null: no hay más); los de más nivel, delante */
+    fun best(all: List<ProfileAch>, max: Int = 8): List<Pair<ProfileAch, ProfileAch?>> =
+        all.groupBy { it.id.replace(Regex("-\\d+$"), "") }.values
+            .mapNotNull { l -> l.lastOrNull { it.got }?.let { it to l.firstOrNull { x -> !x.got } } }
+            .sortedByDescending { it.first.tier }.take(max)
+
+    /** Los que faltan, primero los que están más cerca */
+    fun left(all: List<ProfileAch>) = all.filter { !it.got }.sortedByDescending { if (it.need > 0) it.have.toFloat() / it.need else 0f }
+
+    /** El objetivo que sale en el perfil: el reto de películas del año (o, si no, el de otro año sin cumplir) */
+    fun mainGoal(goals: List<Goal>, year: Int = LocalDate.now().year): Goal? = goals.filter { it.kind == "count" }
+        .sortedWith(compareByDescending<Goal> { it.year == year }.thenBy { it.progress.status == "done" }.thenByDescending { it.year }).firstOrNull()
+
+    // ---------------------------------------------------------------- ranking
+
+    /** Si el título [i] se puede subir o bajar: sólo entre los que tienen la misma nota */
+    fun tie(r: List<ProfileRank>, i: Int): Pair<Boolean, Boolean> {
+        val g = r.getOrNull(i)?.g?.ifEmpty { null } ?: return false to false
+        return (r.getOrNull(i - 1)?.g == g) to (r.getOrNull(i + 1)?.g == g)
+    }
+    /** [r] con el título [i] un puesto más arriba ([by] −1) o más abajo (1); igual si no empata con ese */
+    fun moveTie(r: List<ProfileRank>, i: Int, by: Int): List<ProfileRank> {
+        val (up, down) = tie(r, i)
+        if (!(if (by < 0) up else down)) return r
+        return r.toMutableList().also { l -> val x = l[i]; l[i] = l[i + by]; l[i + by] = x }
     }
 
     // ---------------------------------------------------------------- encuadrar una foto

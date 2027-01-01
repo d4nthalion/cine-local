@@ -30,6 +30,8 @@ class IntroDb(
     dir: File,
     private val scope: CoroutineScope,
     private val version: () -> String,
+    /** Tramos que da el propio servidor (los créditos medidos en sus archivos); null si no los tiene o no contesta */
+    private val own: ((SegRequest) -> List<Segment>?)? = null,
     private val http: OkHttpClient = client
 ) {
     val store = JsonStore(File(dir, "skip.json"), SegStore.serializer(), SegStore(), scope)
@@ -44,10 +46,19 @@ class IntroDb(
      * (sin red, límite alcanzado…), lo guardado aunque haya caducado, o nada.
      */
     fun get(req: SegRequest): List<Segment> {
+        fetchOwn(req)?.let { return it }
         val now = System.currentTimeMillis()
         val c = cached(req)
         if (c != null && SkipSegments.fresh(c, now)) return c.segments
         return (fetch(req) ?: c)?.segments.orEmpty()
+    }
+
+    /** Lo del servidor manda sobre lo guardado y sobre TheIntroDB; se guarda para tenerlo al momento la próxima vez */
+    private fun fetchOwn(req: SegRequest): List<Segment>? {
+        val segs = try { own?.invoke(req) } catch (_: Exception) { null } ?: return null
+        val e = SegEntry(System.currentTimeMillis(), found = true, segments = segs)
+        store.update { s -> SkipSegments.prune(SegStore(s.entries + (req.key to e)), System.currentTimeMillis()) }
+        return segs
     }
 
     /** Guarda en segundo plano los tramos de [reqs] que falten o hayan caducado (siguiente episodio, descargas) */
@@ -56,6 +67,7 @@ class IntroDb(
         if (todo.isEmpty()) return
         scope.launch(Dispatchers.IO) {
             for (r in todo) {
+                if (fetchOwn(r) != null) continue
                 if (cached(r)?.let { SkipSegments.fresh(it, System.currentTimeMillis()) } == true) continue
                 if (fetch(r, maxWaitMs = 10_000) == null && rate.blockedUntil > System.currentTimeMillis()) break
             }

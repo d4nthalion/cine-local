@@ -18,7 +18,9 @@ import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
@@ -82,6 +84,7 @@ private sealed interface CardNext {
     data class Rate(val t: Title) : CardNext
     data class Fix(val t: Title) : CardNext
     data class Tags(val t: Title) : CardNext
+    data class Recommend(val entry: ListEntry) : CardNext
 }
 
 /**
@@ -110,6 +113,7 @@ fun CardMenuHost(nav: Nav, content: @Composable () -> Unit) {
         is CardNext.Rate -> RatingDialog(n.t, done)
         is CardNext.Fix -> IdentifyDialog(n.t, done)
         is CardNext.Tags -> TagsDialog(n.t.id, n.t.item.tags, done)
+        is CardNext.Recommend -> RecommendSheet(n.entry, done)
     }
 }
 
@@ -152,6 +156,8 @@ private fun OwnedMenu(c: CardTarget.Owned, nav: Nav, scope: CoroutineScope, clos
             ) { go(CardNext.Rate(t)) })
             add(SheetAction(if (inWl) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (inWl) "Quitar de la Watchlist" else "Añadir a la Watchlist", onClick = act { repo.toggleWatchlist(t) }))
             add(SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Guardar en una lista…") { go(CardNext.PickList(Lists.entryOf(t), t.id)) })
+            c.note?.let { n -> add(SheetAction(Icons.Rounded.EditNote, if (n.text == null) "Añadir una nota…" else "Cambiar la nota…", n.text, onClick = act(n.edit))) }
+            if (server && me?.social == true) add(SheetAction(Icons.AutoMirrored.Rounded.Send, "Recomendar…") { go(CardNext.Recommend(Lists.entryOf(t))) })
         },
         buildList {
             if (c.fromContinue) add(SheetAction(Icons.Rounded.Close, "Quitar de Continuar viendo", onClick = act { repo.hideContinue(t) }))
@@ -179,6 +185,7 @@ private fun MissingMenu(c: CardTarget.Missing, nav: Nav, scope: CoroutineScope, 
     val repo = LocalContext.current.repo
     val user by repo.userState.flow.collectAsStateWithLifecycle()
     val settings by repo.settings.flow.collectAsStateWithLifecycle()
+    val me by repo.me.collectAsStateWithLifecycle()
     val name = c.lb.localTitle ?: c.lb.film.title
     val entry = c.entry
     val inWl = entry != null && Lists.watchlist(user.lists)?.let { Lists.contains(listOf(it), entry.key) } == true
@@ -198,6 +205,8 @@ private fun MissingMenu(c: CardTarget.Missing, nav: Nav, scope: CoroutineScope, 
                     scope.launch { attempt { repo.listOp("toggle", id = Lists.WATCHLIST, entry = entry) }?.let { repo.say(it) } }
                 }))
                 add(SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Guardar en una lista…") { go(CardNext.PickList(entry, null)) })
+                c.note?.let { n -> add(SheetAction(Icons.Rounded.EditNote, if (n.text == null) "Añadir una nota…" else "Cambiar la nota…", n.text, onClick = act(n.edit))) }
+                if (settings.server && me?.social == true) add(SheetAction(Icons.AutoMirrored.Rounded.Send, "Recomendar…") { go(CardNext.Recommend(entry)) })
             }
         },
         imageActions(c.lb.poster, name + (c.lb.film.year?.let { " ($it)" } ?: ""), nav, scope, close),

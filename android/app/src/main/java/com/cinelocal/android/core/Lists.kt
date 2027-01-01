@@ -11,6 +11,7 @@ object Lists {
     private const val MAX_LISTS = 50
     private const val MAX_ITEMS = 5000
     private const val MAX_NAME = 60
+    const val MAX_NOTE = 300
 
     class ListException(message: String) : Exception(message)
 
@@ -108,6 +109,22 @@ object Lists {
             else if (l.items.size >= MAX_ITEMS) l
             else l.copy(items = listOf(entry) + l.items)
         }
+    }
+
+    /** [items] con la nota de [key] cambiada (vacía: sin nota) */
+    fun withNote(items: List<ListEntry>, key: String, note: String): List<ListEntry> {
+        val n = note.replace("\r", "").trim().take(MAX_NOTE)
+        return items.map { if (it.key == key) it.copy(note = n.ifEmpty { null }) else it }
+    }
+
+    fun setNote(lists: List<UserList>, id: String, key: String, note: String): List<UserList> {
+        find(lists, id)
+        return lists.map { if (it.id == id) it.copy(items = withNote(it.items, key, note)) else it }
+    }
+
+    /** «con ana», «con ana y otros 2» */
+    fun sharedWith(s: ListShare?, name: (String) -> String = { it }): String? = s?.to?.takeIf { it.isNotEmpty() }?.let { to ->
+        "con " + name(to[0]) + when (to.size) { 1 -> ""; 2 -> " y " + name(to[1]); else -> " y otros ${to.size - 1}" }
     }
 
     private fun find(lists: List<UserList>, id: String) = lists.firstOrNull { it.id == id } ?: throw ListException("Esa lista ya no existe")

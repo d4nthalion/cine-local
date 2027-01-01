@@ -90,6 +90,11 @@ import com.cinelocal.android.ui.screens.DownloadsScreen
 import com.cinelocal.android.ui.screens.HomeScreen
 import com.cinelocal.android.ui.screens.MoreScreen
 import com.cinelocal.android.ui.screens.PersonScreen
+import com.cinelocal.android.ui.screens.GalaScreen
+import com.cinelocal.android.ui.screens.GoalsScreen
+import com.cinelocal.android.ui.screens.RankingScreen
+import com.cinelocal.android.ui.screens.AchievementsScreen
+import com.cinelocal.android.ui.screens.CineMapScreen
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Menu
 import com.cinelocal.android.ui.screens.SearchScreen
@@ -151,12 +156,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_ROUTE = "route"
         val pendingRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        /** Lo que se ha abierto en el reproductor: al volver de él se va a su ficha */
+        var playing: String? = null
     }
 
     override fun onResume() {
         super.onResume()
         // vuelta de "Instalar aplicaciones desconocidas": si ya hay permiso, sigue la instalación
         repo.updater.onResume()
+        playing?.let { if (repo.title(it) != null) pendingRoute.value = "detail/$it" }
+        playing = null
     }
 
     override fun onStop() {
@@ -177,9 +186,25 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     fun collection(id: String) = nav.navigate("collection/" + android.net.Uri.encode(id))
     fun editCollection(id: String) = nav.navigate("editcoll/" + android.net.Uri.encode(id))
     fun directors() = nav.navigate("directors") { launchSingleTop = true }
-    fun director(name: String) = nav.navigate("director/" + android.net.Uri.encode(name))
-    /** Actor o actriz: su filmografía (como en la web) */
-    fun person(name: String) = nav.navigate("person/" + android.net.Uri.encode(name))
+    private fun who(role: String, name: String, id: Int?) = nav.navigate("person/$role/" + android.net.Uri.encode(name) + (id?.let { "?id=$it" } ?: ""))
+    /** La página de una persona, por lo que dirige, lo que interpreta o lo que escribe (se cambia en ella); [id]: su número de TMDB, si se sabe */
+    fun director(name: String, id: Int? = null) = who("director", name, id)
+    fun person(name: String, id: Int? = null) = who("actor", name, id)
+    fun writer(name: String, id: Int? = null) = who("writer", name, id)
+    /** Las galas de los premios: la última o la de un año */
+    fun awards(award: String? = null, year: String? = null) =
+        nav.navigate("awards" + (award?.let { "?award=$it" + (year?.let { y -> "&year=$y" } ?: "") } ?: "")) { launchSingleTop = award == null }
+    /** Al salir del reproductor: la ficha de lo que se veía, si no es ya lo que hay debajo */
+    fun afterPlayer(id: String) {
+        val e = nav.currentBackStackEntry
+        if (e?.destination?.route != "detail/{id}" || e.arguments?.getString("id") != id) detail(id)
+    }
+    // las páginas de un perfil
+    private fun page(route: String, user: String) = nav.navigate("$route/" + android.net.Uri.encode(user)) { launchSingleTop = true }
+    fun goals(user: String) = page("goals", user)
+    fun ranking(user: String) = page("ranking", user)
+    fun achievements(user: String) = page("achievements", user)
+    fun map(user: String, country: String? = null) = nav.navigate("map/" + android.net.Uri.encode(user) + (country?.let { "?c=$it" } ?: "")) { launchSingleTop = true }
     fun notifications() = nav.navigate("notifications") { launchSingleTop = true }
     fun requests() = nav.navigate("requests") { launchSingleTop = true }
     fun myRequests() = nav.navigate("myrequests") { launchSingleTop = true }
@@ -222,8 +247,10 @@ class Nav(private val nav: NavHostController, private val ctx: android.content.C
     /** Toque en la barra de abajo: vuelve a la sección si está debajo en la pila; si no, cambia de pestaña */
     fun section(route: String) { if (nav.currentDestination?.route == route || !nav.popBackStack(route, false)) tab(route) }
     /** [explicit]: se tocó ese episodio en concreto (ver [PlayerActivity.intent]) */
-    fun play(itemId: String, episodeId: String? = null, fromStart: Boolean = false, explicit: Boolean = false, version: String? = null) =
-        ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit, version))
+    fun play(itemId: String, episodeId: String? = null, fromStart: Boolean = false, explicit: Boolean = false, version: String? = null, tracks: com.cinelocal.android.core.TrackPick? = null) {
+        MainActivity.playing = itemId
+        ctx.startActivity(PlayerActivity.intent(ctx, itemId, episodeId, fromStart, explicit, version, tracks))
+    }
 }
 
 /** [me]: con el servidor, la última es el perfil con su foto; con la carpeta compartida no hay y es «Más» */
@@ -239,9 +266,10 @@ private fun tabsFor(more: Int, me: ProfileCard?) = listOf(
     }
 )
 // Las secciones de la barra de abajo y las pestañas que cuelgan de ellas (con la barra y la sección marcada)
+private const val AWARDS = "awards?award={award}&year={year}"
 private val tabOf = mapOf(
     "home" to "home", "movies" to "movies", "directors" to "movies", "series" to "series",
-    "list" to "list", "collections" to "list", "sagas" to "movies", "more" to "more", "profile" to "profile"
+    "list" to "list", "collections" to "list", "sagas" to "movies", AWARDS to "movies", "more" to "more", "profile" to "profile"
 )
 private val tabRoutes = tabOf.keys
 /** Pantallas que cuelgan de una sección y la llevan marcada en la barra de abajo (como los mockups) */
@@ -249,10 +277,10 @@ private fun sectionOf(route: String?, server: Boolean): String? = route?.let { r
     val more = if (server) "profile" else "more"
     (if (r == "more" || r == "profile") more else tabOf[r]) ?: when (r.substringBefore('/').substringBefore('?')) {
         "collection", "editcoll", "watchlist" -> "list"
-        "saga", "person", "director" -> "movies"
+        "saga", "person" -> "movies"
         "search" -> "home"
         "requests", "myrequests", "access", "amule", "amulesearch", "place", "users", "user", "announce", "wrappedadmin", "settings", "downloads" -> more
-        "profile", "goal" -> "profile"
+        "profile", "goal", "goals", "ranking", "achievements", "map" -> "profile"
         else -> null
     }
 }
@@ -291,6 +319,7 @@ private fun App() {
     val pending by MainActivity.pendingRoute.collectAsStateWithLifecycle()
     LaunchedEffect(pending) {
         if (pending == "downloads") nav.downloads()
+        pending?.takeIf { it.startsWith("detail/") }?.let { nav.afterPlayer(it.removePrefix("detail/")) }
         MainActivity.pendingRoute.value = null
     }
 
@@ -368,8 +397,19 @@ private fun App() {
             ) { entry -> EditGoalScreen(entry.arguments?.getString("id"), nav) }
             composable("movies") { BrowseScreen(BrowseKind.MOVIES, nav) }
             composable("directors") { DirectorsScreen(nav) }
-            composable("director/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = true, nav) }
-            composable("person/{name}") { entry -> PersonScreen(entry.arguments?.getString("name").orEmpty(), directing = false, nav) }
+            composable("person/{role}/{name}?id={id}", arguments = listOf(optional("id"))) { entry ->
+                val a = entry.arguments
+                PersonScreen(a?.getString("name").orEmpty(), a?.getString("role") ?: "actor", a?.getString("id")?.toIntOrNull(), nav)
+            }
+            composable(AWARDS, arguments = listOf(optional("award"), optional("year"))) { entry ->
+                GalaScreen(entry.arguments?.getString("award"), entry.arguments?.getString("year"), nav)
+            }
+            composable("goals/{user}") { entry -> GoalsScreen(entry.arguments?.getString("user").orEmpty(), nav) }
+            composable("ranking/{user}") { entry -> RankingScreen(entry.arguments?.getString("user").orEmpty(), nav) }
+            composable("achievements/{user}") { entry -> AchievementsScreen(entry.arguments?.getString("user").orEmpty(), nav) }
+            composable("map/{user}?c={c}", arguments = listOf(optional("c"))) { entry ->
+                CineMapScreen(entry.arguments?.getString("user").orEmpty(), entry.arguments?.getString("c"), nav)
+            }
             composable("collections") { CollectionsScreen(nav) }
             composable("collection/{id}") { entry -> CollectionScreen(entry.arguments?.getString("id").orEmpty(), nav) }
             composable("editcoll/{id}") { entry -> EditCollectionScreen(entry.arguments?.getString("id").orEmpty(), nav) }
@@ -416,6 +456,8 @@ private fun App() {
         if (!WrappedNews(nav)) CollectionNews(nav)
     }
 }
+
+private fun optional(name: String) = androidx.navigation.navArgument(name) { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }
 
 /** Muestra la página de Letterboxd mientras Cloudflare la comprueba; se cierra sola al pasar */
 @Composable

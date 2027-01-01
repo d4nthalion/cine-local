@@ -26,6 +26,8 @@ import com.cinelocal.android.core.SubClean
 import com.cinelocal.android.core.SubFile
 import com.cinelocal.android.core.Settings
 import com.cinelocal.android.core.Versions
+import com.cinelocal.android.core.TrackPick
+import com.cinelocal.android.core.Tracks
 import com.cinelocal.android.repo
 import com.cinelocal.android.ui.epMeta
 import com.cinelocal.android.ui.seriesState
@@ -294,6 +296,8 @@ class PlayerActivity : ComponentActivity() {
             // los AVI suelen ser Xvid/DivX (MPEG-4 «Advanced Simple», con fotogramas B): muchos decodificadores del
             // móvil sólo saben el perfil sencillo y pintan bloques rotos a pocos fotogramas; por software va fino
             setHWDecoderEnabled(!avi, false)
+            // la pista elegida en la ficha, desde el primer momento (applyTracks lo comprueba después)
+            askedAudio()?.let { addOption(":audio-track=$it") }
             Languages.vlcList(s.audioLang).takeIf { it.isNotEmpty() }?.let { addOption(":audio-language=$it") }
             if (pendingStartMs > 0) addOption(":start-time=${pendingStartMs / 1000.0}")
             // AVI por red: el audio va guardado por delante del vídeo y VLC vuelve atrás a por él cada segundo y pico;
@@ -386,6 +390,10 @@ class PlayerActivity : ComponentActivity() {
      * - "foreign": si el audio ya está en el idioma de los subtítulos, solo los forzados.
      * - "always": los completos del idioma elegido.
      */
+    /** Las pistas elegidas en la ficha (sólo en las películas): la n-ésima de audio y la clave de los subtítulos (Tracks) */
+    private fun askedAudio(): Int? = intent.getIntExtra(EXTRA_AUDIO, -1).takeIf { isMovie && it >= 0 }
+    private fun askedSub(): String? = intent.getStringExtra(EXTRA_SUB)?.takeIf { isMovie }
+
     private val applyTracks = Runnable {
         if (tracksApplied || !::player.isInitialized) return@Runnable
         val subs = player.spuTracks?.filter { it.id != -1 }.orEmpty()
@@ -396,12 +404,14 @@ class PlayerActivity : ComponentActivity() {
         fun langOf(id: Int, type: Int, name: String?): String =
             listOfNotNull(mediaTracks.firstOrNull { it.type == type && it.id == id }?.let { "${it.language} ${it.description}" }, name).joinToString(" ")
 
-        val audioId = player.audioTrack
+        val asked = askedAudio()?.let { n -> player.audioTracks?.filter { it.id != -1 }?.getOrNull(n) }
+        if (asked != null && asked.id != player.audioTrack) player.setAudioTrack(asked.id)
+        val audioId = asked?.id ?: player.audioTrack
         val audioName = player.audioTracks?.firstOrNull { it.id == audioId }?.name
         val audioIsPref = Languages.matches(langOf(audioId, IMedia.Track.Type.Audio, audioName), s.subLang)
 
         val external = playlist[index].subs
-        data class Cand(val id: Int, val pref: Boolean, val forced: Boolean)
+        data class Cand(val id: Int, val pref: Boolean, val forced: Boolean, val ext: Int?)
         // los externos aparecen con su nombre de archivo (en local) o como "Track N" (por SMB);
         // los que no se reconocen por el nombre son las últimas pistas, en el orden en que se añadieron
         fun byName(d: MediaPlayer.TrackDescription) =
@@ -413,7 +423,11 @@ class PlayerActivity : ComponentActivity() {
             val text = langOf(d.id, IMedia.Track.Type.Text, d.name)
             val ext = byName(d) ?: restTracks.indexOf(d).takeIf { it >= 0 }?.let { restExt.getOrNull(it + restExt.size - restTracks.size) }
             val pref = if (ext != null) ext.lang == s.subLang else Languages.matches(text, s.subLang)
-            Cand(d.id, pref, ext?.forced ?: Languages.isForced(d.name))
+            Cand(d.id, pref, ext?.forced ?: Languages.isForced(d.name), ext?.let(external::indexOf))
+        }
+        askedSub()?.let { key ->
+            val id = if (key == Tracks.OFF) -1 else Tracks.find(key, cands.map { it.id to it.ext })
+            if (id != null) { player.setSpuTrack(id); return@Runnable }
         }
 
         val pick = when {
@@ -426,7 +440,7 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- saltar intro / resumen / créditos
 
-    /** Los tramos del vídeo [i]: los guardados al momento y, si faltan o caducaron, los de TheIntroDB */
+    /** Los tramos del vídeo [i]: los guardados al momento y, si faltan o caducaron, los medidos en el servidor o los de TheIntroDB */
     private fun loadSegments(i: Int) {
         segments = emptyList()
         timeSettled = false
@@ -497,18 +511,22 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_FROM_START = "fromStart"
         private const val EXTRA_EXPLICIT = "explicit"
         private const val EXTRA_VERSION = "version"
+        private const val EXTRA_AUDIO = "audio"
+        private const val EXTRA_SUB = "sub"
 
         /**
          * [explicit]: se tocó ese episodio en concreto (sin conexión y sin descargar, se avisa); si no
          * (Reproducir, Continuar…), sin conexión se reproduce el siguiente episodio descargado.
          */
-        fun intent(ctx: Context, itemId: String, episodeId: String?, fromStart: Boolean, explicit: Boolean = false, version: String? = null) =
+        fun intent(ctx: Context, itemId: String, episodeId: String?, fromStart: Boolean, explicit: Boolean = false, version: String? = null, tracks: TrackPick? = null) =
             Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_ITEM, itemId)
                 .putExtra(EXTRA_EPISODE, episodeId)
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_EXPLICIT, explicit)
                 .putExtra(EXTRA_VERSION, version)
+                .putExtra(EXTRA_AUDIO, tracks?.audio ?: -1)
+                .putExtra(EXTRA_SUB, tracks?.sub)
     }
 }
 
